@@ -90,19 +90,20 @@ class ExtensionsViewModel @Inject constructor(
 
     // ---- plugin actions ----
 
-    private fun act(name: String, call: suspend io.github.jackwener.dsh.core.extensions.ExtensionsClient.() -> ChangeView) = viewModelScope.launch {
+    private fun act(name: String, done: (Boolean) -> Unit = {}, call: suspend io.github.jackwener.dsh.core.extensions.ExtensionsClient.() -> ChangeView) = viewModelScope.launch {
         busy.update { it + name }
         actionErrors.update { it - name }
         val view = store.change(name, call)
         if (view.failed) actionErrors.update { it + (name to (view.error ?: UserError("error"))) }
         busy.update { it - name }
+        done(!view.failed)
     }
 
     fun setEnabled(name: String, on: Boolean) = act(name) { setEnabled(name, on) }
     fun setRowEnabled(name: String, entryId: String, on: Boolean) = act(name) { setRowEnabled(entryId, on) }
     fun update(name: String, version: String? = null) = act(name) { update(name, version) }
     fun updateAll() = viewModelScope.launch { store.list.value?.updates?.forEach { update(it.name, it.update?.version).join() } }
-    fun remove(name: String) = act(name) { remove(name) }
+    fun remove(name: String, done: (Boolean) -> Unit) = act(name, done) { remove(name) }
     fun resume(name: String) = act(name) { resume(name) }
     fun restartNow() = store.restartNow()
     fun enableEngineKeepAlive() = viewModelScope.launch { engine.setKeepAlive(true) }

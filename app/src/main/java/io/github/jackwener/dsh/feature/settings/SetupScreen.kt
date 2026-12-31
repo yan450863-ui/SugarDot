@@ -198,7 +198,7 @@ private fun ApiForm(vm: SetupViewModel) {
             keyboardType = KeyboardType.Uri, placeholder = "https://api.example.com/v1")
         SettingsField(vm.key, vm::editKey, "API Key", secret = true, enabled = !vm.busy, keyboardType = KeyboardType.Password)
     }
-    if (menu) ServiceSheet(stringResource(R.string.setup_endpoint), { menu = false }) {
+    if (menu) SettingsPanel(stringResource(R.string.setup_endpoint), { menu = false }) {
         listOf("deepseek", "openai", "xhyapi", CUSTOM).forEach { id ->
             SetupRow(label(id), { brand(id) }) { vm.choosePreset(id); menu = false }
         }

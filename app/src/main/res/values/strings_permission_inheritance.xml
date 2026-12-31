@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="permission_follow_default">跟随默认：%1$s</string>
-    <string name="permission_inheritance_desc">未单独设置权限的本机对话跟随此项。可在对话的权限菜单中切换或恢复跟随。</string>
+    <string name="permission_inheritance_desc">未单独设置的本机对话跟随此项。</string>
     <string name="permission_sync_failed">权限未同步，本次任务已暂停。请检查权限后重试。</string>
     <string name="card_say">说话</string>
     <string name="card_input">给模型发消息</string>

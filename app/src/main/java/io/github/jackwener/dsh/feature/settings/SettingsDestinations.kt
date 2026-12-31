@@ -57,7 +57,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     page(functions, R.string.function_compaction, SectionRoute(functions, FunctionModelGroup.Compress.name), "压缩模型 上下文压缩模型 摘要")
     page(functions, R.string.title_group, SectionRoute(functions, FunctionModelGroup.Title.name), "自动标题 标题生成 会话标题 标题模型 标题思考强度 推理等级")
     val storage = SettingsSection.Storage
-    page(storage, R.string.storage_used, SectionRoute(storage), "软件大小 应用大小 自动清理 清理缓存 图片预览缓存 cache")
+    page(storage, R.string.storage_used, SectionRoute(storage), "软件大小 应用大小 数据占用 缓存明细 自动清理 清理缓存 图片预览缓存 cache")
     page(storage, R.string.storage_archived, SectionRoute(storage, panel = "archived"), "归档对话 删除对话 恢复对话 归档会话 删除会话 archive delete")
     val general = SettingsSection.General
     row(general, R.string.floating_ball, "悬浮按钮 浮窗 悬浮窗 浮球 小窗")
@@ -69,7 +69,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     })
     row(general, R.string.default_assistant, "语音助手 系统助手 默认助手")
     row(general, R.string.allow_external_apps, "外部调用 第三方应用")
-    row(general, R.string.read_aloud_voice, "声音 语音 播报 朗读声音 语音朗读 朗读音色 系统音色 系统语音设置 语音合成 文字转语音 tts")
+    row(SettingsSection.VisualReplies, R.string.read_aloud_voice, "声音 语音 播报 朗读声音 语音朗读 朗读音色 系统音色 系统语音设置 语音合成 文字转语音 tts")
     val privacy = SettingsSection.Privacy
     row(privacy, R.string.privacy_enabled, "隐私 脱敏开关 敏感信息")
     row(privacy, R.string.privacy_level, "保护强度 轻量 均衡 严格")

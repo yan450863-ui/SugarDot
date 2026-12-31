@@ -97,7 +97,15 @@ class AutomationViewModel @Inject constructor(private val hub: TriggerHub, priva
     val rule = (ruleId?.let { id -> dao.observeOne(id).map { e -> e?.let { RuleRow(it, hub.decode(it)) } } } ?: emptyFlow())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val runs: Flow<List<RuleRunEntity>> = ruleId?.let { dao.runs(it) } ?: emptyFlow()
-    fun toggle(id: Long, on: Boolean) = viewModelScope.launch { hub.setEnabled(id, on) }
+    fun toggle(id: Long, on: Boolean, failed: () -> Unit) = viewModelScope.launch {
+        try {
+            hub.setEnabled(id, on)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed()
+        }
+    }
     suspend fun delete(id: Long) = hub.delete(id)
     var saving by mutableStateOf(false)
         private set
@@ -203,7 +211,9 @@ fun AutomationScreen(onBack: () -> Unit, onNew: (String) -> Unit, onOpenRule: (L
                 contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (shown.isEmpty()) item { EmptyNote(stringResource(R.string.no_matching_rules)) }
                 items(shown, key = { it.entity.id }) { r ->
-                    RuleCard(r, zh, { onOpenRule(r.entity.id) }) { vm.toggle(r.entity.id, it) }
+                    RuleCard(r, zh, { onOpenRule(r.entity.id) }) {
+                        vm.toggle(r.entity.id, it) { feedback.show(context.getString(R.string.settings_rule_failed), error = true) }
+                    }
                 }
             }
         }
@@ -353,7 +363,9 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
             SettingsCard {
                 val label = stringResource(if (r.entity.enabled) R.string.filter_on else R.string.filter_off)
                 SettingsRow(label, divider = false) {
-                    NamedSwitch(s?.name ?: label, r.entity.enabled) { vm.toggle(r.entity.id, it) }
+                    NamedSwitch(s?.name ?: label, r.entity.enabled) {
+                        vm.toggle(r.entity.id, it) { feedback.show(context.getString(R.string.settings_rule_failed), error = true) }
+                    }
                 }
             }
             SettingsGroupTitle(stringResource(R.string.rule_when))

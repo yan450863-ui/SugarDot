@@ -106,7 +106,7 @@ class SettingsViewModel @Inject constructor(
 
     val authorizationMessage = MutableStateFlow<String?>(null)
     val authorizingDownloads = MutableStateFlow(false)
-    fun authorizeDownloads() = viewModelScope.launch {
+    fun authorizeDownloads(onResult: (Boolean) -> Unit) = viewModelScope.launch {
         if (!authorizingDownloads.compareAndSet(false, true)) return@launch
         authorizationMessage.value = "等待简应用授权…"
         try {
@@ -119,6 +119,7 @@ class SettingsViewModel @Inject constructor(
             authorizingDownloads.value = false
             checkPeers()
         }
+        onResult(authorizationMessage.value == null)
     }
 
     fun checkCurrentModel() {
@@ -469,8 +470,8 @@ class SettingsViewModel @Inject constructor(
     }.getOrDefault(false)
 
     /** Open the system default-apps page, or the main Settings app if unavailable. */
-    fun openAssistantSettings(from: Context) {
-        listOf(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, Settings.ACTION_SETTINGS).firstOrNull { action ->
+    fun openAssistantSettings(from: Context): Boolean {
+        return listOf(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, Settings.ACTION_SETTINGS).any { action ->
             runCatching { from.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         }
     }

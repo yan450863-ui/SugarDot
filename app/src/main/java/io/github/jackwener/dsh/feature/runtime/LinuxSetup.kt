@@ -14,8 +14,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
@@ -27,7 +25,7 @@ import io.github.jackwener.dsh.core.engine.ProgrammingKit
 import io.github.jackwener.dsh.core.engine.ProgrammingKit.State as KitState
 import io.github.jackwener.dsh.core.engine.ProgrammingKit.Version as KitVersion
 import io.github.jackwener.dsh.feature.settings.BuiltinSearchCard
-import io.github.jackwener.dsh.feature.settings.SettingsPage
+import io.github.jackwener.dsh.feature.settings.SettingsPanel
 
 internal class ProgrammingKitCardState(linuxReady: Boolean, versions: ProgrammingKit.Versions) {
     val active = versions.active.takeIf { linuxReady }
@@ -48,68 +46,66 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     val editable = state.checked && !state.busy && active == 0
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::importPackage)
     val dismiss = { LinuxExtension.dismiss() }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
-        decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
-        SettingsPage(stringResource(R.string.overview_install), dismiss, actions = {
-            DButton(stringResource(R.string.module_import), { picker.launch(arrayOf("*/*")) },
-                variant = BtnVariant.Ghost, size = BtnSize.Sm, icon = R.drawable.dsw_upload_outline, enabled = editable)
-        }) {
-            val feedback = rememberFeedback()
-            var failure by rememberSaveable { mutableStateOf<String?>(null) }
-            LaunchedEffect(state.notice, state.busy) {
-                if (state.busy) failure = null
-                state.notice?.let { notice ->
-                    failure = notice.text.takeIf { notice.failure }
-                    feedback.show(notice.text, error = notice.failure)
-                    viewModel.consume(notice)
+    SettingsPanel(stringResource(R.string.overview_install), dismiss, page = true, actions = {
+        DButton(stringResource(R.string.module_import), { picker.launch(arrayOf("*/*")) },
+            variant = BtnVariant.Ghost, size = BtnSize.Sm, icon = R.drawable.dsw_upload_outline, enabled = editable)
+    }) {
+        val feedback = rememberFeedback()
+        val failed = stringResource(R.string.module_failed)
+        var failure by rememberSaveable { mutableStateOf<String?>(null) }
+        LaunchedEffect(state.notice, state.busy) {
+            if (state.busy) failure = null
+            state.notice?.let { notice ->
+                failure = notice.text.takeIf { notice.failure }
+                feedback.show(if (notice.failure) failed else notice.text, error = notice.failure)
+                viewModel.consume(notice)
+            }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BuiltinSearchCard(initiallyExpanded = false)
+            failure?.let { message ->
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(message, style = DshType.s14, color = Dsh.colors.error)
                 }
             }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BuiltinSearchCard(initiallyExpanded = false)
-                failure?.let { message ->
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(message, style = DshType.s14, color = Dsh.colors.error)
-                    }
-                }
-                if (state.status.isNotBlank()) ModuleProgress(state, viewModel::cancelDownload)
-                else if (active > 0) Text(stringResource(R.string.module_busy), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                if (!state.checked) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Dsh.colors.info)
-                    return@Column
-                }
-                val linux = state.ready && state.linuxOn
-                val card = ProgrammingKitCardState(state.ready, state.kit)
-                ModuleCard("Linux v2", R.drawable.dsw_database_outline,
-                    if (state.repair) stringResource(R.string.module_damaged) else "Python · Shell · Git",
-                    checked = linux, canSwitch = editable && state.ready,
-                    onChange = { viewModel.setEnabled(Module.Linux, it) },
-                    action = if (state.ready || state.repair) R.string.module_update else R.string.module_install,
-                    canInstall = editable && (state.canDownload || state.cached), onInstall = viewModel::linux,
-                    removable = state.ready || state.repair || state.cached, canRemove = editable,
-                    onRemove = { viewModel.requestRemoval(Module.Linux) })
-                val version = when {
+            if (state.status.isNotBlank()) ModuleProgress(state, viewModel::cancelDownload)
+            else if (active > 0) Text(stringResource(R.string.module_busy), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            if (!state.checked) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Dsh.colors.info)
+                return@Column
+            }
+            val linux = state.ready && state.linuxOn
+            val card = ProgrammingKitCardState(state.ready, state.kit)
+            ModuleCard("Linux v2", R.drawable.dsw_database_outline,
+                if (state.repair) stringResource(R.string.module_damaged) else "Python · Shell · Git",
+                checked = linux, canSwitch = editable && state.ready,
+                onChange = { viewModel.setEnabled(Module.Linux, it) },
+                action = if (state.ready || state.repair) R.string.module_update else R.string.module_install,
+                canInstall = editable && (state.canDownload || state.cached), onInstall = viewModel::linux,
+                removable = state.ready || state.repair || state.cached, canRemove = editable,
+                onRemove = { viewModel.requestRemoval(Module.Linux) })
+            val version = when {
+                card.active == KitVersion.V1 -> "V1 · Java"
+                card.active == KitVersion.V2 && state.kit.revision > 2 -> "V2." + (state.kit.revision - 2)
+                card.active == KitVersion.V2 -> "V2"
+                else -> null
+            }
+            ModuleCard(stringResource(R.string.module_android), R.drawable.dsw_code_outline,
+                when {
+                    card.damaged -> listOfNotNull(version, stringResource(R.string.module_damaged)).joinToString(" · ")
+                    !linux -> stringResource(R.string.module_need_linux)
                     card.active == KitVersion.V1 -> "V1 · Java"
-                    card.active == KitVersion.V2 && state.kit.revision > 2 -> "V2." + (state.kit.revision - 2)
-                    card.active == KitVersion.V2 -> "V2"
-                    else -> null
-                }
-                ModuleCard(stringResource(R.string.module_android), R.drawable.dsw_code_outline,
-                    when {
-                        card.damaged -> listOfNotNull(version, stringResource(R.string.module_damaged)).joinToString(" · ")
-                        !linux -> stringResource(R.string.module_need_linux)
-                        card.active == KitVersion.V1 -> "V1 · Java"
-                        else -> listOfNotNull(version, stringResource(R.string.module_kit_short)).joinToString(" · ")
-                    },
-                    checked = linux && card.active != null && state.androidOn,
-                    canSwitch = editable && linux && card.active != null,
-                    onChange = { viewModel.setEnabled(Module.Android, it) },
-                    action = card.action, canInstall = editable && linux, onInstall = viewModel::android,
-                    removable = card.remove != null, canRemove = editable,
-                    onRemove = { viewModel.requestRemoval(Module.Android) }, signing = true)
-            }
-            state.confirm?.takeUnless { state.busy }?.let { action ->
-                ModuleConfirmation(action, state, { viewModel.accept(action) }, viewModel::dismissConfirmation)
-            }
+                    else -> listOfNotNull(version, stringResource(R.string.module_kit_short)).joinToString(" · ")
+                },
+                checked = linux && card.active != null && state.androidOn,
+                canSwitch = editable && linux && card.active != null,
+                onChange = { viewModel.setEnabled(Module.Android, it) },
+                action = card.action, canInstall = editable && linux, onInstall = viewModel::android,
+                removable = card.remove != null, canRemove = editable,
+                onRemove = { viewModel.requestRemoval(Module.Android) }, signing = true)
+        }
+        state.confirm?.takeUnless { state.busy }?.let { action ->
+            ModuleConfirmation(action, state, { viewModel.accept(action) }, viewModel::dismissConfirmation)
         }
     }
 }

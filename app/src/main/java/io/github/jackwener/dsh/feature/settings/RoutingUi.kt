@@ -54,10 +54,11 @@ internal fun FunctionSettingsGroup(
     summary: String?,
     icon: Int,
     initiallyExpanded: Boolean = false,
+    page: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val savedContent = rememberSaveableStateHolder()
-    SettingsDisclosure(icon, title, summary, icon, initiallyExpanded) {
+    SettingsDisclosure(icon, title, summary, icon, initiallyExpanded, page) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             savedContent.SaveableStateProvider("body", content)
         }

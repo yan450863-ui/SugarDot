@@ -12,7 +12,12 @@ import ui.feice.mochi.basic.MochiTriStateCheckbox
 import ui.feice.mochi.basic.MochiCheckboxDefaults
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import java.text.NumberFormat
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -139,20 +144,41 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                 }
                 val current = space
                 if (current != null) {
-                    SizeLine(R.string.storage_app, size(current.app))
-                    SizeLine(R.string.storage_data, size(current.userData))
-                    SizeLine(R.string.storage_cache, size(current.cache))
+                    val parts = listOf(
+                        Triple(R.string.storage_app, current.app, Dsh.colors.selectionAccent),
+                        Triple(R.string.storage_data, current.userData, Dsh.colors.success),
+                        Triple(R.string.storage_cache, current.cache, Dsh.colors.amber),
+                    )
+                    val percent = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 1 }
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(Dsh.colors.bgLayer3)) {
+                            for ((_, bytes, color) in parts) if (bytes > 0) {
+                                Spacer(Modifier.weight(bytes.toFloat()).fillMaxHeight().background(color))
+                            }
+                        }
+                        for ((label, bytes, color) in parts) {
+                            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(top = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Spacer(Modifier.size(9.dp).background(color, CircleShape))
+                                Text(stringResource(label), Modifier.weight(1f), style = DshType.s14, color = Dsh.colors.labelPrimary)
+                                Text(percent.format(bytes.toDouble() / current.total.coerceAtLeast(1)), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                                Text(size(bytes), style = DshType.s14m, color = Dsh.colors.labelPrimary)
+                            }
+                        }
+                    }
                 } else if (!reading) {
                     Text(stringResource(R.string.storage_unknown), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
                 }
-                HDivider(Modifier.padding(start = 18.dp, top = 8.dp))
-                StorageBreakdown(details, failed)
-                if (cache.isNotEmpty()) {
-                    HDivider(Modifier.padding(start = 18.dp))
-                    SettingsDisclosure(R.string.storage_cache_details, stringResource(R.string.storage_cache_details)) {
-                        for ((name, bytes) in cache) SizeLine(name, size(bytes))
-                    }
+                val files = details
+                if (files == null) {
+                    SettingsRow(stringResource(R.string.storage_details), stringResource(if (failed) R.string.storage_unknown else R.string.storage_counting))
+                } else {
+                    StorageGroup(R.string.storage_details, Dsh.colors.success, mapOf(
+                        R.string.storage_linux to files.linux, R.string.storage_kit to files.kit,
+                        R.string.storage_media to files.attachments, R.string.storage_logs to files.logs,
+                    ))
                 }
+                if (cache.isNotEmpty()) StorageGroup(R.string.storage_cache_details, Dsh.colors.amber, cache)
             }
         }
         item {
@@ -187,19 +213,21 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
 }
 
 @Composable
-internal fun StorageBreakdown(data: LinuxExtension.Storage?, failed: Boolean) {
-    val title = stringResource(R.string.storage_details)
-    if (data == null) {
-        SettingsRow(title, stringResource(if (failed) R.string.storage_unknown else R.string.storage_counting), divider = false)
-        return
-    }
-    SettingsDisclosure(R.string.storage_details, title) {
-        val context = LocalContext.current
-        fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
-        SizeLine(R.string.storage_linux, size(data.linux))
-        SizeLine(R.string.storage_kit, size(data.kit))
-        SizeLine(R.string.storage_media, size(data.attachments))
-        SizeLine(R.string.storage_logs, size(data.logs))
+private fun StorageGroup(title: Int, color: Color, items: Map<Int, Long>) {
+    val context = LocalContext.current
+    val total = items.values.sum().coerceAtLeast(1)
+    HDivider(Modifier.padding(start = 18.dp, top = 10.dp))
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val label = stringResource(title)
+        Text(label, Modifier.settingSearchTarget(label), style = DshType.base16m, color = Dsh.colors.labelPrimary)
+        for ((name, bytes) in items.entries.sortedByDescending { it.value }) {
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(name), Modifier.weight(1.25f), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                ShareBar(bytes.toFloat() / total, color, Modifier.weight(1f))
+                Text(Formatter.formatShortFileSize(context, bytes), style = DshType.xs13m, color = Dsh.colors.labelPrimary)
+            }
+        }
     }
 }
 
@@ -287,14 +315,6 @@ internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatu
                 apply(confirmed, true)
                 finish()
             })
-    }
-}
-
-@Composable
-internal fun SizeLine(label: Int, value: String) {
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 18.dp, vertical = 7.dp)) {
-        Text(stringResource(label), Modifier.weight(1f), style = DshType.s14, color = Dsh.colors.labelSecondary)
-        Text(value, style = DshType.s14, color = Dsh.colors.labelPrimary)
     }
 }
 

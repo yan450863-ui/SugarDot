@@ -18,8 +18,8 @@
     <string name="privacy_image_model_guard">AstrLink Guard · 已内置</string>
     <string name="privacy_image_model_filter">Privacy Filter · 需要另装权重</string>
     <string name="privacy_image_brush">遮盖格子大小</string>
-    <string name="privacy_image_brush_size">格子边长 %1$d 像素</string>
-    <string name="privacy_image_local_note">在本机遮盖识别到的敏感文字。打开后会检查草稿图片，关闭后已遮盖的图片仍保留遮盖。发送前请检查。</string>
+    <string name="privacy_image_brush_size">%1$d px</string>
+    <string name="privacy_image_local_note">本机检查草稿图片。关闭后保留已有遮盖，发送前请核对。</string>
     <string name="privacy_image_scan_failed">本机图片脱敏失败。请检查识别模型或重试。</string>
     <string name="privacy_scope">覆盖已接入的模型和搜索文本请求，规则可能漏识别或误判。图片内文字、网页访问、Shell 和插件自行发出的网络请求需要单独保护。模型分类缓存最长保留 1 天，并限制缓存容量；只保存文本哈希和分类位置，不保存原文。设置从下一次请求生效。</string>
     <string name="privacy_loading">正在读取设置…</string>

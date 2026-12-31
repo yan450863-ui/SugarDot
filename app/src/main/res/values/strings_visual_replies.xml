@@ -4,16 +4,19 @@
     <string name="vr_simple">简洁</string>
     <string name="vr_smart">智能</string>
     <string name="vr_rich">丰富</string>
-    <string name="vr_simple_hint">优先文字，图解和交互组件显示为文字摘要，暂停网络配图。</string>
-    <string name="vr_smart_hint">按问题选择图表、步骤或对比。简单问题直接用文字回答。</string>
-    <string name="vr_rich_hint">优先图文讲解，直接展开更多图表和示意图。</string>
+    <string name="vr_simple_hint">仅文字，暂停配图和交互</string>
+    <string name="vr_smart_hint">按需配图</string>
+    <string name="vr_rich_hint">优先图文讲解</string>
     <string name="vr_images">网络配图</string>
     <string name="vr_images_hint">用公开关键词从 360 图片自动加载配图。图片仅在本机显示，不回传给模型。</string>
     <string name="vr_widgets">交互组件</string>
-    <string name="vr_widgets_hint">允许在回答中操作表单和计算器。关闭后显示文字摘要。</string>
+    <string name="vr_widgets_hint">可操作表单和计算器</string>
     <string name="vr_retry">加载失败，点按重试</string>
     <string name="vr_generate">允许生图</string>
-    <string name="vr_generate_hint">网络配图无结果时，糖点可调用已配置的图片生成模型绘制示意图，可能消耗额度。</string>
+    <string name="vr_generate_hint">缺图时生成，可能消耗额度</string>
     <string name="vr_missing">未找到匹配图片，点按重试</string>
     <string name="vr_timeout">图库连接超时，点按重试</string>
+    <string name="vr_help">回答设置说明</string>
+    <string name="vr_style_help">简洁只用文字，智能按需配图，丰富优先图文。</string>
+    <string name="vr_tools_help">生图需开启联网搜索和配图。交互组件可显示表单、计算器等。</string>
 </resources>

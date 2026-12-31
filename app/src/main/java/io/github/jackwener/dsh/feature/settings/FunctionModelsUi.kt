@@ -212,16 +212,15 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     val kind = active
     if (kind == FunctionModelGroup.Search) {
         var failed by remember { mutableStateOf(false) }
-        CapabilitySheet(onDismissRequest = { active = null }) { body ->
-            Column(body.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(kind.title), Modifier.weight(1f), style = DshType.base16m)
+        SettingsPanel(stringResource(kind.title), { active = null }) {
+            SaveWarning(failed)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                SettingsRow(stringResource(R.string.fr_built), divider = false) {
                     DSwitch(search.enabled, {
                         failed = false
                         searchVm.setEnabled(it) { failed = true }
                     }, !searchVm.busy)
                 }
-                CapabilityRoute(stringResource(R.string.fr_built))
                 Row(Modifier.fillMaxWidth().background(Dsh.colors.bgLayer1, androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.cap_count), Modifier.weight(1f), style = DshType.xs13m)
                     fun adjust(delta: Int) {
@@ -253,6 +252,8 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         var busy by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         val saving = busy || state.working
+        val feedback = rememberFeedback()
+        val saved = stringResource(R.string.saved)
         fun save(then: () -> Unit) {
             if (busy || state.working) return
             if (edits == null && (kind != FunctionModelGroup.Title || effort == st.titleEffort)) {
@@ -266,7 +267,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                     draft.arranged(rows, rows.filter { it.vendor.id == chosen?.id && it.model.id == chosen?.first?.id }
                         .map { it.key }.toSet(), stats)
                 } else draft
-                service.saveFunction(kind.id, JSONObject(target.encodeMedia()), then)
+                service.saveFunction(kind.id, JSONObject(target.encodeMedia())) { then(); feedback.show(saved) }
             }
             else {
                 busy = true
@@ -275,6 +276,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                     try {
                         vm.saveFunction(kind.id, draft, effort)
                         then()
+                        feedback.show(saved)
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { failed = true } finally { busy = false }
                 }
@@ -350,9 +352,16 @@ private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) 
 }
 
 @Composable
+private fun SaveWarning(failed: Boolean) {
+    val host = rememberFeedback()
+    val message = stringResource(R.string.fr_failed)
+    LaunchedEffect(failed) { if (failed) host.show(message, error = true) }
+}
+
+@Composable
 internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
                            dismiss: () -> Unit, hint: Int = R.string.subagent_hint, title: Int = R.string.subagent_model,
-                           showModels: Boolean = true, controls: (@Composable () -> Unit)? = null,
+                           showModels: Boolean = true, session: Boolean = false, controls: (@Composable () -> Unit)? = null,
     choose: (FunctionVendor, FunctionChoice) -> Unit) {
     var query by remember { mutableStateOf("") }
     val options = remember(plan, query) {
@@ -360,9 +369,11 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
             "${vendor.name} ${model.name} ${model.id}".contains(query.trim(), ignoreCase = true)
         }
     }
-    CapabilitySheet(onDismissRequest = { if (!busy) dismiss() }) { body ->
-        Column(body.padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val close = { if (!busy) dismiss() }
+    @Composable fun Picker(body: Modifier) {
+        Column(body) {
+            if (!session) SaveWarning(failed)
+            if (session) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
             }
             if (controls == null) Text(stringResource(hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
@@ -398,6 +409,8 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
             }
         }
     }
+    if (session) CapabilitySheet(close) { Picker(it.padding(horizontal = 16.dp)) }
+    else SettingsWindow(close, stringResource(title)) { Picker(Modifier.fillMaxWidth()) }
 }
 
 private val FunctionModelGroup.generated get() = this == FunctionModelGroup.Video || this == FunctionModelGroup.Image
@@ -466,17 +479,26 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
         } else plan
         apply(manual, rows.moveVisible(visible, from, to))
     }
-    CapabilitySheet(onDismissRequest = { if (!busy && source < 0) dismiss() }) { body ->
-        Column(body.padding(horizontal = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(kind.title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
-                if (canDisable) {
-                    val title = stringResource(kind.title)
-                    Box(Modifier.semantics { contentDescription = title }) {
-                        DSwitch(plan.enabled, { change(plan.copy(enabled = it)) }, !busy)
-                    }
-                }
+    val title = stringResource(kind.title)
+    SettingsWindow({ if (!busy && source < 0) dismiss() }, title, actions = {
+        if (plan.enabled && !kind.generated) SettingsHelp(stringResource(R.string.fr_help)) {
+            if (vision && plan.preferNative) Text(stringResource(R.string.fr_native_hint))
+            val note = when {
+                plan.freeOnly -> R.string.fr_free_only
+                plan.policy == "cheap" -> R.string.fr_price_note
+                plan.policy == "fast" -> R.string.fr_speed_note
+                plan.policy == "free" -> R.string.fr_free_note
+                else -> null
             }
+            if (note != null) Text(stringResource(note))
+            Text(stringResource(R.string.fr_hint))
+        }
+        if (canDisable) Box(Modifier.semantics { contentDescription = title }) {
+            DSwitch(plan.enabled, { change(plan.copy(enabled = it)) }, !busy)
+        }
+    }) {
+        Column(Modifier.fillMaxWidth()) {
+            SaveWarning(error != null)
             if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
             if (plan.enabled) {
                 if (!kind.generated) {
@@ -506,21 +528,12 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                             restorePolicy = null
                         }) { Text("恢复自动排序") }
                     }
-                    val note = when {
-                    kind == FunctionModelGroup.Video -> R.string.video_billing_note
-                    kind.generated -> R.string.fr_fixed
-                    plan.freeOnly -> R.string.fr_free_only
-                    plan.policy == "cheap" -> R.string.fr_price_note
-                    plan.policy == "fast" -> R.string.fr_speed_note
-                    plan.policy == "free" -> R.string.fr_free_note
-                    kind == FunctionModelGroup.Subagent -> R.string.fr_delegate
-                    else -> R.string.fr_hint
+                if (kind == FunctionModelGroup.Video) {
+                    Text(stringResource(R.string.video_billing_note), color = c.labelSecondary, style = DshType.xs13)
                 }
-                Text(if (vision && plan.preferNative) "对话模型能识图时直接看图，否则按下方顺序代读。"
-                        else stringResource(note), color = c.labelSecondary, style = DshType.xs13)
                 if (rows.size > 8) SettingsSearch(query) { query = it.take(120) }
                 if (visible.isEmpty()) Text(if (plan.freeOnly) "暂无免费模型" else stringResource(R.string.fr_missing), style = DshType.xs13)
-                    else if (chosen.isEmpty()) Text("请选择模型。未选择时关闭面板会保留原有设置。", style = DshType.xs13,
+                    else if (chosen.isEmpty()) Text("未选择模型，返回时保留原设置。", style = DshType.xs13,
                         color = c.labelSecondary)
             }
             val count = if (plan.enabled) visible.size else 0
@@ -645,7 +658,7 @@ internal fun DelegationModelSheet(
     val last = previous?.takeIf { id -> plan.vendors.any { v -> v.models.any { it.id == id } } }
         ?: FunctionPlan.FOLLOW
     SubagentPicker(plan, selected?.let { it.id to requireNotNull(target) }, busy, failed, dismiss,
-        showModels = forced, controls = {
+        showModels = forced, session = session, controls = {
             val modes = buildList {
                 if (session) add(stringResource(R.string.session_subagent_default))
                 add(stringResource(R.string.cap_decide))

@@ -50,7 +50,7 @@ class SettingsDestinationsTest {
         val voiceTitle = ApplicationProvider.getApplicationContext<Application>().getString(R.string.read_aloud_voice)
         assertEquals("系统音色", voiceTitle)
         for (query in listOf("tts", "朗读音色", "系统音色", "系统语音设置")) {
-            assertEquals(SectionRoute(SettingsSection.General, target = voiceTitle), best(query).route)
+            assertEquals(SectionRoute(SettingsSection.VisualReplies, target = voiceTitle), best(query).route)
         }
         assertEquals("后台保活", (best("引擎常驻").route as SectionRoute).panel)
         assertEquals(SectionRoute(SettingsSection.Phone, target = "文件与剪贴板"), best("剪贴板").route)

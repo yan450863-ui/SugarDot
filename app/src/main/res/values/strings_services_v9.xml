@@ -18,7 +18,7 @@
     <string name="svc_all">全部对话模型</string>
     <string name="svc_active">已启用的对话模型</string>
     <string name="svc_filtered">当前筛选的对话模型</string>
-    <string name="svc_apply">将调整 %1$d 个模型的上下文，最大输出和压缩阈值恢复自动。保存供应商后生效。</string>
+    <string name="svc_apply">%1$d 个模型的输出上限和压缩阈值将恢复自动，保存后生效。</string>
     <string name="svc_more">另 %1$d 个</string>
     <string name="svc_advanced">高级参数</string>
     <string name="svc_manual">手动</string>
@@ -26,6 +26,6 @@
     <string name="svc_default">默认</string>
     <string name="svc_known">来自模型列表或服务配置</string>
     <string name="svc_balance">余额</string>
-    <string name="svc_endpoints">已配置的地址都会保留。清空地址可移除该端点。</string>
+    <string name="svc_endpoints">切换保留地址，清空可移除。</string>
     <string name="svc_checking">检测中</string>
 </resources>

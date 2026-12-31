@@ -1,9 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
-import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
@@ -53,10 +50,9 @@ internal fun SettingsPill(labels: List<Int>, selected: Int, modifier: Modifier, 
 
 @Composable
 internal fun AgentFolderSheet(repository: WorkspaceRepository, initiallyExternal: Boolean = false, dismiss: () -> Unit) {
-    BoundedBottomSheet(onDismissRequest = dismiss, containerColor = Dsh.colors.bgBase) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+    SettingsPanel(stringResource(R.string.chat_folders_title), dismiss, page = true) {
+        Column(Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.chat_folders_title), style = DshType.l20, color = Dsh.colors.labelPrimary)
             FolderOptions(repository, initiallyExternal)
         }
     }

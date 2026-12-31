@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -72,17 +71,13 @@ fun DiagnosticsSheet(generate: suspend () -> String, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
     var exported by remember { mutableStateOf<Result<String>?>(null) }
-    BoundedBottomSheet(onDismiss, containerColor = c.bgLayer2,
-        shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
-        scrimColor = c.scrim) {
+    SettingsWindow(onDismiss, stringResource(R.string.diag_title)) {
         val feedback = rememberFeedback()
         androidx.compose.runtime.LaunchedEffect(failed) {
             if (failed) feedback.show(context.getString(R.string.diag_generation_error), error = true)
         }
-        Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp)
-            .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.diag_title), style = DshType.l20, color = c.labelPrimary)
             val text = report
             if (text == null) {
                 Text(stringResource(if (failed) R.string.diag_generation_error else R.string.diag_generating),

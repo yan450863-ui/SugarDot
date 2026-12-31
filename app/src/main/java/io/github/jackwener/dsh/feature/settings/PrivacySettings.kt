@@ -70,7 +70,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class PrivacyStatsFailure { Read, Clear }
+enum class PrivacyStatsFailure { Read, Clear, Reload }
 
 data class PrivacyStatsUiState(
     val rows: List<PrivacyStatsRow> = emptyList(),
@@ -156,9 +156,9 @@ class PrivacySettingsViewModel @Inject constructor(
 
     fun refreshStats() = loadStats(clear = false)
 
-    fun clearStats() = loadStats(clear = true)
+    fun clearStats(onCleared: () -> Unit) = loadStats(clear = true, onCleared)
 
-    private fun loadStats(clear: Boolean) {
+    private fun loadStats(clear: Boolean, onCleared: () -> Unit = {}) {
         if (stats.value.busy) return
         mutableStats.value = stats.value.copy(busy = true, failure = null)
         viewModelScope.launch {
@@ -168,9 +168,10 @@ class PrivacySettingsViewModel @Inject constructor(
                     failure = PrivacyStatsFailure.Clear
                     statistics.clear()
                     mutableStats.value = PrivacyStatsUiState(busy = true)
-                    failure = PrivacyStatsFailure.Read
+                    failure = PrivacyStatsFailure.Reload
                 }
                 mutableStats.value = PrivacyStatsUiState(rows = statistics.read(), loaded = true)
+                if (clear) onCleared()
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -271,7 +272,7 @@ private fun BrowserPrivacySection(viewModel: PrivacySettingsViewModel) {
         PreferenceRow(stringResource(R.string.browser_site_data), stringResource(R.string.browser_site_scope_shared),
             icon = null) { browserDataOpen = true }
         HDivider(Modifier.padding(start = 18.dp))
-        SettingsDisclosure(R.string.privacy_repository_access, stringResource(R.string.privacy_repository_access)) {
+        SettingsDisclosure(R.string.privacy_repository_access, stringResource(R.string.privacy_repository_access), page = true) {
             RepositoryAccessSettings()
         }
     }
@@ -314,6 +315,8 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     val colors = Dsh.colors
     val title = stringResource(R.string.privacy_stats_title)
+    val feedback = rememberFeedback()
+    val cleared = stringResource(R.string.settings_stats_cleared)
     val canClear = !stats.busy && (stats.rows.isNotEmpty() || stats.failure != null)
     LaunchedEffect(viewModel) { viewModel.refreshStats() }
     Row(Modifier.settingSearchTarget(title).fillMaxWidth().padding(start = 18.dp, end = 6.dp),
@@ -328,8 +331,11 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel) {
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             stats.failure != null -> {
-                val message = if (stats.failure == PrivacyStatsFailure.Clear) R.string.privacy_stats_clear_error
-                    else R.string.privacy_stats_read_error
+                val message = when (stats.failure) {
+                    PrivacyStatsFailure.Clear -> R.string.privacy_stats_clear_error
+                    PrivacyStatsFailure.Reload -> R.string.privacy_stats_reload_error
+                    else -> R.string.privacy_stats_read_error
+                }
                 PrivacyError(stringResource(message))
             }
             stats.busy || !stats.loaded -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -345,7 +351,7 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel) {
     if (stats.loaded && stats.rows.isNotEmpty() && !stats.busy && stats.failure == null) {
         HDivider(Modifier.padding(start = 18.dp))
         SettingsDisclosure(R.string.privacy_stats_details, stringResource(R.string.privacy_stats_details),
-            summary = stringResource(R.string.privacy_stats_services, stats.rows.size)) {
+            summary = stringResource(R.string.privacy_stats_services, stats.rows.size), page = true) {
             val providerNames by viewModel.providerNames.collectAsStateWithLifecycle()
             Text(stringResource(R.string.privacy_stats_scope), Modifier.padding(horizontal = 20.dp),
                 style = DshType.xs13, color = colors.labelSecondary)
@@ -357,7 +363,7 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel) {
             DButton(stringResource(R.string.cancel), { confirmClear = false }, variant = BtnVariant.Ghost)
             DButton(stringResource(R.string.privacy_stats_clear), {
                 confirmClear = false
-                viewModel.clearStats()
+                viewModel.clearStats { feedback.show(cleared) }
             }, variant = BtnVariant.Danger, enabled = canClear)
         }) {
             Text(stringResource(R.string.privacy_stats_clear_body), style = DshType.s14)

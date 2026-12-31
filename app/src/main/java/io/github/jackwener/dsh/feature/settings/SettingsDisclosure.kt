@@ -1,6 +1,17 @@
 package io.github.jackwener.dsh.feature.settings
 
-import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
+import androidx.compose.foundation.layout.ColumnScope
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.DDialogFrame
+import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.IconBtn
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.jackwener.dsh.core.designsystem.FeedbackHost
+import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +36,54 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.choiceTile
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsWindow(
+    close: () -> Unit,
+    pageTitle: String? = null,
+    actions: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (pageTitle == null) {
+        DDialogFrame(close, content)
+    } else {
+        Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            FeedbackHost(newWindow = true) {
+                SettingsPage(pageTitle, close, actions = actions, scrollContent = false) {
+                    Column(Modifier.fillMaxWidth(), content = content)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsPanel(
+    title: String, close: () -> Unit, page: Boolean = false,
+    header: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    SettingsWindow(close, if (page) title else null, actions) {
+        if (!page) Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = DshType.l20, color = Dsh.colors.labelPrimary)
+            actions()
+            IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp, contentDescription = stringResource(R.string.close))
+        }
+        header()
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(bottom = 20.dp), content = content)
+    }
+}
+
+@Composable
+internal fun SettingsHelp(title: String, content: @Composable ColumnScope.() -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    IconBtn(R.drawable.dsw_info_outline, { open = true }, contentDescription = title,
+        size = 48.dp, iconSize = 20.dp, tint = Dsh.colors.labelSecondary)
+    if (open) DDialog({ open = false }, title, buttons = {
+        DButton(stringResource(R.string.close), { open = false })
+    }, content = content)
+}
+
 @Composable
 internal fun SettingsDisclosure(
     id: Int,
@@ -33,6 +91,7 @@ internal fun SettingsDisclosure(
     summary: String? = null,
     icon: Int? = null,
     initiallyOpen: Boolean = false,
+    page: Boolean = false,
     content: @Composable (() -> Unit) -> Unit,
 ) {
     val requestedPanel = io.github.jackwener.dsh.core.designsystem.LocalSearchPanel.current
@@ -40,13 +99,7 @@ internal fun SettingsDisclosure(
     PreferenceRow(title, summary, icon) { open = true }
     if (open) {
         val close = { open = false }
-        BoundedBottomSheet(onDismissRequest = close,
-            containerColor = Dsh.colors.bgLayer1) {
-            Text(title, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-                style = DshType.l20, color = Dsh.colors.labelPrimary)
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                .padding(bottom = 20.dp)) { content(close) }
-        }
+        SettingsPanel(title, close, page) { content(close) }
     }
 }
 
@@ -61,6 +114,12 @@ internal fun SettingsChoice(
     enabled: Boolean = true,
     onSelect: (Int) -> Unit,
 ) {
+    if (icon == null && choices.size <= 4) {
+        SettingsRow(title, description, stacked = true, divider = false) {
+            ChoiceStrip(choices, selected, Modifier.fillMaxWidth(), enabled = { enabled }, onSelect = onSelect)
+        }
+        return
+    }
     val colors = Dsh.colors
     SettingsDisclosure(id, title, choices.getOrNull(selected), icon = icon) { close ->
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp).selectableGroup()) {

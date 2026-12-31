@@ -224,7 +224,6 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
     }
     val modelServices = section in setOf(SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
         SettingsSection.LegacyProviders, SettingsSection.Routing)
-    var usageInfo by rememberSaveable { mutableStateOf(false) }
     var searchingServices by rememberSaveable { mutableStateOf(false) }
     var serviceQuery by rememberSaveable { mutableStateOf("") }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -251,8 +250,14 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                     io.github.jackwener.dsh.feature.conversation.rememberHomeMotion(), ::closeSearch) { serviceQuery = it }
             }) else null, actions = {
             if (section == SettingsSection.Extensions) io.github.jackwener.dsh.feature.extensions.ExtensionActions()
-            if (section == SettingsSection.Usage) IconBtn(R.drawable.dsw_info_outline, { usageInfo = true },
-                contentDescription = "统计说明", size = 48.dp, iconSize = 20.dp, tint = Dsh.colors.labelSecondary)
+            if (section == SettingsSection.VisualReplies) SettingsHelp(stringResource(R.string.vr_help)) {
+                Text(stringResource(R.string.vr_style_help))
+                Text(stringResource(R.string.vr_tools_help))
+            }
+            if (section == SettingsSection.Storage) SettingsHelp(stringResource(R.string.storage_help)) {
+                Text(stringResource(R.string.storage_scope))
+            }
+            if (section == SettingsSection.Usage) UsageHelp()
             if (modelServices && !filtering) {
                 ServiceTool(R.drawable.dsw_search_outline, stringResource(R.string.search_models)) { searchingServices = true }
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
@@ -292,7 +297,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                     FunctionModelGroup.entries.firstOrNull { it.name == function })
                 SettingsSection.Extensions -> io.github.jackwener.dsh.feature.extensions.ExtensionsSection(open, onTop)
                 SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
-                SettingsSection.Usage -> MagpieUsageSection(usageInfo, { usageInfo = false })
+                SettingsSection.Usage -> MagpieUsageSection()
                 SettingsSection.Privacy -> PrivacySettings(vm)
                 SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
                 SettingsSection.About -> AboutSection(
@@ -331,7 +336,7 @@ private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit, signIn
     var query by remember { mutableStateOf("") }
     fun matches(text: String) = text.contains(query.trim(), ignoreCase = true)
     fun provider(preset: String?) = open(MagpieRoute(MagpiePageKind.Provider.name, preset = preset))
-    ServiceSheet(stringResource(R.string.provider_unified_add), dismiss, header = {
+    SettingsPanel(stringResource(R.string.provider_unified_add), dismiss, page = true, header = {
         SettingsSearch(query) { query = it }
     }) {
         val custom = stringResource(R.string.ms_custom)
@@ -531,7 +536,7 @@ private fun LanguageChoice() {
     val language = remember(context, tick) { AppLanguage.current(context) }
     val names = listOf(stringResource(R.string.language_system)) + languages.map(AppLanguage::displayName)
     val selected = AppLanguage.selectedIndex(language, languages)
-    OverviewChoice(R.string.set_language, R.drawable.dsw_globe_outline, names, selected) { index ->
+    SettingsChoice(R.string.set_language, stringResource(R.string.set_language), null, names, selected, R.drawable.dsw_globe_outline) { index ->
         context.findActivity()?.let {
             AppLanguage.set(it, languages.getOrNull(index - 1))
         }
@@ -568,35 +573,48 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
     val prefs = LocalContext.current.getSharedPreferences("visual-web", 0)
     var reading by remember { mutableStateOf(prefs.getInt("reading", 1)) }
     var night by remember { mutableStateOf(prefs.getBoolean("readingNight", false)) }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.reading_layout), divider = false, stacked = true) {
-            Column(Modifier.fillMaxWidth()) {
-                io.github.jackwener.dsh.core.designsystem.Segmented(listOf(stringResource(R.string.reading_compact),
-                    stringResource(R.string.reading_standard), stringResource(R.string.reading_relaxed)), reading, {
-                    reading = it
-                    prefs.edit().putInt("reading", it).apply()
-                }, Modifier.fillMaxWidth())
-                Text(stringResource(R.string.reading_sample), Modifier.padding(vertical = 10.dp),
-                    style = io.github.jackwener.dsh.core.designsystem.readingStyle(reading), color = Dsh.colors.labelPrimary)
-            }
-        }
-        SettingsRow(stringResource(R.string.reading_dark), stringResource(R.string.reading_dark_scope)) {
-            DSwitch(night, { night = it; prefs.edit().putBoolean("readingNight", it).apply() })
-        }
-    }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.vr_style), stringResource(when (v.mode.ordinal) {
+    val feedback = rememberFeedback()
+    val context = LocalContext.current
+    val stacked = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
+    val strip = if (stacked) Modifier.fillMaxWidth() else Modifier.width(204.dp)
+    val available = active && search.enabled && v.images
+    var requested by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(v.mode) {
+        if (requested == v.mode.ordinal) feedback.show(context.getString(when (requested) {
             0 -> R.string.vr_simple_hint
             1 -> R.string.vr_smart_hint
             else -> R.string.vr_rich_hint
-        }), divider = false, stacked = true) {
-            SettingsPill(visualModes, v.mode.ordinal, Modifier.fillMaxWidth()) { vm.setVisuals(mode = modes[it]) }
+        }))
+        requested = null
+    }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        SettingsRow(stringResource(R.string.vr_style), divider = false, stacked = stacked) {
+            SettingsPill(visualModes, v.mode.ordinal, strip) {
+                requested = it
+                vm.setVisuals(mode = modes[it])
+            }
         }
-        val available = active && search.enabled && v.images
+        SettingsRow(stringResource(R.string.reading_layout), stacked = stacked) {
+            SettingsPill(listOf(R.string.reading_compact, R.string.reading_standard, R.string.reading_relaxed), reading, strip) {
+                reading = it
+                prefs.edit().putInt("reading", it).apply()
+            }
+        }
+        Text(stringResource(R.string.reading_sample), Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+            style = io.github.jackwener.dsh.core.designsystem.readingStyle(reading), color = Dsh.colors.labelSecondary)
+        SettingsRow(stringResource(R.string.reading_dark)) {
+            DSwitch(night, {
+                night = it
+                prefs.edit().putBoolean("readingNight", it).apply()
+                if (it) feedback.show(context.getString(R.string.reading_dark_scope))
+            })
+        }
+        HDivider(Modifier.padding(start = 18.dp))
+        ReadAloudVoiceSetting()
         SettingsRow(stringResource(R.string.vr_generate), stringResource(R.string.vr_generate_hint)) {
             DSwitch(available && v.generate, { vm.setVisuals(generate = it) }, enabled = available)
         }
-        SettingsRow(stringResource(R.string.vr_widgets), stringResource(R.string.vr_widgets_hint)) {
+        SettingsRow(stringResource(R.string.vr_widgets)) {
             DSwitch(active && v.widgets, { vm.setVisuals(widgets = it) }, enabled = active)
         }
     }
@@ -642,7 +660,7 @@ private fun GeneralSection(vm: SettingsViewModel) {
             })
     }
     SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.default_assistant), stringResource(R.string.default_assistant_desc), divider = false, onClick = { vm.openAssistantSettings(context) },
+        SettingsRow(stringResource(R.string.default_assistant), stringResource(R.string.default_assistant_desc), divider = false, onClick = { if (!vm.openAssistantSettings(context)) feedback.show(context.getString(R.string.settings_open_failed), error = true) },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isAssistant) Tag(stringResource(R.string.assistant_is_default), Tone.Success)
@@ -652,7 +670,6 @@ private fun GeneralSection(vm: SettingsViewModel) {
         SettingsRow(stringResource(R.string.allow_external_apps), stringResource(R.string.allow_external_apps_desc),
             trailing = { DSwitch(s.allowExternalApps, { vm.setAllowExternalApps(it) }) })
     }
-    SettingsCard(Modifier.padding(top = 8.dp)) { ReadAloudVoiceSetting() }
 }
 
 internal fun groupLabel(g: ToolGroup) = when (g) {
@@ -719,6 +736,7 @@ private val phoneCapabilitySections = listOf(
     R.string.phone_tasks_runtime to phoneCapabilities.slice(6..7),
 )
 
+// Only conversation tools use a bottom sheet. Settings use SettingsPanel or SettingsWindow.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CapabilitySheet(onDismissRequest: () -> Unit, content: @Composable (Modifier) -> Unit) {
@@ -845,119 +863,115 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
     }
 
     selectedCapability?.let { capability ->
-        CapabilitySheet(onDismissRequest = { selectedCapability = null }) { body ->
+        SettingsPanel(stringResource(capability.title), { selectedCapability = null }, page = true) {
             val feedback = rememberFeedback()
-            Column(body) {
-                Text(stringResource(capability.title), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                    style = DshType.s14m, color = c.labelPrimary)
-                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (capability.groups.isNotEmpty()) {
-                        Text(stringResource(R.string.phone_group_controls), Modifier.padding(start = 4.dp, top = 6.dp),
-                            style = DshType.xs13m, color = c.labelSecondary)
-                        SettingsCard {
-                            capability.groups.forEachIndexed { index, group ->
-                                val isScreen = group == ToolGroup.Screen
-                                val groupDescription = if (isScreen) stringResource(R.string.grp_screen_desc)
-                                    else stringResource(groupLabel(group).second)
-                                SettingsRow(if (isScreen) stringResource(R.string.phone_screen_foreground)
-                                    else stringResource(phoneGroupTitle(group)), groupDescription,
-                                    divider = index > 0, trailing = {
-                                        DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) })
-                                    })
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (capability.groups.isNotEmpty()) {
+                    Text(stringResource(R.string.phone_group_controls), Modifier.padding(start = 4.dp, top = 6.dp),
+                        style = DshType.xs13m, color = c.labelSecondary)
+                    SettingsCard {
+                        capability.groups.forEachIndexed { index, group ->
+                            val isScreen = group == ToolGroup.Screen
+                            val groupDescription = if (isScreen) stringResource(R.string.grp_screen_desc)
+                                else stringResource(groupLabel(group).second)
+                            SettingsRow(if (isScreen) stringResource(R.string.phone_screen_foreground)
+                                else stringResource(phoneGroupTitle(group)), groupDescription,
+                                divider = index > 0, trailing = {
+                                    DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) })
+                                })
+                        }
+                        if (ToolGroup.Screen in capability.groups) {
+                            val supported = android.os.Build.VERSION.SDK_INT >= 30
+                            val status = when {
+                                !supported -> R.string.phone_screen_old
+                                !s.agentScreen -> R.string.filter_off
+                                !screenShellReady() -> R.string.phone_screen_pending
+                                vm.agentScreenDegraded -> R.string.agent_screen_setting_desc_degraded
+                                else -> R.string.phone_screen_ready
                             }
-                            if (ToolGroup.Screen in capability.groups) {
-                                val supported = android.os.Build.VERSION.SDK_INT >= 30
-                                val status = when {
-                                    !supported -> R.string.phone_screen_old
-                                    !s.agentScreen -> R.string.filter_off
-                                    !screenShellReady() -> R.string.phone_screen_pending
-                                    vm.agentScreenDegraded -> R.string.agent_screen_setting_desc_degraded
-                                    else -> R.string.phone_screen_ready
-                                }
-                                SettingsRow(stringResource(R.string.phone_screen_background),
-                                    stringResource(status) + " · " + stringResource(R.string.phone_screen_background_desc),
-                                    trailing = { DSwitch(supported && s.agentScreen, vm::setAgentScreen, enabled = supported) })
-                            }
+                            SettingsRow(stringResource(R.string.phone_screen_background),
+                                stringResource(status) + " · " + stringResource(R.string.phone_screen_background_desc),
+                                trailing = { DSwitch(supported && s.agentScreen, vm::setAgentScreen, enabled = supported) })
                         }
                     }
-                    val capabilityPermissions = if (capability.runtimePermissions) {
-                        allPermissions.values.filter { (item) -> item.id in capability.permissions }
-                    } else {
-                        capability.permissions.mapNotNull { allPermissions[it] }
-                    }
-                    if (capabilityPermissions.isNotEmpty()) {
-                        Text(stringResource(R.string.phone_system_permissions), Modifier.padding(start = 4.dp, top = 6.dp),
-                            style = DshType.xs13m, color = c.labelSecondary)
-                        SettingsCard {
-                            capabilityPermissions.forEachIndexed { index, (item, granted, systemBlocked) ->
-                                if (item.id == "accessibility") {
-                                    val label = stringResource(screen.state.label ?: R.string.shizuku_unauthorized)
-                                    val hint = screen.state.hint?.let { stringResource(it) } ?: item.why(zh)
-                                    SettingsRow(item.title(zh), "$label · $hint", divider = index > 0,
-                                        leading = { StateDot(if (screen.connected) DotKind.Done else DotKind.Idle) },
-                                        trailing = {
-                                            if (screen.canOpen) DButton(stringResource(R.string.screen_settings), screen.open,
-                                                variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = requested == null)
-                                        })
-                                    return@forEachIndexed
-                                }
-                                val status = when {
-                                    systemBlocked -> R.string.permission_system_blocked
-                                    granted -> R.string.granted
-                                    item.id in blocked -> R.string.open_system_settings
-                                    else -> R.string.shizuku_unauthorized
-                                }
-                                val runtimePermissions = item.runtime
-                                val canOpen = runtimePermissions != null || item.intent(context) != null || item.id == "battery"
-                                val requestPermission: () -> Unit = {
-                                    if (runtimePermissions != null && !granted && item.id !in blocked && !systemBlocked) {
-                                        requested = item.id
-                                        runtime.launch(runtimePermissions.toTypedArray())
-                                    } else {
-                                        val destination = if (item.id == "battery") Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else item.intent(context)
-                                        runCatching { context.startActivity(destination ?: PermissionCatalog.appDetails(context)) }
-                                            .recoverCatching { context.startActivity(PermissionCatalog.appDetails(context)) }
-                                            .onFailure { feedback.show(context.getString(R.string.settings_open_failed), error = true) }
-                                    }
-                                }
-                                SettingsRow(item.title(zh), stringResource(status) + " · " + item.why(zh),
-                                    divider = index > 0,
-                                    leading = { StateDot(if (granted) DotKind.Done else if (systemBlocked) DotKind.Error else DotKind.Idle) },
-                                    trailing = {
-                                        DButton(stringResource(if (granted) R.string.phone_permission_manage else R.string.phone_permission_open),
-                                            requestPermission, variant = BtnVariant.Outline, size = BtnSize.Sm,
-                                            enabled = canOpen && requested == null)
-                                    })
-                            }
-                        }
-                    }
-                    if (capability.title == R.string.phone_notifications_media) {
-                        SettingsCard {
-                            SettingsLink(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc),
-                                divider = false, onClick = { selectedCapability = null; onNotificationApps() })
-                        }
-                    }
-                    if (capability.screenControls) {
-                        Text(stringResource(R.string.phone_screen_connections), Modifier.padding(start = 4.dp, top = 6.dp),
-                            style = DshType.xs13m, color = c.labelSecondary)
-                        val wireless = remember(context) { localAdbOf(context) }
-                        val adb by wireless.state.collectAsStateWithLifecycle()
-                        if (wireless.supported) LocalAdbCard()
-                        if (!adb.pairedOn) ShellAccessCard(showSwitch = true)
-                    }
-                    if (capability.runtimePermissions) {
-                        Text(stringResource(R.string.phone_global_permissions_hint), Modifier.padding(horizontal = 4.dp),
-                            style = DshType.xxs12, color = c.labelTertiary)
-                    }
-                    if (permissions.values.flatten().any { (item, granted, _) -> item.restrictedSetting && !granted &&
-                            (item.id != "accessibility" || screen.state == ScreenAccessState.Off) &&
-                            capability.permissions.contains(item.id) }) {
-                        Text(stringResource(R.string.restricted_hint), Modifier.padding(horizontal = 4.dp),
-                            style = DshType.xxs12, color = c.labelTertiary)
-                    }
-                    Spacer(Modifier.height(8.dp))
                 }
+                val capabilityPermissions = if (capability.runtimePermissions) {
+                    allPermissions.values.filter { (item) -> item.id in capability.permissions }
+                } else {
+                    capability.permissions.mapNotNull { allPermissions[it] }
+                }
+                if (capabilityPermissions.isNotEmpty()) {
+                    Text(stringResource(R.string.phone_system_permissions), Modifier.padding(start = 4.dp, top = 6.dp),
+                        style = DshType.xs13m, color = c.labelSecondary)
+                    SettingsCard {
+                        capabilityPermissions.forEachIndexed { index, (item, granted, systemBlocked) ->
+                            if (item.id == "accessibility") {
+                                val label = stringResource(screen.state.label ?: R.string.shizuku_unauthorized)
+                                val hint = screen.state.hint?.let { stringResource(it) } ?: item.why(zh)
+                                SettingsRow(item.title(zh), "$label · $hint", divider = index > 0,
+                                    leading = { StateDot(if (screen.connected) DotKind.Done else DotKind.Idle) },
+                                    trailing = {
+                                        if (screen.canOpen) DButton(stringResource(R.string.screen_settings), screen.open,
+                                            variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = requested == null)
+                                    })
+                                return@forEachIndexed
+                            }
+                            val status = when {
+                                systemBlocked -> R.string.permission_system_blocked
+                                granted -> R.string.granted
+                                item.id in blocked -> R.string.open_system_settings
+                                else -> R.string.shizuku_unauthorized
+                            }
+                            val runtimePermissions = item.runtime
+                            val canOpen = runtimePermissions != null || item.intent(context) != null || item.id == "battery"
+                            val requestPermission: () -> Unit = {
+                                if (runtimePermissions != null && !granted && item.id !in blocked && !systemBlocked) {
+                                    requested = item.id
+                                    runtime.launch(runtimePermissions.toTypedArray())
+                                } else {
+                                    val destination = if (item.id == "battery") Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else item.intent(context)
+                                    runCatching { context.startActivity(destination ?: PermissionCatalog.appDetails(context)) }
+                                        .recoverCatching { context.startActivity(PermissionCatalog.appDetails(context)) }
+                                        .onFailure { feedback.show(context.getString(R.string.settings_open_failed), error = true) }
+                                }
+                            }
+                            SettingsRow(item.title(zh), stringResource(status) + " · " + item.why(zh),
+                                divider = index > 0,
+                                leading = { StateDot(if (granted) DotKind.Done else if (systemBlocked) DotKind.Error else DotKind.Idle) },
+                                trailing = {
+                                    DButton(stringResource(if (granted) R.string.phone_permission_manage else R.string.phone_permission_open),
+                                        requestPermission, variant = BtnVariant.Outline, size = BtnSize.Sm,
+                                        enabled = canOpen && requested == null)
+                                })
+                        }
+                    }
+                }
+                if (capability.title == R.string.phone_notifications_media) {
+                    SettingsCard {
+                        SettingsLink(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc),
+                            divider = false, onClick = { selectedCapability = null; onNotificationApps() })
+                    }
+                }
+                if (capability.screenControls) {
+                    Text(stringResource(R.string.phone_screen_connections), Modifier.padding(start = 4.dp, top = 6.dp),
+                        style = DshType.xs13m, color = c.labelSecondary)
+                    val wireless = remember(context) { localAdbOf(context) }
+                    val adb by wireless.state.collectAsStateWithLifecycle()
+                    if (wireless.supported) LocalAdbCard()
+                    if (!adb.pairedOn) ShellAccessCard(showSwitch = true)
+                }
+                if (capability.runtimePermissions) {
+                    Text(stringResource(R.string.phone_runtime_hint), Modifier.padding(horizontal = 4.dp),
+                        style = DshType.xxs12, color = c.labelTertiary)
+                }
+                if (permissions.values.flatten().any { (item, granted, _) -> item.restrictedSetting && !granted &&
+                        (item.id != "accessibility" || screen.state == ScreenAccessState.Off) &&
+                        capability.permissions.contains(item.id) }) {
+                    Text(stringResource(R.string.restricted_hint), Modifier.padding(horizontal = 4.dp),
+                        style = DshType.xxs12, color = c.labelTertiary)
+                }
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -1044,11 +1058,11 @@ private fun MaintenanceSettings(vm: SettingsViewModel) {
         is EngineState.Failed -> R.string.sugar_engine_unavailable
     })
     SettingsCard {
-        FunctionSettingsGroup(stringResource(R.string.engine), engineSummary, R.drawable.dsw_settings_outline) {
+        FunctionSettingsGroup(stringResource(R.string.engine), engineSummary, R.drawable.dsw_settings_outline, page = true) {
             EngineSettings(vm, engine)
         }
         HDivider(Modifier.padding(start = 54.dp))
-        FunctionSettingsGroup(stringResource(R.string.keep_alive), null, R.drawable.dsw_clock_outline) { KeepAliveCard(vm) }
+        FunctionSettingsGroup(stringResource(R.string.keep_alive), null, R.drawable.dsw_clock_outline, page = true) { KeepAliveCard(vm) }
         HDivider(Modifier.padding(start = 54.dp))
         FunctionSettingsGroup(stringResource(R.string.about_disclaimer_title), null, R.drawable.dsw_info_outline) {
             Text(stringResource(R.string.about_disclaimer), Modifier.padding(horizontal = 14.dp),
@@ -1132,6 +1146,7 @@ private fun KeepAliveCard(vm: SettingsViewModel) {
     val zh = isZh()
     val tick = resumeTick()
     val rom = KeepAliveLauncher.rom
+    val feedback = rememberFeedback()
     val s by vm.settings.collectAsStateWithLifecycle()
     SettingsCard {
         val policy = io.github.jackwener.dsh.core.platform.AutoStart
@@ -1162,9 +1177,11 @@ private fun KeepAliveCard(vm: SettingsViewModel) {
                 RomKeepAlive.Kind.Background -> R.string.keep_alive_background
                 RomKeepAlive.Kind.Battery -> continue
             }
-            SettingsRow(stringResource(title), keepAliveHint(kind, zh) + "\n" + stringResource(R.string.keep_alive_manual_check),
+            SettingsRow(stringResource(title), keepAliveHint(kind, zh),
                 trailing = {
-                    DButton(stringResource(R.string.keep_alive_open), { KeepAliveLauncher.open(context, kind) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    DButton(stringResource(R.string.keep_alive_open), {
+                        if (!KeepAliveLauncher.open(context, kind)) feedback.show(context.getString(R.string.settings_open_failed), error = true)
+                    }, variant = BtnVariant.Outline, size = BtnSize.Sm)
                 })
         }
     }

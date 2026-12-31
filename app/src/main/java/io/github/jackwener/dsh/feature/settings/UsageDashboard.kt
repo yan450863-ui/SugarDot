@@ -35,7 +35,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val track: Color @Composable get() = Dsh.colors.bgLayer3
+@Composable
+internal fun ShareBar(fraction: Float, color: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(3.dp)
+    Box(modifier.fillMaxWidth().height(6.dp).clip(shape).background(Dsh.colors.bgLayer3)) {
+        Spacer(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(color, shape))
+    }
+}
+
 private val ink: Color @Composable get() = Dsh.colors.labelPrimary
 private val muted: Color @Composable get() = Dsh.colors.labelSecondary
 private val palette = listOf(Color(0xff3869eb),Color(0xff009d96),Color(0xff8758df),Color(0xffed9032),Color(0xffdf517c),Color(0xff4986a9))
@@ -68,21 +75,36 @@ internal fun usageAmount(metric: UsageMetric, value: Double?): String {
 private fun UsageNumbers.amount(metric: UsageMetric) = usageAmount(metric, value(metric))
 
 @Composable
-internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: MagpieSettingsViewModel = hiltViewModel()) {
+internal fun UsageHelp(vm: MagpieSettingsViewModel = hiltViewModel()) {
+    SettingsHelp("统计说明") {
+        val state by vm.usageState.collectAsStateWithLifecycle()
+        val report = state.report
+        Text("按手机本地时间汇总本机网关记录，周一为每周首日。点击图表查看时段，再次点击恢复整个周期。", style = DshType.s14)
+        Text("Token 包含输入和输出，缓存读取与写入计入输入。命中率仅统计有缓存数据的请求。失败和取消分开统计，转交重试不重复计数。", style = DshType.s14)
+        Text("生成速度按可计时的输出量与生成时长计算。首字耗时取有计时的成功请求平均值。流量包含上传和下载。缺失的指标显示为 —。", style = DshType.s14)
+        val rate = report?.let { "${if (it.fallback) "参考" else "缓存"}汇率为 1 美元兑 ${decimal(it.rate, 4)} 元。" }.orEmpty()
+        Text("费用仅汇总有价格的用量，按模型价格折算成人民币。$rate 实际扣费以供应商账单为准。", style = DshType.s14)
+    }
+}
+
+@Composable
+internal fun MagpieUsageSection(vm: MagpieSettingsViewModel = hiltViewModel()) {
     val state by vm.usageState.collectAsStateWithLifecycle()
     var period by rememberSaveable { mutableStateOf(UsagePeriod.Day) }
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var metric by rememberSaveable { mutableStateOf(UsageMetric.Tokens) }
     var group by rememberSaveable { mutableStateOf(UsageGroup.All) }
     var lines by rememberSaveable { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
+    val feedback = rememberFeedback()
     var resumed by remember { mutableIntStateOf(0) }
-    val range = remember(period, offset, refresh, resumed) {
+    val range = remember(period, offset, resumed) {
         val zone = ZoneId.systemDefault()
         UsageRange(period, offset, LocalDate.now(zone), zone)
     }
     androidx.lifecycle.compose.LifecycleResumeEffect(vm) { resumed++; onPauseOrDispose { } }
-    LaunchedEffect(range, refresh, resumed) { if (resumed > 0) vm.refreshUsage(range) }
+    LaunchedEffect(range, resumed) { if (resumed > 0) vm.refreshUsage(range) }
+    val refreshFailed = stringResource(R.string.settings_usage_failed)
+    fun refresh() = vm.refreshUsage(range) { feedback.show(refreshFailed, error = true) }
     val report = state.report?.takeIf { state.range == range }
     UsageTabs(UsagePeriod.entries.map { it.title }, period.ordinal) { period = UsagePeriod.entries[it]; offset = 0 }
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -94,7 +116,7 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
             if (period != UsagePeriod.All) IconBtn(R.drawable.dsw_chevron_right_outline, { offset++ },
                 contentDescription = "下一周期", enabled = offset < 0)
         }
-        IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = stringResource(R.string.w_refresh), iconSize = 17.dp, size = 48.dp,
+        IconBtn(R.drawable.dsw_refresh_outline, ::refresh, contentDescription = stringResource(R.string.w_refresh), iconSize = 17.dp, size = 48.dp,
             enabled = report != null)
     }
     if (period == UsagePeriod.Month && offset == 0) {
@@ -105,7 +127,6 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
         val amount = limit.toDoubleOrNull()
         val spent = report?.total?.cost
         val remaining = if (amount != null && spent != null) amount - spent else null
-        val feedback = rememberFeedback()
         val saved = stringResource(R.string.saved)
         val scope = rememberCoroutineScope()
         val exceeded = remaining != null && remaining <= 0
@@ -162,17 +183,10 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
             }
         }
     }
-    if (info) DDialog({ closeInfo() }, "统计说明", buttons = { DButton("知道了", { closeInfo() }) }) {
-        Text("按手机本地时间汇总本机网关记录，周一为每周首日。点击图表查看时段，再次点击恢复整个周期。", style = DshType.s14)
-        Text("Token 包含输入和输出，缓存读取与写入计入输入。命中率仅统计有缓存数据的请求。失败和取消分开统计，转交重试不重复计数。", style = DshType.s14)
-        Text("生成速度按可计时的输出量与生成时长计算。首字耗时取有计时的成功请求平均值。流量包含上传和下载。缺失的指标显示为 —。", style = DshType.s14)
-        val rate = report?.let { "${if (it.fallback) "参考" else "缓存"}汇率为 1 美元兑 ${decimal(it.rate, 4)} 元。" }.orEmpty()
-        Text("费用仅汇总有价格的用量，按模型价格折算成人民币。$rate 实际扣费以供应商账单为准。", style = DshType.s14)
-    }
     when {
         state.range == range && state.error != null -> SettingsCard {
             SettingsRow(stringResource(checkNotNull(state.error)), divider = false, titleColor = Dsh.colors.error,
-                trailing = { DButton(stringResource(R.string.retry), { refresh++ }, size = BtnSize.Sm) })
+                trailing = { DButton(stringResource(R.string.retry), ::refresh, size = BtnSize.Sm) })
         }
         report == null -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(24.dp), color = Dsh.colors.selectionAccent, strokeWidth = 2.dp)
@@ -319,10 +333,8 @@ private fun UsageEntry(series: UsageSeries, data: UsageNumbers, metric: UsageMet
             Text(if (byHit) percent(data.hit) else data.amount(metric), color = ink, style = DshType.s14m)
         }
         Column(Modifier.padding(start = 18.dp)) {
-            Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(5.dp)).background(track)) {
-                if (value != null && max > 0.0) Box(Modifier.fillMaxHeight().fillMaxWidth((value / max).toFloat().coerceIn(0f, 1f))
-                    .background(paint, RoundedCornerShape(5.dp)))
-            }
+            ShareBar(if (value != null && max > 0.0) (value / max).toFloat() else 0f,
+                paint, Modifier.padding(vertical = 8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (metric != UsageMetric.Calls) Text("${data.calls} 次请求", style = DshType.xxs12, color = muted)
@@ -366,9 +378,7 @@ internal fun UsageFields(data: UsageNumbers, modifier: Modifier) {
                     }
                     val tone = if (title == "成功率") Dsh.colors.positiveInk else Dsh.colors.actionInk
                     Text(text, color = if (ratio != null) tone else ink, style = DshType.base16m)
-                    if (ratio != null) Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(track)) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(ratio.toFloat().coerceIn(0f,1f)).background(tone))
-                    }
+                    if (ratio != null) ShareBar(ratio.toFloat(), tone, Modifier.padding(top = 5.dp))
                 } }
             } }
             if (data.unpriced > 0) Text("${data.unpriced} 条记录未计入预估费用", style = DshType.xxs12, color = muted)

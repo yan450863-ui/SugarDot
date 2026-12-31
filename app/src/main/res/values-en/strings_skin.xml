@@ -51,4 +51,5 @@
     <string name="skin_disabled">Off</string>
     <string name="skin_custom">Customize</string>
     <string name="skin_input">Message…</string>
+    <string name="skin_hex_error">Enter a six-digit hex color, e.g. #425EDD</string>
 </resources>

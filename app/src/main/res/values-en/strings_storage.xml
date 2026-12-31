@@ -30,4 +30,6 @@
     <string name="storage_kit">Developer tools</string>
     <string name="storage_media">Attachments and screenshots</string>
     <string name="storage_logs">Runtime logs</string>
+    <string name="storage_help">About storage</string>
+    <string name="storage_scope">Totals come from Android, with cache counted separately. Bars show shares within each group. Data details cover only the folders shown.</string>
 </resources>

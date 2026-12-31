@@ -6,8 +6,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -379,29 +377,6 @@ internal fun InstallationRow(state: Installation) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 DIcon(R.drawable.dsw_check_outline, size = 14.dp, tint = c.positiveInk)
                 Text(status, color = c.labelSecondary, style = DshType.xxs12)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected: Int, select: (Int) -> Unit) {
-    val c = Dsh.colors
-    var show by remember { mutableStateOf(false) }
-    OverviewRow(stringResource(title), icon, { show = true }) {
-        Text(names[selected], Modifier.widthIn(max = 128.dp), color = c.labelSecondary,
-            style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-    if (show) CapabilitySheet({ show = false }) { modifier ->
-        Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup()) {
-            names.forEachIndexed { i, name ->
-                val chosen = i == selected
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
-                    .selectable(chosen, role = Role.RadioButton) { show = false; if (!chosen) select(i) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f), color = if (chosen) c.selectedInk else c.labelPrimary, style = DshType.s14m)
-                    DRadioButton(chosen, null)
-                }
             }
         }
     }

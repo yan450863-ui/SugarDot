@@ -48,4 +48,6 @@
     <string name="fr_free_note">Free models first, then manual order.</string>
     <string name="fr_delegate">Delegates to the first ranked model.</string>
     <string name="fr_zero">Free</string>
+    <string name="fr_help">Choosing models</string>
+    <string name="fr_native_hint">If the chat model cannot read images, models are tried in order.</string>
 </resources>

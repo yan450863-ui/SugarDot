@@ -103,6 +103,14 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     val fork = skin.id in themePresets && (draft.image != null || skin != source.copy(mode = skin.mode))
     val history = remember { mutableStateListOf<Edit>() }
     var panel by remember { mutableIntStateOf(0) }
+    val color = when (panel) {
+        R.string.skin_wall -> skin.base.takeIf { skin.wall in listOf("plain", "glow") }
+        R.string.skin_accent -> skin.accent
+        R.string.skin_bubble -> skin.bubble
+        else -> null
+    }
+    var hex by remember(panel, color) { mutableStateOf(color.orEmpty()) }
+    val invalidColor = color != null && !themeHex.matches(hex)
     var busy by remember { mutableStateOf(false) }
     val listScroll = rememberScrollState()
     val panelScroll = key(panel) { rememberScrollState() }
@@ -114,6 +122,12 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
         draft = next
     }
     fun modify(next: Skin) = change(draft.copy(skin = next))
+    @Composable fun ColorEditor(set: (String) -> Skin) {
+        ColorChoices(hex, invalidColor) {
+            hex = it
+            if (themeHex.matches(it)) modify(set(it))
+        }
+    }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             busy = true
@@ -152,7 +166,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                         saving(false)
                         if (ok) onApplied()
                     }
-                }, size = BtnSize.Sm, enabled = !busy)
+                }, size = BtnSize.Sm, enabled = !busy && !invalidColor)
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Column(Modifier.weight(1f).verticalScroll(if (panel == 0) listScroll else panelScroll).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -192,7 +206,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(panel), Modifier.weight(1f), style = DshType.base16m)
-                        DButton(stringResource(R.string.skin_done), { panel = 0 }, enabled = !busy, variant = BtnVariant.Ghost)
+                        DButton(stringResource(R.string.skin_done), { panel = 0 }, enabled = !busy && !invalidColor, variant = BtnVariant.Ghost)
                     }
                     when (panel) {
                         R.string.skin_wall -> {
@@ -200,17 +214,17 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                 picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                             }, variant = BtnVariant.Outline, enabled = !busy)
                             ChoiceChips(walls.dropLast(1), themeWalls.indexOf(skin.wall)) { modify(skin.copy(wall = themeWalls[it])) }
-                            if (skin.wall in listOf("plain", "glow")) ColorChoices(skin.base) { modify(skin.copy(base = it)) }
+                            if (color != null) ColorEditor { skin.copy(base = it) }
                             RangeRow(R.string.skin_opacity, skin.opacity, 0..100) { modify(skin.copy(opacity = it)) }
                             if (skin.wall !in listOf("plain", "glow")) {
                                 RangeRow(R.string.skin_blur, skin.blur, 0..24) { modify(skin.copy(blur = it)) }
                                 RangeRow(R.string.skin_position, skin.position, 0..100) { modify(skin.copy(position = it)) }
                             }
                         }
-                        R.string.skin_accent -> ColorChoices(skin.accent) { modify(skin.copy(accent = it)) }
+                        R.string.skin_accent -> ColorEditor { skin.copy(accent = it) }
                         R.string.skin_bubble -> {
                             ChoiceChips(listOf(R.string.skin_single, R.string.skin_boxed), if (skin.boxed) 1 else 0) { modify(skin.copy(boxed = it == 1)) }
-                            ColorChoices(skin.bubble) { modify(skin.copy(bubble = it)) }
+                            ColorEditor { skin.copy(bubble = it) }
                             RangeRow(R.string.skin_radius, skin.radius, 0..28) { modify(skin.copy(radius = it)) }
                         }
                         R.string.skin_corner -> RangeRow(panel, skin.corner, 0..28) { modify(skin.copy(corner = it)) }
@@ -265,7 +279,7 @@ private fun ChoiceChips(labels: List<Int>, selected: Int, set: (Int) -> Unit) {
 }
 
 @Composable
-private fun ColorChoices(value: String, set: (String) -> Unit) {
+private fun ColorChoices(value: String, invalid: Boolean, set: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
         listOf("#303e57", "#425edd", "#29704b", "#226099", "#b44669", "#bca9ff", "#ffe5db", "#deefd7", "#e9e3fb", "#ffffff").forEach { hex ->
             val selected = value.equals(hex, ignoreCase = true)
@@ -274,8 +288,8 @@ private fun ColorChoices(value: String, set: (String) -> Unit) {
                 .padding(5.dp).background(hex.skinColor(), CircleShape).border(if (selected) 3.dp else Hairline, Dsh.colors.labelPrimary, CircleShape))
         }
     }
-    var hex by remember(value) { mutableStateOf(value) }
-    OutlinedTextField(hex, { hex = it.take(7); if (themeHex.matches(hex)) set(hex) }, singleLine = true, isError = !themeHex.matches(hex), label = { Text("#RRGGBB") })
+    DInput(value, set, Modifier.semantics { contentDescription = "#RRGGBB" }, placeholder = "#RRGGBB", isError = invalid)
+    if (invalid) Text(stringResource(R.string.skin_hex_error), style = DshType.xs13, color = Dsh.colors.error)
 }
 
 @Composable

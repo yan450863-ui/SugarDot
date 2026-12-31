@@ -146,10 +146,10 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 }
                 if (readOnly) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("当前仅读取已有记忆，开启后可写入。", Modifier.weight(1f), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                        Text("仅读取已有记忆", Modifier.weight(1f), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                         TextButton(onClick = { ChatRecords.setAutomatic(context, false); readOnly = false }) { Text("停止读取") }
                     }
-                } else Text("普通对话使用全局记忆，项目内共享项目记忆。临时对话除外。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                } else Text(if (enabled) "普通对话用全局记忆，项目内共享，临时对话除外。" else "不自动读取或写入记忆", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                 val latest by ChatRecords.undoable.collectAsStateWithLifecycle()
                 val undoScope = rememberCoroutineScope()
                 latest?.takeIf { allProjects || it.after.all { row -> row.draft.projectId == projectId } }?.let { change ->
@@ -368,7 +368,7 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
             if (error) {
                 val detail = stringResource(errorLabel)
                 Text(detail, color = Dsh.colors.error)
-                if (LocalSugarSettings.current && errorLabel == R.string.settings_delete_failed) {
+                if (LocalSugarSettings.current && (errorLabel == R.string.settings_delete_failed || errorLabel == R.string.memory_changed)) {
                     val feedback = rememberFeedback()
                     LaunchedEffect(error, confirmDelete) { if (!confirmDelete) feedback.show(detail, error = true) }
                 }
@@ -383,9 +383,14 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
             scope.launch {
                 try {
                     val removed = ChatRecords.remove(context, MainConversation.ID, record.id, expected = record)
-                    onReceipt(ChatRecordReceipt(if (removed) R.string.chat_deleted else R.string.chat_missing))
                     confirmDelete = false
-                    onClose()
+                    if (!removed && kind == RecordKind.MEMORY) {
+                        errorLabel = R.string.memory_changed
+                        error = true
+                    } else {
+                        onReceipt(ChatRecordReceipt(if (removed) R.string.chat_deleted else R.string.chat_missing))
+                        onClose()
+                    }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) {
                     errorLabel = R.string.settings_delete_failed

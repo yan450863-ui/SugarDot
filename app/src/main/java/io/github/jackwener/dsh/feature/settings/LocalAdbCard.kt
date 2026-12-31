@@ -107,6 +107,7 @@ internal fun LocalAdbControls() {
     var retrying by remember { mutableStateOf(false) }
     fun openDevOptions() {
         devUnavailable = runCatching { context.startActivity(wirelessDebuggingIntent()) }.isFailure
+        if (devUnavailable) feedback.show(context.getString(R.string.settings_open_failed), error = true)
     }
     fun connectAdb() {
         val request = feedback.begin()
@@ -117,7 +118,7 @@ internal fun LocalAdbControls() {
                 manual = false
                 connectPort = ""
                 feedback.show(context.getString(R.string.conn_connected), request = request)
-            }
+            } else feedback.show(context.getString(R.string.adb_state_failed), error = true, request = request)
         }
     }
     val needsPairing = s.needsPairing
@@ -198,7 +199,9 @@ internal fun LocalAdbControls() {
                     s.ready && failure != null -> DButton(stringResource(R.string.adb_retry), {
                         retrying = true
                         scope.launch {
-                            runCatching { adb.shellService() }
+                            runCatching { adb.shellService() }.onFailure {
+                                if (it !is kotlinx.coroutines.CancellationException) feedback.show(context.getString(R.string.settings_service_failed), error = true)
+                            }
                             retrying = false
                         }
                     }, size = BtnSize.Sm, enabled = !retrying)

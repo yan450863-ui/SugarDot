@@ -188,7 +188,15 @@ class RemoteViewModel @Inject constructor(
         }
     }
 
-    fun save(id: String, d: RemoteDraft, existing: RemoteHost?, onDone: () -> Unit) = viewModelScope.launch {
+    private fun updateHost(done: (Boolean) -> Unit, write: suspend () -> Unit) = viewModelScope.launch {
+        try {
+            write()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { done(false); return@launch }
+        done(true)
+    }
+
+    fun save(id: String, d: RemoteDraft, existing: RemoteHost?, done: (Boolean) -> Unit) = updateHost(done) {
         val draftHost = host(id, d)
         val sameTarget = existing != null && existing.host == draftHost.host && existing.port == draftHost.port && existing.user == draftHost.user
         val h = if (sameTarget && existing != null) draftHost.copy(kind = existing.displayKind,
@@ -202,17 +210,15 @@ class RemoteViewModel @Inject constructor(
         // A live link runs on the old values: the next message connects with the new ones.
         if (existing != null && (existing.copy(name = h.name, kind = h.kind) != h || d.password.isNotEmpty() ||
             d.privateKey.isNotBlank() || d.passphrase.isNotEmpty())) sessions.stopRemote(id)
-        onDone()
     }
 
     /** Removes the entry, its secrets and its conversations on this phone (the computer keeps its dsh sessions). */
-    fun delete(id: String, onDone: () -> Unit) = viewModelScope.launch {
+    fun delete(id: String, done: (Boolean) -> Unit) = updateHost(done) {
         if (store.get(id)?.filesOnly == true) remotes.lanFiles.forgetHost(id) else {
             sessions.stopRemote(id)
             sessions.deleteHostConversations(id)
         }
         store.delete(id)
-        onDone()
     }
 
     /** A private key file picked with the system picker (≤ 64 KB of text). */
@@ -515,6 +521,16 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         LaunchedEffect(hosts) { if (hosts.isNotEmpty()) onDone() }
         return
     }
+    val feedback = rememberFeedback()
+    var writeError by remember { mutableStateOf<String?>(null) }
+    fun result(success: Int, failure: Int): (Boolean) -> Unit = { ok ->
+        val message = context.getString(if (ok) success else failure)
+        writeError = if (ok) null else message
+        feedback.show(message, error = !ok)
+        if (ok) onDone()
+    }
+    writeError?.let { Text(it, color = c.error, style = DshType.xs13) }
+    val deleted = result(R.string.settings_host_deleted, R.string.settings_delete_failed)
     if (existing?.webHost == true) {
         val states by vm.states.collectAsStateWithLifecycle()
         val state = states[existing.id] ?: RemoteState.Idle
@@ -536,7 +552,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         DButton(stringResource(R.string.delete), { deleting = true }, variant = BtnVariant.Danger)
         if (deleting) DDialog({ deleting = false }, stringResource(R.string.remote_delete_title), buttons = {
             DButton(stringResource(R.string.cancel), { deleting = false }, variant = BtnVariant.Outline)
-            DButton(stringResource(R.string.delete), { deleting = false; vm.delete(existing.id, onDone) }, variant = BtnVariant.Danger)
+            DButton(stringResource(R.string.delete), { deleting = false; vm.delete(existing.id, deleted) }, variant = BtnVariant.Danger)
         }) { Text(stringResource(R.string.remote_web_delete)) }
         return
     }
@@ -555,7 +571,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         DButton("移除设备", { ask = true }, variant = BtnVariant.Danger)
         if (ask) DDialog({ ask = false }, "移除这台电脑？", buttons = {
             DButton(stringResource(R.string.cancel), { ask = false }, variant = BtnVariant.Outline)
-            DButton("移除", { ask = false; vm.delete(existing.id, onDone) }, variant = BtnVariant.Danger)
+            DButton("移除", { ask = false; vm.delete(existing.id, result(R.string.settings_pc_removed, R.string.settings_remove_failed)) }, variant = BtnVariant.Danger)
         }) { Text("断开本机对话中的连接，保留两端已传输的文件。") }
         return
     }
@@ -701,7 +717,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DButton(stringResource(R.string.remote_test), { runTest() }, variant = BtnVariant.Outline,
             enabled = problem == null && test != RemoteTest.Running)
-        DButton(stringResource(R.string.save), { vm.save(id, draft(), existing, onDone) }, enabled = problem == null)
+        DButton(stringResource(R.string.save), { vm.save(id, draft(), existing, result(R.string.settings_host_saved, R.string.sugar_settings_save_failed)) }, enabled = problem == null)
     }
     val resultModifier = Modifier.padding(start = 4.dp, top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }
     when (val t = test) {
@@ -734,6 +750,6 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         Modifier.fillMaxWidth().padding(top = 16.dp), variant = BtnVariant.Danger)
     if (confirmDelete) DDialog({ confirmDelete = false }, stringResource(R.string.remote_delete_title), buttons = {
         DButton(stringResource(R.string.cancel), { confirmDelete = false }, variant = BtnVariant.Outline)
-        DButton(stringResource(R.string.delete), { confirmDelete = false; vm.delete(id, onDone) }, variant = BtnVariant.Danger)
+        DButton(stringResource(R.string.delete), { confirmDelete = false; vm.delete(id, deleted) }, variant = BtnVariant.Danger)
     }) { Text(stringResource(R.string.remote_delete_body), style = DshType.s14, color = c.labelSecondary) }
 }

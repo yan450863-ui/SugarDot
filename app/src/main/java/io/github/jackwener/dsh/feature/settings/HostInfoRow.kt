@@ -9,8 +9,6 @@ import android.os.Looper
 import android.view.Display
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,9 +68,9 @@ internal fun HostInfoRow() {
             DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = Dsh.colors.labelSecondary)
         }
     }
-    if (expanded) CapabilitySheet(onDismissRequest = { expanded = false }) { body ->
+    if (expanded) SettingsPanel(stringResource(R.string.host_info_title), { expanded = false }) {
         val feedback = rememberFeedback()
-        HostPanel(body, profile) { current ->
+        HostPanel(Modifier.fillMaxWidth(), profile) { current ->
             scope.launch {
                 if (!withContext(Dispatchers.IO) { store.reset(current.id) })
                     feedback.show(context.getString(R.string.host_info_changed), error = true)
@@ -86,8 +84,7 @@ internal fun HostInfoRow() {
 internal fun HostPanel(modifier: Modifier, profile: HostProfile?, reset: (HostProfile) -> Unit) {
     val c = Dsh.colors
     val accent = c.actionInk
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text(stringResource(R.string.host_info_title), style = DshType.l20, color = c.labelPrimary)
+    Column(modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
         if (profile == null) {
             Text(stringResource(R.string.host_info_unknown), Modifier.padding(vertical = 20.dp), style = DshType.s14, color = c.labelSecondary)
             return@Column

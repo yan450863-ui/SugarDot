@@ -11,9 +11,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 
 @Composable
 internal fun ReadAloudVoiceSetting() {
+    val feedback = rememberFeedback()
     val context = LocalContext.current
     var unavailable by remember { mutableStateOf(false) }
     PreferenceRow(stringResource(R.string.read_aloud_voice),
@@ -23,7 +25,10 @@ internal fun ReadAloudVoiceSetting() {
             .onFailure {
                 runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
                     .onSuccess { Toast.makeText(context, R.string.read_aloud_settings_hint, Toast.LENGTH_LONG).show() }
-                    .onFailure { unavailable = true }
+                    .onFailure {
+                        unavailable = true
+                        feedback.show(context.getString(R.string.settings_open_failed), error = true)
+                    }
             }
     }
 }

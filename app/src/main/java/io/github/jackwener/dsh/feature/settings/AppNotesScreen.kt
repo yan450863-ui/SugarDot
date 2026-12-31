@@ -106,10 +106,10 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
     val reflect by vm.reflect.collectAsStateWithLifecycle()
     val teaching by AppTeaching.state.collectAsStateWithLifecycle()
     val feedback = rememberFeedback()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable(open) { mutableStateOf(ExperienceTab.Experience) }
     var clear by remember { mutableStateOf(false) }
-    var help by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var savingLesson by remember { mutableStateOf(false) }
     val inLesson = teaching.phase != TeachingPhase.Idle
@@ -137,7 +137,10 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
                 DButton(stringResource(if (open == null) R.string.app_notes_clear_all else R.string.app_notes_clear),
                     { clear = true }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
             }
-            IconBtn(R.drawable.dsw_info_outline, { help = true }, contentDescription = "学习规则", iconSize = 20.dp)
+            SettingsHelp(stringResource(R.string.settings_notes_help)) {
+                Text(stringResource(R.string.settings_notes_auto), style = DshType.s14)
+                Text(stringResource(R.string.settings_notes_manual), style = DshType.s14)
+            }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             if (open == null && !inLesson) SettingsCard {
@@ -173,16 +176,14 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
             }
         }
     }
-    if (help) DDialog({ help = false }, "如何学习经验", buttons = { DButton("知道了", { help = false }) }) {
-        Text("模型按任务查找可复用的命令、工具用法和应用操作。", style = DshType.s14)
-        Text("自动学习可能调用模型。模型会保留可复用的经验，你可以随时停用或删除。", style = DshType.s14)
-        Text("手动示范只记通用入口，不存输入内容和截图。", style = DshType.s14)
-    }
     if (clear) DDialog({ clear = false }, stringResource(R.string.app_notes_clear_title), buttons = {
         DButton(stringResource(R.string.cancel), { clear = false }, variant = BtnVariant.Outline)
         DButton(stringResource(R.string.app_notes_clear), {
             clear = false
-            scope.launch { if (!vm.clear(open)) feedback.show("清空失败，原记录已保留", error = true) }
+            scope.launch {
+                if (vm.clear(open)) feedback.show(context.getString(R.string.settings_notes_cleared))
+                else feedback.show(context.getString(R.string.settings_notes_failed), error = true)
+            }
         }, variant = BtnVariant.Danger)
     }) {
         Text(if (open == null) stringResource(R.string.app_notes_clear_all_body, count)

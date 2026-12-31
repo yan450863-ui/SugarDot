@@ -208,7 +208,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { range.aggregate(snapshot) }
     }
 
-    fun refreshUsage(range: UsageRange) {
+    fun refreshUsage(range: UsageRange, onFailure: () -> Unit = {}) {
         usageJob?.cancel()
         usage.value = UsageState(range)
         usageJob = viewModelScope.launch {
@@ -223,6 +223,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
             } catch (failure: Exception) {
                 if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) {
                     usage.value = UsageState(range, error = errorMessage(failure))
+                    onFailure()
                 }
             }
         }
@@ -425,6 +426,7 @@ internal fun MagpiePage(
     if (page == MagpiePageKind.Provider) {
         val feedback = rememberFeedback()
         val saved = stringResource(R.string.saved)
+        val removed = stringResource(R.string.settings_provider_removed)
         val state by vm.state.collectAsStateWithLifecycle()
         LifecycleResumeEffect(vm) { vm.refresh(); onPauseOrDispose {} }
         val snapshot = state.snapshot
@@ -449,7 +451,7 @@ internal fun MagpiePage(
                         vm.removeProvider(vendor.getString("id"), failed = {
                             removeDetail = it.ifBlank { warning }
                             dialogFeedback.show(warning, error = true)
-                        }) { deleting = false; onProviderRemoved() }
+                        }) { deleting = false; onProviderRemoved(); feedback.show(removed) }
                     }, variant = BtnVariant.Danger, enabled = !state.working)
                 }) {
                     Text(vendor.optString("name").ifBlank { vendor.getString("id") }, style = DshType.base16m)
@@ -715,7 +717,8 @@ internal fun MagpieProviderForm(
     val encodedBody = formBody.toString()
     val originalBody = remember { encodedBody }
     val unchanged = savedId.isNotBlank() && validHeaders && encodedBody == originalBody
-    fun queryBalance() = query(R.string.magpie_fetching_balance, {
+    fun queryBalance(onFailure: () -> Unit) = query(R.string.magpie_fetching_balance, {
+        onFailure()
         balanceError = it.ifBlank { context.getString(R.string.magpie_balance_unavailable) }
     }) {
         resetBalance()
@@ -723,7 +726,10 @@ internal fun MagpieProviderForm(
         val result = balance(request())
         detectedBalanceUrl = result.optString("found").takeIf(String::isNotBlank)
         balanceDisplay = result.optString("amount").takeIf { result.optBoolean("ok") && it.isNotBlank() }
-        if (balanceDisplay == null) balanceError = context.getString(R.string.magpie_balance_unavailable)
+        if (balanceDisplay == null) {
+            balanceError = context.getString(R.string.magpie_balance_unavailable)
+            onFailure()
+        }
         if (unchanged) serviceFeedback[savedId] = (serviceFeedback[savedId] ?: ServiceFeedback()).copy(amount = balanceDisplay)
     }
     val hasAddress = configured.isNotEmpty()
@@ -959,7 +965,7 @@ internal fun MagpieProviderForm(
             }
         }
         ServiceCard {
-          SettingsDisclosure(R.string.magpie_advanced, stringResource(R.string.magpie_advanced)) {
+          SettingsDisclosure(R.string.magpie_advanced, stringResource(R.string.magpie_advanced), page = true) {
            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.svc_profile), style = DshType.s14m, color = Dsh.colors.labelPrimary)
             io.github.jackwener.dsh.core.designsystem.ChoiceStrip(listOf("SugarDot", "DSH", "Codex"),
@@ -986,7 +992,7 @@ internal fun MagpieProviderForm(
            }
           }
         }
-        if (balanceExpanded) ServiceSheet(stringResource(R.string.svc_balance), { balanceExpanded = false }) {
+        if (balanceExpanded) SettingsPanel(stringResource(R.string.svc_balance), { balanceExpanded = false }, page = true) {
             Column(
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1016,13 +1022,16 @@ internal fun MagpieProviderForm(
                     val method = if (index == 1) "POST" else "GET"
                     if (method != balanceMethod.ifBlank { "GET" }) { resetBalance(); balanceMethod = method }
                 }
-                DButton(stringResource(R.string.magpie_refresh), ::queryBalance, Modifier.fillMaxWidth(),
+                val balanceFeedback = rememberFeedback()
+                DButton(stringResource(R.string.magpie_refresh), {
+                    queryBalance { balanceFeedback.show(context.getString(R.string.settings_balance_failed), error = true) }
+                }, Modifier.fillMaxWidth(),
                     variant = BtnVariant.Outline, enabled = canQueryBalance && canEdit)
             }
         }
       }
     }
-    if (showProtocol) ServiceSheet(stringResource(R.string.magpie_model_protocol), { showProtocol = false }, done = false) {
+    if (showProtocol) SettingsPanel(stringResource(R.string.magpie_model_protocol), { showProtocol = false }) {
         MagpieOptions(choices, protocol, canEdit.not()) { id ->
             if (id != protocol) { resetChecks(); protocol = id }
             showProtocol = false

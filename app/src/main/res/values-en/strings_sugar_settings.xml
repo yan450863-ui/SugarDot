@@ -41,4 +41,22 @@
     <string name="release_note_sugar_4_1_11">Fixed installation of coding tools and imports of full ZIP archives. Preview PPTX, PDF and SVG files in the workspace. Improved skill discovery, wireless debugging, remote permission changes and recovery of long tasks.</string>
     <string name="release_note_sugar_4_1_10">Background input checks the target field and reads back the draft. Usage shows separate timings for the first response and first text. Improved wireless reconnection and cache categories. Manage extensions and skills from chat.</string>
     <string name="skin_custom_photo">Custom image</string>
+    <string name="memory_changed">Memory changed or deleted. Reopen to review.</string>
+    <string name="settings_rule_failed">Could not update task status</string>
+    <string name="settings_notes_help">How learning works</string>
+    <string name="settings_notes_auto">Automatic learning may call a model to save reusable commands and actions. You can turn it off or delete saved items at any time.</string>
+    <string name="settings_notes_manual">Demonstrations only record navigation steps. Text input and screenshots are not saved.</string>
+    <string name="settings_notes_cleared">Learned items cleared</string>
+    <string name="settings_notes_failed">Could not clear saved items. Records kept.</string>
+    <string name="settings_download_granted">Download access granted</string>
+    <string name="settings_download_denied">Download authorization failed</string>
+    <string name="settings_service_failed">Could not start background service</string>
+    <string name="settings_provider_removed">Provider deleted</string>
+    <string name="settings_balance_failed">Could not check balance</string>
+    <string name="settings_usage_failed">Could not load usage</string>
+    <string name="settings_stats_cleared">Redaction statistics reset</string>
+    <string name="settings_host_deleted">Host deleted</string>
+    <string name="settings_host_saved">Host saved</string>
+    <string name="settings_pc_removed">Computer removed</string>
+    <string name="settings_remove_failed">Could not remove. Try again</string>
 </resources>

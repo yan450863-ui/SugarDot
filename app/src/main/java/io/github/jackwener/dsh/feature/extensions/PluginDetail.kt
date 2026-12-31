@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.Chevron
@@ -197,9 +198,13 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
         }
     }
 
+    val feedback = rememberFeedback()
     if (confirmRemove) DDialog({ confirmRemove = false }, stringResource(R.string.ext_uninstall), buttons = {
         DButton(stringResource(R.string.cancel), { confirmRemove = false }, variant = BtnVariant.Outline)
-        DButton(stringResource(R.string.ext_uninstall), { confirmRemove = false; vm.remove(name) }, variant = BtnVariant.Danger)
+        DButton(stringResource(R.string.ext_uninstall), {
+            confirmRemove = false
+            vm.remove(name) { ok -> feedback.show(context.getString(if (ok) R.string.module_removed else R.string.magpie_plugin_remove_failed), error = !ok) }
+        }, variant = BtnVariant.Danger)
     }) { Text(stringResource(R.string.ext_uninstall_confirm, p.displayTitle), style = DshType.s14, color = c.labelSecondary) }
 }
 

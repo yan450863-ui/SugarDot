@@ -33,7 +33,7 @@
     <string name="phone_screen_foreground">操作当前屏幕</string>
     <string name="phone_screen_background">后台屏操作</string>
     <string name="phone_screen_background_desc">无需占用当前屏幕</string>
-    <string name="phone_global_permissions_hint">通知和后台运行权限可按需授予。关闭能力不会撤销系统授权。</string>
+    <string name="phone_global_permissions_hint">关闭能力不会撤销系统授权。</string>
     <string name="phone_notify_tool">读取通知</string>
     <string name="phone_screen_old">需要 Android 11 或更高版本</string>
     <string name="phone_screen_pending">已开启，等待无线调试或 Shizuku 连接</string>
@@ -42,4 +42,5 @@
     <string name="phone_notification_pending">需授予通知使用权</string>
     <string name="phone_files_summary">文件%1$s · 剪贴板%2$s</string>
     <string name="phone_apps_summary">应用%1$s · 浏览器%2$s</string>
+    <string name="phone_runtime_hint">通知和后台运行权限可按需授予。</string>
 </resources>

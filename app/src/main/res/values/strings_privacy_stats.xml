@@ -25,4 +25,5 @@
     <string name="privacy_stats_total_values">替换的敏感值</string>
     <string name="privacy_stats_details">查看服务明细</string>
     <string name="privacy_stats_services">%1$d 条统计记录</string>
+    <string name="privacy_stats_reload_error">已清零，刷新失败</string>
 </resources>

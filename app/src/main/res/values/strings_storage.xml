@@ -30,4 +30,6 @@
     <string name="storage_kit">编程工具</string>
     <string name="storage_media">对话附件与截图</string>
     <string name="storage_logs">运行日志</string>
+    <string name="storage_help">占用说明</string>
+    <string name="storage_scope">总量来自系统统计，缓存单列。明细条表示各项在本组中的占比，数据明细仅统计列出的目录。</string>
 </resources>

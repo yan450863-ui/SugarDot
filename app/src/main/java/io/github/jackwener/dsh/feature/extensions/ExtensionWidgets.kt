@@ -1,6 +1,6 @@
 package io.github.jackwener.dsh.feature.extensions
 
-import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
+import io.github.jackwener.dsh.feature.settings.SettingsPanel
 import androidx.compose.ui.res.stringResource
 import io.github.jackwener.dsh.core.extensions.ExtensionDraft
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,15 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -126,16 +123,11 @@ private fun Category(text: String, active: Boolean, arrow: Boolean = false, clic
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExtensionSheet(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    BoundedBottomSheet(onDismissRequest = dismiss,
-        containerColor = Dsh.colors.bgBase) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(title, color = Dsh.colors.labelPrimary, style = DshType.l20)
-            content()
-        }
+private fun ExtensionSheet(title: String, dismiss: () -> Unit, page: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    SettingsPanel(title, dismiss, page) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = if (page) 0.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
     }
 }
 
@@ -206,7 +198,7 @@ internal fun ExtensionActions(vm: ExtensionsViewModel = hiltViewModel()) {
                 SettingsRow("检查更新", leading = { SettingsRowIcon(R.drawable.dsw_archive_check_outline) },
                     onClick = { menu = null; vm.checkMarketUpdates() })
             }
-            Text("推荐只收录糖点在安卓上验证过的版本。社区插件由各自的作者维护，安装前请核对来源。",
+            Text("推荐版本已验证，社区插件请核对来源。",
                 color = Dsh.colors.labelSecondary, style = DshType.xs13)
         }
         ExtMenu.Create -> {
@@ -239,7 +231,7 @@ internal fun ExtensionActions(vm: ExtensionsViewModel = hiltViewModel()) {
                     }
                 }
             }
-            ExtensionSheet(stringResource(R.string.ext_create), { if (!saving) menu = null }) {
+            ExtensionSheet(stringResource(R.string.ext_create), { if (!saving) menu = null }, page = true) {
                 ChoiceStrip(listOf(stringResource(R.string.ext_skills), stringResource(R.string.ext_plugin_template)),
                     if (plugin) 1 else 0, Modifier.fillMaxWidth(), enabled = { !saving }) { plugin = it == 1 }
                 DInput(name, { name = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.ext_draft_name),

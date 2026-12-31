@@ -462,7 +462,19 @@ fun MenuDivider() = Box(Modifier.padding(vertical = 4.dp, horizontal = 8.dp).fil
 
 // ---- dialogs ----------------------------------------------------------------------------------
 
-/** dsh Modal: bg-layer-2, R28, prominent elevation, 24 dp padding, 20 dp gap. */
+/** Shared frame for centered dialogs, including settings pickers. */
+@Composable
+internal fun DDialogFrame(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = Dsh.colors
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        FeedbackHost(newWindow = true) {
+            Column(Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
+                .elevated(Radius.panel, c.borderL4, 12.dp).clip(Radius.panel).background(c.bgLayer2),
+                content = content)
+        }
+    }
+}
+
 @Composable
 fun DDialog(
     onDismiss: () -> Unit,
@@ -471,20 +483,14 @@ fun DDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Dsh.colors
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        FeedbackHost(newWindow = true) {
-            Column(
-                Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().elevated(Radius.panel, c.borderL4, 12.dp)
-                    .clip(Radius.panel).background(c.bgLayer2).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(title, style = DshType.l20, color = c.labelPrimary)
-                // Long content (e.g. the skills found in a repository, #76) scrolls between the fixed title and buttons.
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CompositionLocalProvider(LocalContentColor provides c.labelSecondary) { content() }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
+    DDialogFrame(onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(title, style = DshType.l20, color = c.labelPrimary)
+            // Long content (e.g. the skills found in a repository, #76) scrolls between the fixed title and buttons.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                CompositionLocalProvider(LocalContentColor provides c.labelSecondary) { content() }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
         }
     }
 }

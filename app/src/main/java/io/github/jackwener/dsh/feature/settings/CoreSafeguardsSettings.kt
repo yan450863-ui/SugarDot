@@ -32,6 +32,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.RiskConfirmDialog
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.diagnostics.Redactor
 import io.github.jackwener.dsh.core.ecosystem.LinkState
 
@@ -44,6 +45,12 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
     val authorization by vm.authorizationMessage.collectAsStateWithLifecycle()
     val authorizing by vm.authorizingDownloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val feedback = rememberFeedback()
+    fun authorize() {
+        vm.authorizeDownloads { granted ->
+            feedback.show(context.getString(if (granted) R.string.settings_download_granted else R.string.settings_download_denied), error = !granted)
+        }
+    }
     var openError by remember { mutableStateOf<String?>(null) }
     fun launch(intent: android.content.Intent) {
         openError = try { context.startActivity(intent); null }
@@ -83,7 +90,7 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
                             else "打开配套应用后返回此页会自动复查。",
                             style = DshType.xs13, color = Dsh.colors.labelSecondary)
                     }
-                    LinkState.AuthorizeDownload -> DButton("授权下载", { vm.authorizeDownloads() },
+                    LinkState.AuthorizeDownload -> DButton("授权下载", ::authorize,
                         variant = BtnVariant.Outline, enabled = !authorizing && !checking)
                     LinkState.DownloadReady -> Text(if (result.confirmationRequired != false) "每次下载仍需确认。"
                         else "仅在当前对话也有完全访问权限时免逐次确认。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
@@ -99,12 +106,12 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
         DButton("管理授权", { managing = !managing }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
         if (managing) SettingsCard {
             DefaultApprovalRow(settings.defaultPreset, vm::setDefaultPreset)
-            SettingsRow("允许简应用调用默认模型", "开启后，同签名简应用提交的文档选区可直接交给当前默认模型，可能产生模型用量。可随时关闭。",
+            SettingsRow("允许简应用调用默认模型", "同签名简应用可发送文档选区，可能消耗模型额度。",
                 trailing = { DSwitch(modelSharing, { if (it) confirmSharing = true else vm.multiApp.setModelSharing(false) }, enabled = enabled) })
-            SettingsRow("公开附件下载", "首次或授权过期时在简应用授予能力权限。免逐次确认需同时开启本对话完全访问，以及简应用 → 多应用联通 → 管理授权中的公开附件完全访问。",
+            SettingsRow("公开附件下载", "首次或过期后需在简应用授权。免确认需本对话和简应用均允许完全访问。",
                 onClick = if (enabled && !authorizing && !checking &&
-                    checks["cn.jianapp.offline"]?.state == LinkState.AuthorizeDownload) ({ vm.authorizeDownloads() }) else null)
-            SettingsRow("Android 权限", "查看系统权限，按实际使用需要开启", onClick = { open(SettingsSection.Phone) })
+                    checks["cn.jianapp.offline"]?.state == LinkState.AuthorizeDownload) ::authorize else null)
+            SettingsRow("Android 权限", "按需授权", onClick = { open(SettingsSection.Phone) })
         }
     }
     if (confirmSharing) RiskConfirmDialog("允许简应用使用默认模型", "简应用提交的内容将发送给 SugarDot 当前配置的默认模型服务。此授权会保存，之后可在这里撤销。",

@@ -53,14 +53,15 @@ object KeepAliveLauncher {
         RomKeepAlive.targets(rom.vendor, kind).any { it != RomKeepAlive.APP_DETAILS && launchable(c, intent(c, it)) }
 
     /** Opens the first candidate that starts, else App info. Already exempt → the exemption list, not the request dialog. */
-    fun open(c: Context, kind: Kind) {
+    fun open(c: Context, kind: Kind): Boolean {
         var targets = RomKeepAlive.targets(rom.vendor, kind)
         if (kind == Kind.Battery && status(c, kind) == RomKeepAlive.RowStatus.Exempt) targets = targets.filterNot { it.action == "android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" }
         for (t in targets + RomKeepAlive.APP_DETAILS) {
             val i = intent(c, t)
             if (!launchable(c, i)) continue
             // SecurityException (unexported / guarded on this build) or ActivityNotFoundException: try the next one.
-            try { c.startActivity(i); return } catch (_: SecurityException) {} catch (_: ActivityNotFoundException) {}
+            try { c.startActivity(i); return true } catch (_: SecurityException) {} catch (_: ActivityNotFoundException) {}
         }
+        return false
     }
 }

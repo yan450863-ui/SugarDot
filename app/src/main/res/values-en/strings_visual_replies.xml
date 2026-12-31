@@ -4,16 +4,19 @@
     <string name="vr_simple">Simple</string>
     <string name="vr_smart">Smart</string>
     <string name="vr_rich">Rich</string>
-    <string name="vr_simple_hint">Prefer text summaries and pause web images.</string>
-    <string name="vr_smart_hint">Use charts or comparisons when helpful and keep simple answers brief.</string>
-    <string name="vr_rich_hint">Favor illustrated answers and expand more visual blocks.</string>
+    <string name="vr_simple_hint">Text only, no images or widgets</string>
+    <string name="vr_smart_hint">Images as needed</string>
+    <string name="vr_rich_hint">Prefer illustrated replies</string>
     <string name="vr_images">Web images</string>
     <string name="vr_images_hint">Automatically load images from 360 Image Search using public keywords. The images stay on your device.</string>
     <string name="vr_widgets">Interactive widgets</string>
-    <string name="vr_widgets_hint">Use forms and calculators in replies. Turn off for text summaries.</string>
+    <string name="vr_widgets_hint">Use forms and calculators</string>
     <string name="vr_retry">Tap to retry</string>
     <string name="vr_generate">Allow image generation</string>
-    <string name="vr_generate_hint">If 360 Image Search finds no image, SugarDot may use your configured image model. Charges may apply.</string>
+    <string name="vr_generate_hint">Generate missing images. Charges may apply.</string>
     <string name="vr_missing">No matching image. Tap to retry</string>
     <string name="vr_timeout">Gallery timed out. Tap to retry</string>
+    <string name="vr_help">About visual replies</string>
+    <string name="vr_style_help">Simple uses text only. Smart adds images as needed. Rich prefers illustrated replies.</string>
+    <string name="vr_tools_help">Generation requires web search and images. Widgets include forms and calculators.</string>
 </resources>

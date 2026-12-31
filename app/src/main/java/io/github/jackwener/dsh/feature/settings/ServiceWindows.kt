@@ -56,7 +56,7 @@ internal fun WindowBatch(ids: List<String>, filtered: Boolean, close: () -> Unit
     val parsed = parseTokenInput(value)
     val invalid = parsed.isFailure || parsed.getOrNull()?.let { it !in ThirdParty.MIN_CONTEXT_WINDOW..ThirdParty.MAX_CONTEXT_WINDOW } == true
     val keep = stringResource(R.string.svc_keep)
-    ServiceSheet(stringResource(R.string.svc_quick), close, done = false) {
+    SettingsPanel(stringResource(R.string.svc_quick), close) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val scope = stringResource(if (filtered) R.string.svc_filtered else R.string.svc_all)
             Text("$scope · " + ids.size, style = DshType.xs13, color = serviceMuted)

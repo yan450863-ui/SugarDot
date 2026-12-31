@@ -51,4 +51,5 @@
     <string name="skin_disabled">关闭</string>
     <string name="skin_custom">自定义</string>
     <string name="skin_input">发消息…</string>
+    <string name="skin_hex_error">请输入 6 位十六进制颜色，如 #425EDD</string>
 </resources>
