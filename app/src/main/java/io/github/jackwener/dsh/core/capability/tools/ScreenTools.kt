@@ -430,7 +430,7 @@ class ScreenTools @Inject constructor(
             if (duration == 0 && Build.VERSION.SDK_INT >= 34 && !svc().windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } &&
                 !svc().snapshot().nodes.any { it.isEditable && it.isFocused }) {
                 val size = metrics(d)
-                val key = VisualChat.keyboard(view(call, d).ocr, size.widthPixels, size.heightPixels)
+                val key = view(call, d).ocr.singleOrNull { it.x < size.widthPixels / 4 && it.y > size.heightPixels / 2 && it.text.contains("键盘") }
                 if (key?.bounds?.contains(x, y) == true) {
                     return agent.withEditorFocus(call.sessionId, d) {
                         val ok = agent.gesture(call.sessionId, d, x, y)
@@ -894,10 +894,10 @@ class ScreenTools @Inject constructor(
                     val owner = BackgroundIme.Owner(d, window, pkg)
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
                     val field = lines.singleOrNull { line ->
-                        line.text.trim().trimStart('|', '丨', '｜') in setOf("输入消息", "输入信息", "Type a message") &&
-                            line.x in size.widthPixels / 5..size.widthPixels * 3 / 4 && line.y > size.heightPixels / 2 &&
-                            lines.any { ScreenDecision.plainSend(it.text) && it.x > size.widthPixels * 2 / 3 &&
-                                kotlin.math.abs(it.y - line.y) <= size.widthPixels / 22 }
+                        line.text.contains("输入") && line.x in size.widthPixels / 5..size.widthPixels * 2 / 3 &&
+                            line.y > size.heightPixels / 2 && lines.any { it.x > size.widthPixels * 3 / 4 &&
+                                kotlin.math.abs(it.y - line.y) <= size.widthPixels / 22 } &&
+                            lines.any { it.x < size.widthPixels / 5 && kotlin.math.abs(it.y - line.y) <= size.widthPixels / 22 }
                     }
                     val out = withEditor(call, owner, activate = {
                         android.util.Log.i("DiveEditor", "field=${field != null} size=${size.widthPixels} rows=${lines.map { it.x to it.y }}")
