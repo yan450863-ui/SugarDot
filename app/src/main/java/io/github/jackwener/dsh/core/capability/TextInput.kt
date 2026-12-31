@@ -15,15 +15,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Text entry with fallbacks (review §7/G7). ACTION_SET_TEXT is the cleanest path but fails, or
- * "succeeds" without effect, in WebView, Flutter, games and some custom editors, so each step is
- * verified by re-reading the node and the next path is tried:
+ * Agent displays use only the verified node write. Main display fallbacks require the same
+ * focused editor and unchanged content:
  *  1. AccessibilityNodeInfo ACTION_SET_TEXT (verified);
  *  2. Android 13+: the accessibility service's own input connection (flagInputMethodEditor);
  *  3. DSH 输入法 ([DshInputMethodService]) when it is the current keyboard;
  *  4. Shizuku: `input text` for ASCII; otherwise switch to DSH 输入法 with `ime set`, commit, and
  *     switch back to the user's keyboard;
- *  5. clipboard + ACTION_PASTE on the field (any language; the clipboard keeps the text).
+ *  5. clipboard + ACTION_PASTE, restoring the previous clip.
  */
 @Singleton
 class TextInput @Inject constructor(@ApplicationContext private val context: Context, private val shizuku: DeviceShell) {
@@ -37,16 +36,14 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
      * fields fail a strict check), so we stop rather than type the text a second time.
      */
     suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean, displayId: Int = Display.DEFAULT_DISPLAY): Typed? {
-        // The input connection, the keyboard and `ime set` belong to the user's focused field: on the
-        // agent screen only paths bound to the target node (or to that display) are safe.
-        if (target == null) return null
+        // Only the main display can use the user's input connection.
+        if (target == null || target.isPassword) return null
         val main = displayId == Display.DEFAULT_DISPLAY
         val window = target.windowId
         val pkg = target.packageName?.toString() ?: return null
         val before = shownText(target)
         if (append && before == null) return null
         val full = if (append) before.orEmpty() + text else text
-        fun done(method: String) = Typed(method, readBack(target))
         // Only use a focus-based fallback when the original field is still the actual input target.
         fun valid(focused: Boolean): Boolean {
             if (DshAccessibilityService.instance !== svc || io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return false
@@ -54,21 +51,25 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
                 target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != before) return false
             val snap = svc.snapshot(displayId)
             if (snap.windowId != window || snap.packageName != pkg || target !in snap.nodes) return false
-            return !focused || target.isFocused && (if (main) svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) == target
-                else snap.nodes.singleOrNull { it.isEditable && it.isFocused } == target)
+            return !focused || target.isFocused && svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) == target
         }
-        suspend fun result(method: String): Typed {
-            verify(target, full)
+        suspend fun result(method: String): Typed? {
+            val shown = verify(target, full, before)
             val active = svc.snapshot(displayId)
             if (active.windowId != window || active.packageName != pkg || target !in active.nodes ||
                 DshAccessibilityService.instance !== svc) return Typed(method, null)
-            return done(method)
+            if (main && canFallback(before, full, shown)) return null
+            return Typed(method, shown)
         }
 
         if (!valid(false)) return null
-        if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+        if (before == full) return Typed("unchanged", before)
+        val accepted = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
-            })) return result("set_text")
+            })
+        if (accepted) result("set_text")?.let { return it }
+        // Even a focus request can wake the main keyboard on a secondary display.
+        if (!main) return null
 
         if (!target.isFocused) {
             if (!valid(false)) return null
@@ -76,18 +77,18 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             if (!valid(true) && valid(false)) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
         if (!valid(true)) return null
-        if (main && svc.commitViaA11yInput(text, replace = !append)) return result("a11y_input")
-        if (main && DshInputMethodService.isCurrent(context) && valid(true) &&
-            DshInputMethodService.instance?.commit(text, replace = !append) == true) return result("dsh_ime")
+        if (svc.commitViaA11yInput(text, replace = !append)) result("a11y_input")?.let { return it }
+        if (DshInputMethodService.isCurrent(context) && valid(true) &&
+            DshInputMethodService.instance?.commit(text, replace = !append) == true) result("dsh_ime")?.let { return it }
 
         if (shizuku.available() && valid(true)) {
             if (text.all { it.code in 0x20..0x7e }) {
                 if (!append && !before.isNullOrEmpty() && !clear(target)) return null
                 if (!valid(true)) return null
-                val command = (if (main) "input text " else "input -d $displayId text ") + shellQuote(text.replace(" ", "%s"))
+                val command = "input text " + shellQuote(text.replace(" ", "%s"))
                 val sent = shizuku.exec(command).code == 0
-                if (sent || !valid(true)) return result("shell_input")
-            } else if (main && viaImeSwitch(text, !append) { valid(true) }) return result("shell_ime")
+                if (sent || !valid(true)) result("shell_input")?.let { return it }
+            } else if (viaImeSwitch(text, !append) { valid(true) }) result("shell_ime")?.let { return it }
         }
 
         if (valid(true)) {
@@ -102,11 +103,6 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             }
         }
         return null
-    }
-
-    private fun readBack(n: AccessibilityNodeInfo?): String? {
-        if (n == null || n.isPassword) return null
-        return if (n.refresh() && !n.isPassword) shownText(n) else null
     }
 
     private fun clear(n: AccessibilityNodeInfo): Boolean =
@@ -131,17 +127,25 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         }
     }
 
-    // Never issue another write after a method accepted input, even if the readback is delayed.
-    private suspend fun verify(n: AccessibilityNodeInfo, expected: String) {
+    // A partial update may still settle, but even a transient change rules out another write.
+    private suspend fun verify(n: AccessibilityNodeInfo, expected: String, before: String?): String? {
+        var changed = false
         for (wait in listOf(0L, 45L, 90L, 160L, 300L)) {
             if (wait > 0) delay(wait)
-            if (!n.refresh() || n.isPassword || shownText(n) == expected) return
+            if (!n.refresh() || n.isPassword) return null
+            val shown = shownText(n) ?: return null
+            if (shown == expected) return shown
+            if (shown != before) changed = true
         }
+        return if (changed) null else before
     }
 
     private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     companion object {
+        internal fun canFallback(before: String?, expected: String, shown: String?) =
+            before != null && shown == before && shown != expected
+
         fun exactReadback(expected: String?, shown: String?) = expected != null && expected == shown
 
         fun deleteRange(text: String, start: Int, end: Int): Pair<String, Int>? {
