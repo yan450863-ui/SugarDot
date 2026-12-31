@@ -1,0 +1,33 @@
+--- a/@deepseek-ai/dsh-tool-web/lib/index.js
++++ b/@deepseek-ai/dsh-tool-web/lib/index.js
+@@ -1,9 +1,7 @@
+ import z from "@deepseek-ai/schemastery";
+ import { defineTool } from "@deepseek-ai/dsh-tools";
+ import { truncateWithoutSplittingSurrogatePair } from "@deepseek-ai/dsh-output-retention";
+-import TurndownService from "turndown";
+-import domino from "@mixmark-io/domino";
+-import { gfm } from "@joplin/turndown-plugin-gfm";
++import { createRequire } from "node:module";
+ import { assertNever } from "@deepseek-ai/dsh-util-values";
+ //#region lib/types/trust.js
+ /**
+@@ -379,2 +377,8 @@
+ */
++let htmlConverter;
++function createHtmlConverter() {
++const require = createRequire(import.meta.url);
++const TurndownService = require("turndown");
++const domino = require("@mixmark-io/domino");
++const { gfm } = require("@joplin/turndown-plugin-gfm");
+ const turndown = new TurndownService({
+@@ -446,4 +450,6 @@
+ });
++return { domino, turndown, nonVisible };
++}
+ /**
+ * Validate value constraints the schema DSL can't express: a non-blank `url`.
+ * Throws a plain `Error` otherwise. No timeout parameter — the tool-call budget
+@@ -596 +602,2 @@
+-				const document = domino.createDocument(content);
++				const { domino, turndown, nonVisible } = htmlConverter ??= createHtmlConverter();
++				const document = domino.createDocument(content);
