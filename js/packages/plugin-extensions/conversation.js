@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import { localizedString } from './errors.js'
 
 const skills = [
   {
@@ -31,6 +32,19 @@ Use unique matching names. Check JS syntax, patch paths, imports and one represe
   },
 ]
 
+function searchCatalog(items, keyword) {
+  const matches = text => text.toLowerCase().includes(keyword)
+  const results = []
+  for (const item of items) {
+    const descriptions = typeof item.description === 'string' ? [item.description] : Object.values(item.description ?? {})
+    const hit = descriptions.find(matches)
+    if (!hit && !matches(item.name)) continue
+    const rank = item.name.toLowerCase() === keyword ? 0 : matches(item.name) ? 1 : 2
+    results.push({ ...item, rank, description: (hit ?? localizedString(item.description)).slice(0, 160) })
+  }
+  return results.sort((a, b) => a.rank - b.rank)
+}
+
 export function registerConversationExtensions(ctx, call) {
   ctx.inject(['skills'], child => {
     for (const skill of skills) child.skills.register({ ...skill, source: 'builtin' })
@@ -46,16 +60,20 @@ export function registerConversationExtensions(ctx, call) {
       // SDK tool results must round-trip as lossless JSON, including optional SDK fields.
       execute: async (args, exec) => JSON.stringify(await execute(args, exec)),
     })
-    register('extension_query', 'List installed SugarDot plugins or skills, optionally by name, or check npm plugin updates.',
-      ['list', 'updates'], {}, [], async ({ action, kind, name }) => {
+    register('extension_query', 'List installed SugarDot plugins or skills. Use query to find up to 10 by name or purpose, then name for exact details. Also checks npm plugin updates.',
+      ['list', 'updates'], { query: { type: 'string', minLength: 1 } }, [], async ({ action, kind, name, query }) => {
         if (action === 'updates') return kind === 'plugin' ? call('updates', { refresh: true }) : { error: 'Only npm plugins support update discovery.' }
         const data = await call(kind === 'plugin' ? 'list' : 'skills/list')
         if (data.error) return data
-        const entries = data[kind + 's'].filter(item => !name || item.name === name)
-        return { restartPending: data.restartPending, entries: entries.map(item => ({
+        const keyword = name ? '' : query?.trim().toLowerCase()
+        const items = data[kind + 's']
+        const results = keyword ? searchCatalog(items, keyword) : undefined
+        const entries = results ? results.slice(0, 10) : items.filter(item => !name || item.name === name)
+        return { restartPending: data.restartPending, ...(results ? { total: results.length } : {}), entries: entries.map(item => ({
           name: item.name, version: item.version, enabled: item.enabled, status: item.status,
           source: item.source?.kind ?? item.source, removable: item.removable,
           pendingRemoval: item.pendingRemoval,
+          ...(keyword ? { description: item.description } : {}),
           ...(name ? { description: item.description, path: item.path, input: item.source?.input, tools: item.tools, detail: item.statusDetail } : {}),
         })) }
       })
@@ -82,8 +100,13 @@ export function registerConversationExtensions(ctx, call) {
           const preview = await call('skills/preview', { input })
           if (preview.error) return preview
           const matches = preview.skills.filter(s => s.name === name)
-          if (matches.length !== 1 || !matches[0].valid || matches[0].exists !== update) return { error: 'Check skill name, validity and install/update action.', matches }
-          if (exec.signal?.aborted) return { error: 'Cancelled' }
+          if (exec.signal?.aborted || matches.length !== 1 || !matches[0].valid || matches[0].exists !== update) {
+            // An empty selection releases the staged archive without installing anything.
+            await call('skills/import', { previewId: preview.previewId, names: [] })
+            if (exec.signal?.aborted) return { error: 'Cancelled' }
+            const available = preview.skills.filter(s => s.valid).map(s => s.name)
+            return { error: 'Check skill name, validity and install/update action.', matches, available: available.slice(0, 10), total: available.length }
+          }
           return call('skills/import', { previewId: preview.previewId, names: [name], overwrite: update ? [name] : [] })
         }
         if (update && !previousVersion) return { error: 'Supply the installed version.' }

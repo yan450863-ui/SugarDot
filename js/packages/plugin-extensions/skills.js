@@ -162,6 +162,11 @@ function findSkills(root) {
     let entries = []
     try { entries = readdirSync(dir, { withFileTypes: true }) } catch { return }
     for (const e of entries) {
+      // A curated collection is a grouping layer, including inside a GitHub archive wrapper.
+      if (e.name === '.curated' && e.isDirectory() && basename(dir) === 'skills') {
+        walk(join(dir, e.name), depth)
+        continue
+      }
       if (e.name === 'node_modules' || e.name.startsWith('.')) continue
       const full = join(dir, e.name)
       if (e.isDirectory() && depth < MAX_DEPTH) walk(full, depth + 1)
