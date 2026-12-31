@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_center_title">Центр загрузок</string>
+    <string name="download_center_prefer_jian">Предпочитать Jian App для загрузок</string>
+    <string name="download_center_builtin">Используется встроенный загрузчик SugarDot</string>
+    <string name="download_center_empty">Загрузок пока нет</string>
+    <string name="download_center_missing_id">Идентификатор задачи не получен. Проверьте задачу в Jian App. Повторная загрузка не запустится.</string>
+    <string name="background_download_builtin_executor">Встроенный загрузчик SugarDot · %1$s</string>
+    <string name="background_download_executor">Загрузчик Jian App · %1$s</string>
+    <string name="background_download_percent">%1$s · %2$d%%</string>
+    <string name="background_download_queued">В очереди</string>
+    <string name="background_download_checking">Проверка исходной задачи…</string>
+    <string name="background_download_running">Загрузка</string>
+    <string name="background_download_saving">Сохранение в рабочую папку</string>
+    <string name="background_download_complete">Завершено</string>
+    <string name="background_download_failed">Ошибка загрузки</string>
+    <string name="background_download_permission_required">Требуется разрешение</string>
+    <string name="background_download_uncertain">Статус не подтверждён</string>
+    <string name="background_download_open">Открыть файл</string>
+    <string name="background_download_retry">Повторить</string>
+    <string name="background_download_authorize">Разрешить в Jian App</string>
+    <string name="background_download_check">Проверить статус</string>
+    <string name="background_download_checked_at">Последняя проверка в %1$s</string>
+    <string name="task_details">Посмотреть задачу</string>
+    <string name="task_request_id">Идентификатор задачи %1$s</string>
+</resources>

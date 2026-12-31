@@ -140,6 +140,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_inspect_outline),
     ExportFolders(R.string.app_authorization_storage, R.drawable.dsw_data_outline),
     MultiApp(R.string.multi_app_title, R.drawable.dsw_share_outline),
+    DownloadCenter(R.string.download_center_title, R.drawable.dsw_download_outline),
     CapabilityChecks(R.string.capability_check_title, R.drawable.dsw_check_circle_outline),
     Keychain(R.string.privacy_repository_access, R.drawable.dsw_shield_outline),
     Backup(R.string.backup_title, R.drawable.dsw_archive_outline);
@@ -260,7 +261,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }
         }, serviceStyle = modelServices || section == SettingsSection.Usage,
-            scrollContent = section !in listOf(SettingsSection.Extensions, SettingsSection.Memory, SettingsSection.Storage)) {
+            scrollContent = section !in listOf(SettingsSection.Extensions, SettingsSection.Memory, SettingsSection.Storage, SettingsSection.DownloadCenter)) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
                 SettingsSection.Memory -> {
@@ -314,6 +315,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
                 SettingsSection.ExportFolders -> SettingsCard { io.github.jackwener.dsh.feature.sessiondetails.AgentExportPermissionRows() }
                 SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
+                SettingsSection.DownloadCenter -> DownloadCenter(home)
                 SettingsSection.CapabilityChecks -> CapabilityChecks(vm, { open(SectionRoute(it)) }, modelOnly = true)
                 SettingsSection.Backup -> BackupSettings()
             }
@@ -415,6 +417,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                 PreferenceRow(stringResource(R.string.automation), null, R.drawable.dsw_clock_outline) { open(AutomationRoute) }
             },
             settingsIndexEntry(SettingsSection.MultiApp, onOpen),
+            settingsIndexEntry(SettingsSection.DownloadCenter, onOpen, keywords = stringResource(R.string.download_center_prefer_jian)),
         ),
         R.string.settings_group_workspace to listOf(
                 settingsIndexEntry(SettingsSection.SystemPresets, onOpen, keywords = "系统提示词 人设 角色 prompt"),

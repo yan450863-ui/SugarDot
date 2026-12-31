@@ -253,8 +253,8 @@ private fun TaskMenu(title: String, remove: () -> Unit) {
 }
 
 @Composable
-private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen: () -> Unit, onRetry: () -> Unit,
-    onInspect: () -> Unit, onDelete: () -> Unit) {
+internal fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen: () -> Unit, onRetry: () -> Unit,
+    onInspect: () -> Unit, onDelete: (() -> Unit)? = null) {
     val context = LocalContext.current
     val state = stringResource(when (task.phase) {
         DownloadPhase.Queued -> R.string.background_download_queued
@@ -269,7 +269,7 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
     val action = when (task.phase) {
         DownloadPhase.Complete -> R.string.background_download_open
         DownloadPhase.Failed -> R.string.background_download_retry
-        DownloadPhase.AuthorizationRequired -> R.string.background_download_authorize
+        DownloadPhase.AuthorizationRequired -> if (task.builtIn) R.string.background_download_retry else R.string.background_download_authorize
         DownloadPhase.Uncertain -> if (task.canReconcile) R.string.background_download_check else R.string.task_details
         else -> R.string.task_details
     }
@@ -281,9 +281,10 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
             TaskBadge(R.drawable.dsw_folder_open_outline, workBlue)
             Text(name, Modifier.weight(1f), style = DshType.xs13m,
                 color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            TaskMenu(name, onDelete)
+            if (onDelete != null) TaskMenu(name, onDelete)
         }
-        val label = stringResource(R.string.background_download_executor, state)
+        val label = stringResource(if (task.builtIn) R.string.background_download_builtin_executor
+            else R.string.background_download_executor, state)
         val tone = when (task.phase) {
             DownloadPhase.Complete -> Dsh.colors.success
             DownloadPhase.Failed -> Dsh.colors.error
@@ -303,8 +304,8 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
             task.completedAt?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) })
         if (details.isNotEmpty()) Text(details.joinToString(" · "), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         task.error?.let { Text(it, style = DshType.xxs12, color = Dsh.colors.error) }
-        if (task.phase == DownloadPhase.Uncertain && task.taskId == null) {
-            Text("未收到任务编号，请在简应用中核对。此处不会重新提交下载。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+        if (!task.builtIn && task.phase == DownloadPhase.Uncertain && task.taskId == null) {
+            Text(stringResource(R.string.download_center_missing_id), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         }
         task.checkedAt?.let { Text(stringResource(R.string.background_download_checked_at,
             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))), style = DshType.xxs12, color = Dsh.colors.labelTertiary) }
@@ -317,6 +318,27 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
             }, size = BtnSize.Sm, variant = BtnVariant.Outline)
             if (task.phase == DownloadPhase.Failed) DButton(stringResource(R.string.task_details), onInspect,
                 size = BtnSize.Sm, variant = BtnVariant.Ghost)
+        }
+    }
+}
+
+@Composable
+internal fun DownloadDialogs(vm: HomeViewModel, downloads: List<BackgroundDownload>,
+    openDownloadId: String?, inspectDownloadId: String?, onDismiss: () -> Unit) {
+    downloads.firstOrNull { it.id == inspectDownloadId }?.let { task ->
+        DDialog(onDismiss, task.name, buttons = {
+            DButton(stringResource(R.string.close), onDismiss)
+        }) {
+            Text(stringResource(R.string.task_request_id, task.taskId ?: task.requestId), style = DshType.xs13)
+            task.error?.let { Text(it, style = DshType.xs13) }
+        }
+    }
+    downloads.firstOrNull { it.id == openDownloadId }?.let { task ->
+        task.file?.let { path ->
+            io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
+                vm.workspaceRepository, task.binding.sessionId, task.binding.rootPath, path,
+                ensureReady = { vm.ensureWorkspace(task.binding.sessionId) }, onDismiss = onDismiss,
+            )
         }
     }
 }
