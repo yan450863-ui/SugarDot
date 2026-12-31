@@ -293,7 +293,7 @@ internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, 
     val account by settings.account.state.collectAsStateWithLifecycle()
     val keyed by settings.hasKeyFlow.collectAsStateWithLifecycle()
     val official = listOf("ChatGPT", "DeepSeek").any { it.contains(term, true) }
-    if (official) ServiceSection(stringResource(R.string.svc_official), listOf("ChatGPT", "DeepSeek").count { it.contains(term, true) }.toString())
+    if (official) ServiceSection(stringResource(R.string.svc_official))
     if (official || requestChatGptSignIn) MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt,
         filter = term, deepSeekStatus = when {
             account.signedIn -> stringResource(R.string.deepseek_official_signed_in)
@@ -353,7 +353,12 @@ internal fun MagpieProviders(providers: List<MagpieProviderRow>, working: Boolea
                 feedback?.connected == false -> stringResource(R.string.ms_issues)
                 else -> null
             }
-            val detail = listOfNotNull(item.host.takeIf(String::isNotBlank), stringResource(R.string.svc_models, item.models.size), status).joinToString(" · ")
+            val count = when {
+                item.plugin && item.models.isEmpty() -> null
+                item.plugin || !item.enabled -> stringResource(R.string.svc_models, item.models.size)
+                else -> stringResource(R.string.magpie_models_selected, item.enabledModels.size, item.models.size)
+            }
+            val detail = listOfNotNull(status, count, item.host.takeIf(String::isNotBlank)).joinToString(" · ")
             key(item.id) {
                 ServiceEntry(item.name, serviceBrand(item.host)?.let { "builtin:$it" } ?: item.iconData.ifBlank { serviceIcons[item.id] ?: "builtin:" + item.icon }, detail, index > 0,
                     if (working) null else ({ openProvider(item) }), enabled = item.enabled, connected = feedback?.connected, amount = feedback?.amount,

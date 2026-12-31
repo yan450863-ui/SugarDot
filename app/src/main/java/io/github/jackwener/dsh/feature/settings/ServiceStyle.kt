@@ -6,7 +6,6 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -17,29 +16,19 @@ import io.github.jackwener.dsh.core.designsystem.*
 
 internal val serviceBlue: Color @Composable get() = Dsh.colors.actionInk
 internal val serviceGreen: Color @Composable get() = Dsh.colors.positiveInk
-internal val serviceInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFF293851)
+internal val serviceInk: Color @Composable get() = Dsh.colors.labelPrimary
 internal val serviceMuted: Color @Composable get() = Dsh.colors.labelSecondary
 
+@Suppress("UNUSED_PARAMETER") // The gallery also calls the previous tinted variant.
 @Composable
 internal fun ServiceCard(tinted: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val c = Dsh.colors
-    val shape = RoundedCornerShape(19.dp)
-    val end = if (tinted) lerp(c.bgLayer1, serviceBlue, .066f) else c.bgLayer1
-    Column(Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(listOf(c.bgLayer1, end)))
-        .border(1.dp, if (c.isDark) serviceBlue.copy(.11f) else c.borderL2, shape), content = content)
+    SettingsCard(content = content)
 }
 
 @Composable
 internal fun ServiceTool(icon: Int, label: String, primary: Boolean = false, enabled: Boolean = true, click: () -> Unit) {
-    val c = Dsh.colors
-    val shape = RoundedCornerShape(13.dp)
-    Box(Modifier.size(48.dp).pressable(click, shape, enabled = enabled, onClickLabel = label), contentAlignment = Alignment.Center) {
-        val start = if (primary) c.selectionAccent else c.bgLayer1
-        val end = if (primary) c.actionInk else c.bgLayer1
-        Box(Modifier.size(37.dp).background(Brush.linearGradient(listOf(start,end)),shape).border(1.dp,serviceBlue.copy(.13f),shape), contentAlignment = Alignment.Center) {
-            DIcon(icon, size = if (primary) 22.dp else 18.dp, tint = if (primary) c.onSelectionAccent else serviceMuted, contentDescription = label)
-        }
-    }
+    IconBtn(icon, click, contentDescription = label, size = 48.dp, iconSize = 22.dp,
+        tint = if (primary) serviceBlue else serviceMuted, enabled = enabled)
 }
 
 @Composable
@@ -51,13 +40,6 @@ internal fun ServiceChip(label: String, icon: Int? = null, enabled: Boolean = tr
             if (icon != null) DIcon(icon, size = 14.dp, tint = blue)
             Text(label, color = blue, style = DshType.xxs12m, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-@Composable
-internal fun ServiceDot(tone: Color) {
-    Box(Modifier.size(10.dp).background(tone.copy(.15f), CircleShape),contentAlignment = Alignment.Center) {
-        Box(Modifier.size(6.dp).background(tone, CircleShape))
     }
 }
 
@@ -95,17 +77,11 @@ internal fun ServiceLabeledInput(label: String, value: String, hint: String = la
 internal fun ServiceIdentity(name: String, icon: String, amount: String?, checking: Boolean,
                              enabled: Boolean, canEdit: Boolean, toggle: (Boolean) -> Unit) {
     val label = name.ifBlank { stringResource(R.string.ms_detail) }
-    val c = Dsh.colors
-    val edge = lerp(c.bgLayer1, serviceBlue, if (c.isDark) .32f else .16f)
-    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.bgLayer1, edge)), RoundedCornerShape(21.dp))
-        .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProviderMark(icon, label, 36.dp)
-            Text(label, Modifier.weight(1f), style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ServiceToggle(label, enabled, canEdit, toggle)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(stringResource(R.string.svc_balance), style = DshType.xxs12, color = serviceMuted)
-        if (checking) Spinner(21.dp) else Text(amount ?: "?", style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    ServiceCard {
+        SettingsRow(label, divider = false, leading = { ProviderMark(icon, label, 30.dp) },
+            trailing = { ServiceToggle(label, enabled, canEdit, toggle) })
+        if (checking || amount != null) SettingsRow(stringResource(R.string.svc_balance), trailing = {
+            if (checking) Spinner(18.dp) else Text(amount.orEmpty(), style = DshType.s14m, color = serviceInk)
+        })
     }
 }
