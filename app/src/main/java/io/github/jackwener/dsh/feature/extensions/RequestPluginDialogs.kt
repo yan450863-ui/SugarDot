@@ -40,6 +40,7 @@ internal fun RequestPluginDialogs(vm: RequestPlugins) {
     }) {
         val version = if (importing && old != null) old.version + " → " + item.version else item.version
         Text("Magpie · $version · " + item.capabilities, style = DshType.s14m)
+        vm.actionError?.let { Text(it, color = Dsh.colors.error, style = DshType.xs13) }
         if (removing) {
             Text(stringResource(R.string.mp_remove), style = DshType.s14)
         } else {

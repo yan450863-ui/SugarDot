@@ -38,9 +38,14 @@ internal class BrowserDownloadSignal {
     }
 }
 
-/** Only hand off a direct address already known to the caller, not a redirected or signed URL. */
+/** Hand off only the original public link. WebView may report GitHub's signed CDN URL instead. */
 internal fun browserDownloadHandoff(eventUrl: String?, knownUrl: String?): String? {
-    if (eventUrl == null || eventUrl != knownUrl) return null
+    if (eventUrl == null || knownUrl == null) return null
+    if (eventUrl != knownUrl) {
+        val origin = publicAttachmentUrl(knownUrl) ?: return null
+        return knownUrl.takeIf { eventUrl.length <= 4096 && eventUrl.startsWith("https://") &&
+            attachmentRedirect(origin, eventUrl)?.query != null }
+    }
     val uri = runCatching { URI(eventUrl) }.getOrNull() ?: return null
     if ((uri.scheme != "https" && uri.scheme != "http") || uri.host.isNullOrBlank() ||
         uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null

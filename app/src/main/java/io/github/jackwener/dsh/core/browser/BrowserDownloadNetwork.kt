@@ -78,12 +78,20 @@ internal fun browserDownloadClient(): OkHttpClient = OkHttpClient.Builder()
     .callTimeout(BROWSER_DOWNLOAD_MAX_TIME_MS, TimeUnit.MILLISECONDS)
     .build()
 
+// Only public GitHub release links may lead to a signed asset, including the latest-release alias.
+private fun isGithubReleaseLink(url: HttpUrl): Boolean {
+    if (!url.isHttps || url.host != "github.com") return false
+    val path = url.pathSegments
+    return path.size == 6 && path.none { it.isEmpty() } && path[2] == "releases" &&
+        (path[3] == "download" || path[3] == "latest" && path[4] == "download")
+}
+
 // Signed CDN links stay in memory. Direct URLs still cannot carry credentials or queries.
 internal fun attachmentRedirect(from: HttpUrl, location: String): HttpUrl? {
     val next = from.resolve(location) ?: return null
     if (from.isHttps && !next.isHttps) return null
     if (next.query == null) return publicAttachmentUrl(next.toString())
-    if (!from.isHttps || from.host != "github.com" || !from.encodedPath.contains("/releases/download/")) return null
+    if (!isGithubReleaseLink(from)) return null
     if (next.host !in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com",
             "github-releases.githubusercontent.com")) return null
     return next.takeIf { publicAttachmentUrl(it.newBuilder().query(null).build().toString()) != null }
