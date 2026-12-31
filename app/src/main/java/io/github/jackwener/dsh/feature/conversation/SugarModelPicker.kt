@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -242,6 +243,10 @@ internal fun SugarPickerContent(
                 horizontalArrangement = Arrangement.spacedBy(if (showFast) 2.dp else 8.dp)) {
                 if (reasoningOptions.isNotEmpty()) {
                     key(draft.provider, draft.model) {
+                        val current = reasoningOptions.firstOrNull { it.first == draft.level }?.second
+                            ?: stringResource(R.string.sugar_reasoning_default)
+                        Text(current, Modifier.widthIn(max = 72.dp).padding(start = 4.dp),
+                            style = DshType.xs13m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         ReasoningRail(reasoningOptions, draft.level, Modifier.weight(1f)) {
                             draft = draft.copy(level = it, effortChanged = true)
                         }
@@ -403,6 +408,7 @@ internal fun ReasoningRail(
         Text(steps.single().second, modifier.clickable { onPick(steps.single().first) }.padding(8.dp), style = DshType.s14m)
         return
     }
+    val currentDefault = stringResource(R.string.sugar_reasoning_default)
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
     val motion = rememberHomeMotion()
     val last = steps.lastIndex
@@ -442,7 +448,7 @@ internal fun ReasoningRail(
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(modifier.height(48.dp).semantics {
         contentDescription = label
-        stateDescription = steps[nearest].second
+        stateDescription = if (drag == null && steps.none { it.first == level }) currentDefault else steps[nearest].second
         progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat(), last - 1)
         setProgress { v ->
             val next = v.roundToInt().coerceIn(0, last)
