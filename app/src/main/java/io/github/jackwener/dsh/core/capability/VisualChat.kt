@@ -18,8 +18,12 @@ internal object VisualChat {
         val send = lines.singleOrNull { ScreenDecision.plainSend(it.text) && it.x > width * 3 / 4 && it.y > height / 3 }
             ?: return DirectMessage.Issue.BUTTON
         if (!send.bounds.contains(x, y)) return DirectMessage.Issue.BUTTON_POSITION
-        val row = lines.filter { it !== send && abs(it.y - send.y) <= width / 22 && it.x < send.x && it.x > width / 12 && it.text !in setOf("语音", "切换语音") }
-        if (row.singleOrNull()?.text != body) return DirectMessage.Issue.DRAFT
+        val row = lines.filter { it !== send && abs(it.y - send.y) <= width / 22 && it.x < send.x && it.x >= width / 5 }
+        val visible = row.singleOrNull()?.text ?: return DirectMessage.Issue.DRAFT
+        // The blinking insertion caret is sometimes recognized as a trailing vertical stroke.
+        // The full live editor value must independently equal the authorized text below.
+        if (visible != body && !(visible.dropLast(1) == body && visible.lastOrNull() in listOf('|', '丨', '｜')))
+            return DirectMessage.Issue.DRAFT
         val title = lines.singleOrNull { it.x in width / 12..width * 2 / 3 && it.y in height / 27..height / 8 && it.text !in setOf("返回", "Back") }
             ?: return DirectMessage.Issue.TITLE
         return DirectMessage.checkMessage(request, app, title.text, body)

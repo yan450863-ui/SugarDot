@@ -85,6 +85,9 @@ class InputTargetTest {
         fun check(sample: List<OcrLine> = lines, body: String = "678", y: Int = 930) =
             VisualChat.check(sample, 720, 1560, 650, y, body, "微信", "在后台打开微信，给文件传输助手发送678")
         assertNull(check())
+        assertNull(check(lines + line("话音", 85, 935)))
+        assertNull(check(lines.toMutableList().apply { set(1, line("678|", 195, 930)) }))
+        assertEquals(DirectMessage.Issue.DRAFT, check(lines + line("其他", 321, 930)))
         assertEquals(DirectMessage.Issue.DRAFT, check(body = "679"))
         assertEquals(DirectMessage.Issue.BUTTON_POSITION, check(y = 331))
         assertEquals(DirectMessage.Issue.BUTTON, check(lines + lines.last()))
