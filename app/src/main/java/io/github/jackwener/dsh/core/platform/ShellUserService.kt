@@ -280,7 +280,6 @@ class ShellUserService : IShellService.Stub() {
             editorUntil = now + 3200
             taskManager.javaClass.getMethod("setFocusedTask", Int::class.java).invoke(taskManager, taskInfo.getField("taskId").getInt(top))
             val focused = focusedDisplay()
-            Log.i("DiveEditor", "requested=$displayId focused=$focused")
             if (focused != displayId) {
                 editorUntil = 0
                 editorDisplay = -1
