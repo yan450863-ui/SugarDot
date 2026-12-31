@@ -153,19 +153,15 @@ internal fun SkinPreview(skin: Skin, image: Bitmap?, modifier: Modifier, editor:
         Box(Modifier.matchParentSize()) { SkinBackdrop(skin, dark, image, 720) }
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (editor) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.background(colors.floating.copy(alpha = .8f), Radius.xl).padding(3.dp)) {
-                        listOf(R.string.skin_chat, R.string.skin_home).forEachIndexed { index, label ->
-                            val selected = home == (index == 1)
-                            Text(stringResource(label), Modifier.background(if (selected) colors.floating else Color.Transparent, Radius.lg)
-                                .pressable({ home = index == 1 }, Radius.lg).padding(horizontal = 12.dp, vertical = 7.dp),
-                                color = colors.labelPrimary, style = DshType.xs13m)
-                        }
+                CompositionLocalProvider(LocalDshColors provides colors) {
+                    Row(Modifier.fillMaxWidth().background(colors.floating, Radius.lg),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ChoiceStrip(listOf(stringResource(R.string.skin_chat), stringResource(R.string.skin_home)),
+                            if (home) 1 else 0, Modifier.weight(1f), compact = true) { home = it == 1 }
+                        IconBtn(if (large) R.drawable.dsw_close_outline else R.drawable.dsw_fullscreen_outline, { large = !large },
+                            contentDescription = stringResource(if (large) R.string.skin_shrink else R.string.skin_expand),
+                            size = 48.dp, tint = colors.labelPrimary)
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconBtn(if (large) R.drawable.dsw_close_outline else R.drawable.dsw_fullscreen_outline, { large = !large },
-                        Modifier.background(colors.floating.copy(alpha = .85f), Radius.xl),
-                        stringResource(if (large) R.string.skin_shrink else R.string.skin_expand), tint = colors.labelPrimary)
                 }
             }
             if (large) Spacer(Modifier.height(110.dp))
@@ -180,7 +176,7 @@ internal fun SkinPreview(skin: Skin, image: Bitmap?, modifier: Modifier, editor:
             if (large) Spacer(Modifier.height(110.dp))
             if (editor) Row(Modifier.fillMaxWidth().background(colors.floating, skin.cardShape).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(" ＋  " + stringResource(R.string.skin_input), Modifier.weight(1f), color = colors.labelSecondary, style = skin.chatStyle(DshType.chatInput))
-                DIcon(R.drawable.sugar_send_arrow, Modifier.background(colors.brandPrimary, RoundedCornerShape(50)).padding(5.dp), tint = colors.labelOnPrimary)
+                DIcon(R.drawable.sugar_send_arrow, size = 20.dp, tint = colors.brandPrimary)
             }
         }
     }
