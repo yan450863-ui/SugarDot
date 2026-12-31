@@ -3,10 +3,14 @@ package io.github.jackwener.dsh.core.engine
 import io.github.jackwener.dsh.core.capability.Content
 import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.capability.tools.LinuxExecArgs
+import io.github.jackwener.dsh.core.capability.tools.joinUntilSteer
 import io.github.jackwener.dsh.core.capability.tools.linuxTaskId
 import io.github.jackwener.dsh.core.capability.tools.receipt
 import io.github.jackwener.dsh.core.capability.tools.stream
 import io.github.jackwener.dsh.core.session.LoggedEvent
+import io.github.jackwener.dsh.core.session.SessionLive
+import io.github.jackwener.dsh.core.session.SteerMessage
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -86,6 +90,20 @@ class LinuxToolJobsTest {
             attempt("a", 3, "new-request").worker.join()
             assertEquals(1, launches.get())
         } finally { LinuxExtension.dismiss() }
+    }
+
+    @Test fun acceptedSteerReleasesPollWithoutCancellingJob() = runBlocking {
+        val job = CompletableDeferred<Unit>()
+        val live = MutableStateFlow(SessionLive("s", running = true).withSteer(SteerMessage("id", "wait")))
+        val poll = launch { job.joinUntilSteer(live) }
+        kotlinx.coroutines.yield()
+        assertTrue(poll.isActive)
+        live.value = live.value.steerAccepted("id", "msg")
+        withTimeout(2000) { poll.join() }
+        assertTrue(job.isActive)
+        job.complete(Unit)
+        live.value = SessionLive("s")
+        withTimeout(2000) { job.joinUntilSteer(live) }
     }
 
     @Test fun taskKeyIgnoresSteersAndRecoveryButChangesOnNextUserTurn() {

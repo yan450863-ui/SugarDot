@@ -75,6 +75,7 @@ internal fun processExpansionKey(turn: Turn) = "${turn.key}/process"
 // Never fold active calls, failures, progress messages or system notices.
 private fun Block.foldKey(): String? {
     if (this !is Block.Tool || state != ToolState.Done) return null
+    if (name == "linux_output") return args?.get("job_id")?.let { "linux_output/$it" }
     val info = ToolPresentation.info(name)
     val canFold = when (info.body) {
         BodyKind.Question, BodyKind.Screen -> false
@@ -179,7 +180,9 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
     val processKey = processExpansionKey(turn)
     val open = expanded[processKey] ?: running
     val steps = if (running) process else process.filterNot { it is Block.Text }
-    if (process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null) {
+    val hasHeader = if (turn.status == TurnStatus.Steered) steps.isNotEmpty()
+        else process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
+    if (hasHeader) {
         add(ConversationRow.Header(turn, open, steps))
     }
     var ordinal = 0
@@ -192,7 +195,7 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             continue
         }
         if (!open) continue
-        val activity = block.takeUnless { running }?.foldKey()
+        val activity = block.foldKey()
         if (activity != null) {
             while (position < process.size && process[position].foldKey() == activity) position++
         }

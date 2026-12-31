@@ -665,7 +665,9 @@ class SessionStore @Inject constructor(
         val epoch = local.stopEpoch.get()
         if (local.cancelling) return false
         val id = UUID.randomUUID().toString()
-        mutate(sessionId) { it.withSteer(SteerMessage(id, text, images.size, space = space)) }
+        val flow = flowOf(sessionId)
+        val afterSeq = flow.value.events.lastOrNull { it.seq >= 0 }?.seq ?: -1L
+        mutate(flow) { it.withSteer(SteerMessage(id, text, images.size, space = space)) }
         // The user spoke: the capability guards start again, as for a prompt (steering stays the same task).
         capabilities.onUserPrompt(sessionId, text)
         try {
@@ -684,10 +686,11 @@ class SessionStore @Inject constructor(
             throw e
         } catch (e: Exception) {
             android.util.Log.w(TAG, "steer into $sessionId refused: ${e.message}")
-            val flow = flowOf(sessionId)
-            val retry = flow.retryRefusedSteer(id)
+            val uncertain = e !is JsonRpcException || e.code == -32000
+            val retry = flow.retryRefusedSteer(id, afterSeq, uncertain)
             states.refresh(flow)
             checkpoints.capture(flow.value); reportQueue(flow.value)
+            if (uncertain && images.isNotEmpty()) return false
             if (retry) return !local.cancelling && local.stopEpoch.get() == epoch &&
                 prompt(sessionId, text, images = images, space = space)
         }
@@ -1776,6 +1779,7 @@ class SessionStore @Inject constructor(
                 }
                 // Hold the flow across the insert. A reload afterwards would see this event as a duplicate.
                 val flow = flowOf(sessionId)
+                val resumingSteer = type == "turn/start" && flow.value.awaitingSteerRecovery()
                 if (dao.get(sessionId) != null) dao.insertEvent(EventEntity(sessionId, seq, type, data.toString(), time))
                 else if (source.androidExtensions) noteBackgroundSession(sessionId)
                 val logged = LoggedEvent(seq, type, time, data)
@@ -1789,6 +1793,9 @@ class SessionStore @Inject constructor(
                         },
                     ).withLogged(logged)
                 }
+                if (appended && resumingSteer) appendLocal(sessionId, "app/notice", buildJsonObject {
+                    put("text", context.getString(R.string.steer_resumed))
+                })
                 if (appended && source === engine && gen > source.retiredGeneration) logMission(sessionId, logged)
                 logged.recordEngineUsage(EngineMetrics.shared, gen, local = source === engine && gen > source.retiredGeneration, appended = appended)
                 if (type == "session/title") data.s("title")?.let { onEngineTitle(sessionId, it) }
@@ -1806,7 +1813,11 @@ class SessionStore @Inject constructor(
                         }
                     } == true) return
                 // A repeated idle while the session waits for the network must not end (or re-arm) the wait.
-                if (!running && flowOf(sessionId).value.waitingForNetwork) return
+                if (!running) {
+                    val live = flowOf(sessionId).value
+                    // Don't dispatch another prompt or announce completion during the SDK idle handoff.
+                    if (live.waitingForNetwork || live.awaitingSteerRecovery()) return
+                }
                 dao.setRunning(sessionId, running)
                 mutate(sessionId) { it.copy(running = running, startingEngine = false, runStartedAt = if (running) (it.runStartedAt ?: System.currentTimeMillis()) else null,
                     assistantPreview = it.assistantPreview.takeIf { running }) }

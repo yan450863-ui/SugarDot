@@ -124,12 +124,13 @@ class ConversationRowsTest {
         val turn = conversation(true).turns.single().copy(blocks = events)
         val rows = conversationRows(Conversation(listOf(turn)), mapOf(processExpansionKey(turn) to true))
         assertTrue(header(rows).expanded)
-        assertTrue(rows.none { it is ConversationRow.Group })
+        val groups = rows.filterIsInstance<ConversationRow.Group>()
+        assertEquals(listOf(events.take(2), events.slice(5..6)), groups.map { it.tools })
         val steps = rows.filterIsInstance<ConversationRow.Step>().map { it.block }
-        assertEquals(events, steps)
+        assertEquals(events.slice(2..4) + events.last(), steps)
         assertTrue(rows.filterIsInstance<ConversationRow.Step>().none { it.grouped })
         assertEquals(events.last(), rows.filterIsInstance<ConversationRow.Step>().single { it.live }.block)
-        assertEquals(ExecutionSummary(4, 1, 1, 1, 1), executionSummary(steps))
+        assertEquals(ExecutionSummary(4, 1, 1, 1, 1), executionSummary(header(rows).process))
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
     }
 
@@ -170,12 +171,12 @@ class ConversationRowsTest {
         val open = mapOf(processExpansionKey(turn) to true)
         val rows = conversationRows(conv, open)
         val groups = rows.filterIsInstance<ConversationRow.Group>()
-        assertTrue(groups.isEmpty())
-        assertEquals(listOf("k1", "r", "k2", "k3", "k4", "n", "k5", "live"),
+        assertEquals(listOf(tool(3), tool(4)), groups.single().tools)
+        assertEquals(listOf("k1", "r", "k2", "n", "k5", "live"),
             rows.filterIsInstance<ConversationRow.Step>().map { it.block.key })
         assertEquals("p", rows.filterIsInstance<ConversationRow.Text>().single().block.key)
         assertEquals("live", rows.filterIsInstance<ConversationRow.Step>().single { it.live }.block.key)
-        val all = conversationRows(conv, open)
+        val all = conversationRows(conv, open + (groups.single().key to true))
         assertEquals(blocks.filterNot { it is Block.Text }, all.filterIsInstance<ConversationRow.Step>().map { it.block })
     }
 
@@ -327,8 +328,9 @@ class ConversationRowsTest {
             val during = rows(working, open)
             val message = during.filterIsInstance<ConversationRow.Text>().single()
             assertTrue(header(during).expanded)
-            assertTrue(during.none { it is ConversationRow.Group })
-            assertTrue(during.indexOf(message) < during.indexOfFirst { it is ConversationRow.Step })
+            val group = during.filterIsInstance<ConversationRow.Group>().single()
+            assertEquals(working.drop(1), group.tools)
+            assertTrue(during.indexOf(message) < during.indexOf(group))
             assertEquals(before.key, message.key)
             assertFalse(message.isReply)
             val withAnswer = rows(working + Block.Text("answer", "Done", false), open)
@@ -343,7 +345,8 @@ class ConversationRowsTest {
         val runningKey = processExpansionKey(running.turns.single())
         val defaults = conversationRows(running, emptyMap())
         assertTrue(header(defaults).expanded)
-        assertTrue(defaults.none { it is ConversationRow.Group })
+        val liveGroup = defaults.filterIsInstance<ConversationRow.Group>().single()
+        assertFalse(liveGroup.expanded)
         assertTrue(defaults.filterIsInstance<ConversationRow.Step>().any { it.block.key == "reason" })
         assertEquals("reply", defaults.filterIsInstance<ConversationRow.Text>().single().block.text)
         val foldedLive = conversationRows(running, mapOf(runningKey to false))
@@ -358,7 +361,33 @@ class ConversationRowsTest {
         val completedGroup = reopened.filterIsInstance<ConversationRow.Group>().single()
         assertTrue(completedGroup.expanded)
         assertTrue(reopened.any { it is ConversationRow.Step && it.block.key == "k1" })
-        assertEquals(listOf("reason", "k1", "k2"), defaults.filterIsInstance<ConversationRow.Step>().map { it.block.key })
+        assertEquals(liveGroup.key, completedGroup.key)
+        assertEquals(listOf("reason"), defaults.filterIsInstance<ConversationRow.Step>().map { it.block.key })
+    }
+
+    @Test fun liveOutputFoldsByJobAndKeepsDisclosureAsPollsFinish() {
+        val turn = conversation(true).turns.single()
+        fun poll(i: Int, id: String) = tool(i).copy(name = "linux_output",
+            args = JsonObject(mapOf("job_id" to kotlinx.serialization.json.JsonPrimitive(id))))
+        val finished = listOf(poll(1, "a"), poll(2, "a"))
+        val next = poll(3, "a")
+        fun rows(last: Block.Tool, expanded: Map<String, Boolean>) = conversationRows(
+            Conversation(listOf(turn.copy(blocks = finished + last + poll(4, "b")))), expanded)
+        val live = rows(next.copy(state = ToolState.Running, endTime = null), emptyMap())
+        val group = live.filterIsInstance<ConversationRow.Group>().single()
+        assertEquals(finished, group.tools)
+        assertEquals(next.key, live.filterIsInstance<ConversationRow.Step>().single { it.live }.block.key)
+        val updated = rows(next, mapOf(group.key to true)).filterIsInstance<ConversationRow.Group>().single()
+        assertTrue(updated.expanded)
+        assertEquals(finished + next, updated.tools)
+    }
+
+    @Test fun sameTurnSteerDoesNotAddAnEndHeaderToProse() {
+        val turn = conversation(true).turns.single().copy(status = TurnStatus.Steered,
+            blocks = listOf(Block.Text("a", "Checking", false)))
+        val rows = conversationRows(Conversation(listOf(turn)), emptyMap())
+        assertTrue(rows.none { it is ConversationRow.Header })
+        assertEquals("Checking", reply(rows).block.text)
     }
 
     @Test fun finishedTurnExpandsProcessFromTheHeaderAboveTheReply() {
@@ -409,9 +438,10 @@ class ConversationRowsTest {
         val done = live.copy(status = TurnStatus.Completed, endTime = 1)
         fun rows(turn: Turn, expansion: Map<String, Boolean>) = conversationRows(Conversation(listOf(turn)), expansion)
         val running = rows(live, emptyMap())
-        assertTrue(running.none { it is ConversationRow.Group })
-        assertEquals(blocks.filterNot { it is Block.Text }, running.filterIsInstance<ConversationRow.Step>().map { it.block })
+        val liveGroups = running.filterIsInstance<ConversationRow.Group>()
+        assertEquals(listOf(blocks.first()), running.filterIsInstance<ConversationRow.Step>().map { it.block })
         val doneGroups = rows(done, mapOf(processExpansionKey(done) to true)).filterIsInstance<ConversationRow.Group>()
+        assertEquals(doneGroups.map { it.key }, liveGroups.map { it.key })
         assertEquals(listOf(listOf(tool(1), tool(2)), listOf(tool(3), tool(4))), doneGroups.map { it.tools })
         val opened = doneGroups.associate { it.expansionKey to true }
         for (turn in listOf(live, done)) {

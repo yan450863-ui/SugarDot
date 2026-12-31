@@ -52,6 +52,7 @@ internal val Block.Tool.isImageView get() = name == "read_image" || name == "vie
 
 object ToolPresentation {
     fun info(name: String): ToolInfo = when (name) {
+        "linux_output" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_linux_output, Activity.Other)
         "read_image", "view_image" -> ToolInfo(R.drawable.sugar_gallery, R.string.tool_view_image, Activity.Image, BodyKind.Read)
         "read", "file_read" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_read, Activity.Read, BodyKind.Read)
         "file_stat" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_file_stat, Activity.Read, BodyKind.Text)
@@ -170,6 +171,7 @@ object ToolPresentation {
 
     /** One-line row summary built from the call arguments (path, command, query, target...). */
     fun summary(context: Context, t: Block.Tool): String? {
+        if (t.name == "linux_output") return null
         val a = t.args ?: return t.arguments.take(80).ifBlank { null }
         return when (t.name) {
             "bash", "pwsh", "shell", "shell_exec", "linux_shell", "linux_exec", "adb_shell", "termux_run" -> a.str("command")?.lineSequence()?.firstOrNull()

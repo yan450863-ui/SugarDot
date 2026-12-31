@@ -246,7 +246,9 @@ internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, onToggl
         info.activity == Activity.Search || info.activity == Activity.WebSearch -> stringResource(R.string.searches_run, tools.size)
         else -> stringResource(info.title) + " × " + tools.size
     }
-    SugarActivityRow(info.sugarActivity(), label, expanded = expanded, onToggle = onToggle,
+    val elapsed = if (tools.first().name == "linux_output" && tools.all { (it.endTime ?: -1L) >= it.startTime })
+        Fmt.shortDuration(tools.sumOf { requireNotNull(it.endTime) - it.startTime }) else null
+    SugarActivityRow(info.sugarActivity(), label, summary = elapsed, expanded = expanded, onToggle = onToggle,
         icon = if (image) R.drawable.sugar_gallery else info.sugarActivity().processKind.icon)
 }
 
