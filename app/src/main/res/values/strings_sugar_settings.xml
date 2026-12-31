@@ -20,4 +20,14 @@
     <string name="sugar_diagnostics_check_summary">已通过 %1$d / %2$d 项</string>
     <string name="sugar_diagnostics_no_logs">暂无引擎日志或异常退出记录</string>
     <string name="sugar_engine_unavailable">引擎启动失败</string>
+    <string name="notification_scope">通知读取范围</string>
+    <string name="notification_search_empty">没有匹配的应用</string>
+    <string name="reading_layout">阅读排版</string>
+    <string name="reading_compact">紧凑</string>
+    <string name="reading_standard">标准</string>
+    <string name="reading_relaxed">舒适</string>
+    <string name="reading_sample">阅读预览 · 重新打开对话，继续上次的阅读。</string>
+    <string name="reading_dark">深色阅读</string>
+    <string name="reading_dark_scope">用于助手回复和图文详情</string>
+    <string name="settings_open_failed">无法打开系统设置</string>
 </resources>

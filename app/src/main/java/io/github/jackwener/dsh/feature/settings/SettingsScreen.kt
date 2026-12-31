@@ -36,7 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -52,7 +52,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -79,7 +78,7 @@ import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DSwitch
-import io.github.jackwener.dsh.core.designsystem.DTopBar
+import io.github.jackwener.dsh.core.designsystem.NamedSwitch
 import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -466,7 +465,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.Memory, onOpen, keywords = "全局记忆 项目记忆 自动记忆 用户档案 固定"),
                 settingsIndexEntry(SettingsSection.VisualReplies, onOpen, summary = stringResource(visualModes[settings.visuals.mode.ordinal]),
-                    keywords = "图文 配图 画廊 交互 图表 visual images"),
+                    keywords = "图文 配图 画廊 交互 图表 阅读排版 深色阅读 字号 行距 visual images reading"),
                 settingsIndexEntry(SettingsSection.General, onOpen),
                 settingsIndexEntry(SettingsSection.Storage, onOpen, keywords = "storage"),
                 settingsIndexEntry(SettingsSection.Privacy, onOpen, keywords = "登录 网站 钥匙串 浏览器 GitHub privacy keychain"),
@@ -572,17 +571,18 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
     var reading by remember { mutableStateOf(prefs.getInt("reading", 1)) }
     var night by remember { mutableStateOf(prefs.getBoolean("readingNight", false)) }
     SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow("阅读排版", "调整对话正文的字号和行距", stacked = true) {
+        SettingsRow(stringResource(R.string.reading_layout), divider = false, stacked = true) {
             Column(Modifier.fillMaxWidth()) {
-                io.github.jackwener.dsh.core.designsystem.Segmented(listOf("紧凑", "标准", "舒适"), reading, {
+                io.github.jackwener.dsh.core.designsystem.Segmented(listOf(stringResource(R.string.reading_compact),
+                    stringResource(R.string.reading_standard), stringResource(R.string.reading_relaxed)), reading, {
                     reading = it
                     prefs.edit().putInt("reading", it).apply()
                 }, Modifier.fillMaxWidth())
-                Text("阅读预览 · 重新打开对话，继续上次的阅读。", Modifier.padding(vertical = 10.dp),
+                Text(stringResource(R.string.reading_sample), Modifier.padding(vertical = 10.dp),
                     style = io.github.jackwener.dsh.core.designsystem.readingStyle(reading), color = Dsh.colors.labelPrimary)
             }
         }
-        SettingsRow("深色阅读", "用于助手回复和图文详情") {
+        SettingsRow(stringResource(R.string.reading_dark), stringResource(R.string.reading_dark_scope)) {
             DSwitch(night, { night = it; prefs.edit().putBoolean("readingNight", it).apply() })
         }
     }
@@ -594,15 +594,11 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
         }), divider = false, stacked = true) {
             SettingsPill(visualModes, v.mode.ordinal, Modifier.fillMaxWidth()) { vm.setVisuals(mode = modes[it]) }
         }
-    }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
         val available = active && search.enabled && v.images
-        SettingsRow(stringResource(R.string.vr_generate), stringResource(R.string.vr_generate_hint), divider = false) {
+        SettingsRow(stringResource(R.string.vr_generate), stringResource(R.string.vr_generate_hint)) {
             DSwitch(available && v.generate, { vm.setVisuals(generate = it) }, enabled = available)
         }
-    }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.vr_widgets), stringResource(R.string.vr_widgets_hint), divider = false) {
+        SettingsRow(stringResource(R.string.vr_widgets), stringResource(R.string.vr_widgets_hint)) {
             DSwitch(active && v.widgets, { vm.setVisuals(widgets = it) }, enabled = active)
         }
     }
@@ -618,10 +614,12 @@ private fun GeneralSection(vm: SettingsViewModel) {
     // The floating ball needs "display over other apps" first; it is only switched on once granted.
     var wantBall by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(canOverlay) { if (wantBall && canOverlay) { wantBall = false; vm.setBall(true) } }
+    val feedback = rememberFeedback()
     val openOverlay = {
         wantBall = true
         runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
-            .onFailure { runCatching { context.startActivity(PermissionCatalog.appDetails(context)) } }
+            .recoverCatching { context.startActivity(PermissionCatalog.appDetails(context)) }
+            .onFailure { wantBall = false; feedback.show(context.getString(R.string.settings_open_failed), error = true) }
         Unit
     }
     Spacer(Modifier.height(8.dp))
@@ -633,12 +631,12 @@ private fun GeneralSection(vm: SettingsViewModel) {
             s.taskIsland -> stringResource(R.string.island_status_desc)
             else -> stringResource(R.string.ball_status_setting_desc)
         }
-        SettingsRow(stringResource(R.string.ball_status_setting), statusDescription, divider = false,
-            trailing = { DSwitch(s.ballStatus && s.floatingBall && canOverlay, { vm.setBallStatus(it) }, enabled = s.floatingBall && canOverlay) })
         SettingsRow(stringResource(R.string.floating_ball), stringResource(if (ballBlocked) R.string.overlay_needed else R.string.floating_ball_desc),
-            onClick = if (ballBlocked) openOverlay else null,
+            divider = false, onClick = if (ballBlocked) openOverlay else null,
             trailing = { DSwitch(s.floatingBall && canOverlay, { on -> if (on && !canOverlay) openOverlay() else { wantBall = false; vm.setBall(on) } }) })
-        SettingsRow(stringResource(R.string.task_position),
+        SettingsRow(stringResource(R.string.ball_status_setting), statusDescription,
+            trailing = { DSwitch(s.ballStatus && s.floatingBall && canOverlay, { vm.setBallStatus(it) }, enabled = s.floatingBall && canOverlay) })
+        SettingsRow(stringResource(R.string.task_position), stacked = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.2f,
             trailing = {
                 SettingsPill(R.string.task_beside, R.string.task_island, s.taskIsland, Modifier.width(146.dp)) {
                     vm.setTaskIsland(it)
@@ -646,7 +644,7 @@ private fun GeneralSection(vm: SettingsViewModel) {
             })
     }
     SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.default_assistant), stringResource(R.string.default_assistant_desc), onClick = { vm.openAssistantSettings(context) },
+        SettingsRow(stringResource(R.string.default_assistant), stringResource(R.string.default_assistant_desc), divider = false, onClick = { vm.openAssistantSettings(context) },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isAssistant) Tag(stringResource(R.string.assistant_is_default), Tone.Success)
@@ -831,14 +829,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                             }
                             SettingsRow(stringResource(capability.title), description,
                                 leading = {
-                                    val tint = when (sectionTitle) {
-                                        R.string.phone_mobile_operation -> Color(0xFF2E63CF)
-                                        R.string.phone_data_access -> Color(0xFF7055C1)
-                                        else -> Color(0xFF128378)
-                                    }
-                                    Box(Modifier.size(32.dp), Alignment.Center) {
-                                        DIcon(capability.icon, size = 20.dp, tint = tint)
-                                    }
+                                    SettingsRowIcon(capability.icon, c.labelPrimary)
                                 },
                                 onClick = { selectedCapability = capability }, divider = index > 0,
                                 trailing = {
@@ -857,6 +848,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
 
     selectedCapability?.let { capability ->
         CapabilitySheet(onDismissRequest = { selectedCapability = null }) { body ->
+            val feedback = rememberFeedback()
             Column(body) {
                 Text(stringResource(capability.title), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                     style = DshType.s14m, color = c.labelPrimary)
@@ -927,7 +919,8 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                                     } else {
                                         val destination = if (item.id == "battery") Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else item.intent(context)
                                         runCatching { context.startActivity(destination ?: PermissionCatalog.appDetails(context)) }
-                                            .onFailure { runCatching { context.startActivity(PermissionCatalog.appDetails(context)) } }
+                                            .recoverCatching { context.startActivity(PermissionCatalog.appDetails(context)) }
+                                            .onFailure { feedback.show(context.getString(R.string.settings_open_failed), error = true) }
                                     }
                                 }
                                 SettingsRow(item.title(zh), stringResource(status) + " · " + item.why(zh),
@@ -1165,19 +1158,32 @@ private fun keepAliveHint(kind: RomKeepAlive.Kind, zh: Boolean): String {
 /** Apps excluded from notification access. The exclusion list starts empty. */
 @Composable
 fun NotificationAppsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
-    val c = Dsh.colors
     val s by vm.settings.collectAsStateWithLifecycle()
     val loaded by vm.installedApps.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadInstalledApps() }
-    val apps = loaded.orEmpty()
-    var q by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding().imePadding()) {
-        DTopBar(stringResource(R.string.notification_apps), onBack)
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { DInput(q, { q = it }, placeholder = stringResource(R.string.search)) }
-        if (loaded == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { io.github.jackwener.dsh.core.designsystem.Spinner(20.dp) }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
-            items(apps.filter { q.isBlank() || it.first.contains(q, true) || it.second.contains(q, true) }, key = { it.second }) { (label, pkg) ->
-                SettingsRow(label, pkg, trailing = { DSwitch(pkg !in s.notificationBlocked, { vm.toggleNotificationApp(pkg) }) })
+    var query by rememberSaveable { mutableStateOf("") }
+    val matches = remember(loaded, query) {
+        val term = query.trim()
+        loaded.orEmpty().filter { (name, pkg) -> name.contains(term, true) || pkg.contains(term, true) }
+    }
+    SettingsPage(stringResource(R.string.notification_scope), onBack, scrollContent = false) {
+        SettingsSearch(query, hintId = R.string.search) { query = it }
+        Text(stringResource(R.string.notification_apps_desc), Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+            style = DshType.xs13, color = Dsh.colors.labelSecondary)
+        when {
+            loaded == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                io.github.jackwener.dsh.core.designsystem.Spinner(20.dp)
+            }
+            matches.isEmpty() -> Text(stringResource(R.string.notification_search_empty), Modifier.padding(16.dp),
+                style = DshType.s14, color = Dsh.colors.labelSecondary)
+            else -> SettingsCard {
+                LazyColumn {
+                    itemsIndexed(matches, key = { _, app -> app.second }) { index, (label, pkg) ->
+                        SettingsRow(label, pkg, divider = index > 0) {
+                            NamedSwitch(label, pkg !in s.notificationBlocked) { vm.toggleNotificationApp(pkg) }
+                        }
+                    }
+                }
             }
         }
     }

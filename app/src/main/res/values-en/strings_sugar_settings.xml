@@ -20,4 +20,14 @@
     <string name="sugar_diagnostics_check_summary">%1$d of %2$d checks passed</string>
     <string name="sugar_diagnostics_no_logs">No engine logs or crash records</string>
     <string name="sugar_engine_unavailable">Engine failed to start</string>
+    <string name="notification_scope">Notification access</string>
+    <string name="notification_search_empty">No matching apps</string>
+    <string name="reading_layout">Reading layout</string>
+    <string name="reading_compact">Compact</string>
+    <string name="reading_standard">Standard</string>
+    <string name="reading_relaxed">Relaxed</string>
+    <string name="reading_sample">Preview · Reopen a chat to pick up where you left off.</string>
+    <string name="reading_dark">Dark reading mode</string>
+    <string name="reading_dark_scope">For assistant replies and illustrated articles</string>
+    <string name="settings_open_failed">Could not open system settings</string>
 </resources>

@@ -20,4 +20,14 @@
     <string name="sugar_diagnostics_check_summary">Пройдено проверок: %1$d из %2$d</string>
     <string name="sugar_diagnostics_no_logs">Нет журналов движка и записей о сбоях</string>
     <string name="sugar_engine_unavailable">Не удалось запустить движок</string>
+    <string name="notification_scope">Чтение уведомлений</string>
+    <string name="notification_search_empty">Приложения не найдены</string>
+    <string name="reading_layout">Формат текста</string>
+    <string name="reading_compact">Плотно</string>
+    <string name="reading_standard">Обычно</string>
+    <string name="reading_relaxed">Свободно</string>
+    <string name="reading_sample">Пример · Откройте чат и продолжите чтение.</string>
+    <string name="reading_dark">Тёмный режим чтения</string>
+    <string name="reading_dark_scope">Для ответов ассистента и статей с иллюстрациями</string>
+    <string name="settings_open_failed">Не удалось открыть системные настройки</string>
 </resources>
