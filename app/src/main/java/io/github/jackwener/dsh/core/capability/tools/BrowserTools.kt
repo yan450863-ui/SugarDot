@@ -308,7 +308,7 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool(DOWNLOAD, ToolGroup.Browser, Risk.write, false,
-            "Save one requested public attachment by ID or direct HTTPS URL. Requires SugarDot and Jian authorization. Track queued ID via jian_download_status. Report path only on completion.", {
+            "Save one requested public attachment by ID or direct HTTPS URL. SugarDot downloads directly without a companion app or GitHub login. Track queued ID via jian_download_status. Report path only on completion.", {
                 string("downloadId", "One-time ID returned by download_available in this conversation")
                 string("url", "Direct public HTTPS attachment URL without credentials or query parameters")
             }) {
@@ -324,15 +324,13 @@ class BrowserTools @Inject constructor(
                 val receipt = browser.agentDownload(owner, id, backgroundDownloads::enqueue, directOffer, prior = {
                     backgroundDownloads.prior(owner, id, directOffer?.url?.toString())
                 }) { offer ->
-                    val supportsBackground = jianDownload.supportsBackgroundDownload()
-                    if (directOffer != null && !supportsBackground) {
-                        throw BrowserFailure("jian_download_unavailable", "The paired Jian Downloader does not support background downloads.")
-                    }
-                    if (supportsBackground && offer.url.isHttps && links.enabled.value) preparePeer(call, "cn.jianapp.offline")
-                    val consent = if (supportsBackground && offer.url.isHttps) jianDownload.publicDownloadConsent()
+                    val useJian = backgroundDownloads.preferJian.value && offer.url.isHttps && links.enabled.value &&
+                        jianDownload.supportsBackgroundDownload()
+                    if (useJian) preparePeer(call, "cn.jianapp.offline")
+                    val consent = if (useJian) jianDownload.publicDownloadConsent()
                         else JianPublicDownloadConsent.Unknown
                     sessions.get().approveBrowserDownload(call.callId, offer,
-                        allowAutomaticBackground = consent == JianPublicDownloadConsent.Automatic,
+                        builtIn = !useJian, allowAutomaticBackground = !useJian || consent == JianPublicDownloadConsent.Automatic,
                         missingCompanionGrant = consent == JianPublicDownloadConsent.NeedsGrant) {
                         call.waitFor("approve the attachment download", it)
                     }

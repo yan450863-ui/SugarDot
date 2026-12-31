@@ -32,9 +32,6 @@ import io.github.jackwener.dsh.core.workspace.WorkspaceBinding
 import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import java.io.IOException
 import java.net.URI
-import java.nio.file.Files
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
-import java.nio.file.StandardOpenOption.WRITE
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -97,7 +94,7 @@ internal data class BrowserAttachmentOffer(
 internal class BrowserAttachmentApproval(
     val isCurrent: () -> Boolean,
     val turnKey: String,
-    val backgroundOnly: Boolean,
+    val builtIn: Boolean,
     val record: suspend (String) -> Unit,
 )
 
@@ -160,7 +157,6 @@ class BrowserController private constructor(
     private var changingData = false
     private var dataEpoch = 0L
     private val bridgeScript by lazy { context.assets.open("browser/bridge.js").bufferedReader().use { it.readText() } }
-    private val attachmentClient by lazy { browserDownloadClient() }
 
     private fun tab(sessionId: String): Tab {
         check(Looper.myLooper() == Looper.getMainLooper())
@@ -798,7 +794,7 @@ class BrowserController private constructor(
     internal suspend fun agentDownload(
         sessionId: String,
         downloadId: String,
-        enqueue: suspend (BrowserAttachmentOffer, String) -> JSONObject?,
+        enqueue: suspend (BrowserAttachmentOffer, BrowserAttachmentApproval) -> JSONObject,
         directOffer: BrowserAttachmentOffer? = null,
         prior: suspend () -> JSONObject?,
         approve: suspend (BrowserAttachmentOffer) -> BrowserAttachmentApproval?,
@@ -839,33 +835,9 @@ class BrowserController private constructor(
                     throw BrowserFailure("not_authorized", "The attachment was not approved. No file was saved.")
                 }
                 withContext(Dispatchers.IO) {
-                    fun checkActive() {
-                        checkBinding()
-                        if (!approval.isCurrent()) throw BrowserFailure("not_authorized", "The attachment approval expired. No file was saved.")
-                    }
-                    checkActive()
-                    enqueue(offer, approval.turnKey)?.let { return@withContext it }
-                    if (directOffer != null || approval.backgroundOnly) {
-                        throw BrowserFailure("jian_download_unavailable", "The paired Jian Downloader is unavailable.")
-                    }
-                    var bytes = 0L
-                    val source = "built_in"
-                    receipts.write("download", sessionId, downloadId, ReceiptStatus.Unknown)
-                    val file = publishBrowserDownload(target, offer.name, ::checkActive, write = { staged ->
-                        Files.newOutputStream(staged.toPath(), WRITE, NOFOLLOW_LINKS).use { output ->
-                            bytes = attachmentClient.downloadAttachment(offer.url, output)
-                        }
-                    }, record = { saved ->
-                        // The complete file is already published. Keep the local receipt consistent if Stop races this commit.
-                        withContext(NonCancellable) {
-                            val path = "$DOWNLOAD_DIRECTORY/${saved.name}"
-                            receipts.write("download", sessionId, downloadId, ReceiptStatus.Completed,
-                                JSONObject().put("path", path).put("bytes", bytes).put("source", source).toString())
-                            approval.record(path)
-                        }
-                    })
-                    JSONObject().put("path", "$DOWNLOAD_DIRECTORY/${file.name}").put("bytes", bytes).put("source", source)
-                        .put("sourceNotice", "Jian App's background download capability was unavailable. SugarDot saved the attachment locally.")
+                    checkBinding()
+                    if (!approval.isCurrent()) throw BrowserFailure("not_authorized", "The attachment approval expired. No file was saved.")
+                    enqueue(offer, approval)
                 }
             } catch (_: IOException) {
                 job.ensureActive()

@@ -1978,6 +1978,7 @@ class SessionStore @Inject constructor(
     internal suspend fun approveBrowserDownload(
         callId: String,
         offer: BrowserAttachmentOffer,
+        builtIn: Boolean,
         allowAutomaticBackground: Boolean,
         missingCompanionGrant: Boolean = false,
         waitForConfirmation: suspend (suspend () -> ApprovalOutcome) -> ApprovalOutcome,
@@ -2018,7 +2019,7 @@ class SessionStore @Inject constructor(
             }
             if (outcome != ApprovalOutcome.AllowOnce || !isCurrent()) return null
         }
-        return BrowserAttachmentApproval(::isCurrent, "t$turnStart", backgroundOnly = automatic) { path ->
+        return BrowserAttachmentApproval(::isCurrent, "t$turnStart", builtIn) { path ->
             if (owner in deletedIds || workspaces.binding(owner) != offer.binding) {
                 throw BrowserFailure("download_workspace_changed", "The private workspace changed. No file was saved.")
             }

@@ -221,7 +221,7 @@ class JianDownloadClient @Inject constructor(
                 val count = input.read(buffer)
                 if (count < 0) break
                 copied += count
-                if (copied > BROWSER_DOWNLOAD_MAX_BYTES) throw failure("download_too_large", "The attachment exceeds 100 MiB.")
+                if (copied > BROWSER_DOWNLOAD_MAX_BYTES) throw failure("download_too_large", "The attachment exceeds 2 GiB.")
                 output.write(buffer, 0, count)
             }
         } ?: throw unknown()

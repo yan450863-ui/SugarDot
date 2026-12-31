@@ -5,6 +5,10 @@ import android.util.AtomicFile
 import android.util.Log
 import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.core.browser.BrowserAttachmentApproval
+import io.github.jackwener.dsh.core.browser.browserDownloadClient
+import io.github.jackwener.dsh.core.browser.downloadAttachment
+import io.github.jackwener.dsh.core.browser.publicAttachmentUrl
 import io.github.jackwener.dsh.core.browser.BrowserAttachmentOffer
 import io.github.jackwener.dsh.core.browser.BrowserDownloadTarget
 import io.github.jackwener.dsh.core.browser.BrowserFailure
@@ -30,6 +34,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,14 +64,15 @@ internal data class BackgroundDownload(
     val error: String? = null,
     val completedAt: Long? = null,
     val checkedAt: Long? = null,
+    val builtIn: Boolean = false, // Older journal entries belong to Jian App.
 ) {
     val pending get() = phase in setOf(DownloadPhase.Queued, DownloadPhase.Checking, DownloadPhase.Downloading, DownloadPhase.Saving)
 
     // No taskId means there is no read-only host lookup. Never replay an uncertain submission.
     val canReconcile get() = taskId != null && (phase == DownloadPhase.Uncertain || phase == DownloadPhase.AuthorizationRequired)
 
-    fun receipt() = JSONObject().put("downloadId", id).put("source", "jian_app").put("status", phase.name.lowercase())
-        .put("path", file).put("bytes", bytes).put("message", error)
+    fun receipt() = JSONObject().put("downloadId", id).put("source", if (builtIn) "built_in" else "jian_app").put("status", phase.name.lowercase())
+        .put("progress", progress).put("path", file).put("bytes", bytes).put("message", error)
         .apply {
             if (phase == DownloadPhase.Uncertain) put("nextAction", if (taskId == null)
                 "No host task ID was returned. Check Jian App manually. Do not submit another download."
@@ -82,6 +88,15 @@ class BackgroundDownloads @Inject constructor(
     private val host: JianDownloadClient,
     private val workspaces: WorkspaceRepository,
 ) {
+    private val preferences = context.getSharedPreferences("download-center", Context.MODE_PRIVATE)
+    private val usePeer = MutableStateFlow(preferences.getBoolean("prefer-jian", false))
+    internal val preferJian = usePeer.asStateFlow()
+    internal fun setPreferJian(value: Boolean) {
+        preferences.edit().putBoolean("prefer-jian", value).apply()
+        usePeer.value = value
+    }
+
+    private val client by lazy { browserDownloadClient() }
     private val journal = AtomicFile(File(context.noBackupFilesDir, "background-downloads.json"))
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -98,7 +113,11 @@ class BackgroundDownloads @Inject constructor(
             try {
                 lock.withLock {
                     load()
-                    rows.value.filter { it.pending }.forEach(::start)
+                    rows.value.filter { it.pending }.forEach { task ->
+                        // Never re-submit an interrupted transfer after process death.
+                        if (task.builtIn) write(task.copy(phase = DownloadPhase.Failed, progress = null,
+                            error = "下载中断，请检查下载目录后重试。")) else start(task)
+                    }
                 }
             } catch (failure: Exception) {
                 Log.w(TAG, "Could not restore download tasks", failure)
@@ -140,16 +159,15 @@ class BackgroundDownloads @Inject constructor(
         } ?: prior(sessionId, id) ?: current
     }
 
-    internal suspend fun enqueue(offer: BrowserAttachmentOffer, turnKey: String): JSONObject? = withContext(Dispatchers.IO) {
-        if (!host.supportsBackgroundDownload()) return@withContext null
+    internal suspend fun enqueue(offer: BrowserAttachmentOffer, approval: BrowserAttachmentApproval): JSONObject = withContext(Dispatchers.IO) {
         lock.withLock {
             load()
             val task = rows.value.firstOrNull { it.id == offer.id } ?: BackgroundDownload(
-                offer.id, offer.id, offer.binding, turnKey, offer.url.toString(), offer.name,
+                offer.id, offer.id, offer.binding, approval.turnKey, offer.url.toString(), offer.name, builtIn = approval.builtIn,
             ).also { write(it) }
             if (task.binding != offer.binding || task.url != offer.url.toString())
                 throw BrowserFailure("download_request_conflict", "该编号已用于其他附件或对话。")
-            if (task.pending) start(task)
+            if (task.pending) start(task, approval.record)
             task.receipt()
         }
     }
@@ -228,7 +246,7 @@ class BackgroundDownloads @Inject constructor(
         rows.value = updated
     }
 
-    private fun start(initial: BackgroundDownload) {
+    private fun start(initial: BackgroundDownload, record: (suspend (String) -> Unit)? = null) {
         if (!workers.add(initial.id)) return
         scope.launch {
             var current = initial
@@ -248,6 +266,36 @@ class BackgroundDownloads @Inject constructor(
                     }
                 }
                 if (current.taskId == null) checkWorkspace()
+                if (initial.builtIn) {
+                    val url = publicAttachmentUrl(initial.url) ?: throw BrowserFailure("invalid_attachment_url", "下载地址无效。")
+                    val target = BrowserDownloadTarget(initial.binding.sessionId, initial.binding.rootPath)
+                    update(current.copy(phase = DownloadPhase.Downloading))
+                    var bytes = 0L
+                    publishBrowserDownload(target, initial.name, ::checkWorkspace, write = { staged ->
+                        var last = -1
+                        Files.newOutputStream(staged.toPath(), WRITE, NOFOLLOW_LINKS).use { output ->
+                            bytes = client.downloadAttachment(url, output) { received, total ->
+                                if (received == 0L && total > staged.usableSpace) throw BrowserFailure("download_space", "存储空间不足。")
+                                if (total > 0) {
+                                    val percent = (received * 100 / total).toInt().coerceAtMost(99)
+                                    if (percent != last) {
+                                        last = percent
+                                        checkWorkspace()
+                                        rows.update { list -> list.map { if (it.id == initial.id) it.copy(progress = percent) else it } }
+                                    }
+                                }
+                            }
+                        }
+                        update(current.copy(phase = DownloadPhase.Saving))
+                    }, record = { file ->
+                        update(current.copy(phase = DownloadPhase.Complete, file = "$DOWNLOAD_DIRECTORY/${file.name}",
+                            bytes = bytes, completedAt = System.currentTimeMillis()))
+                    })
+                    // Failure to append the optional chat event must not mark a published file as failed.
+                    try { record?.invoke(checkNotNull(current.file)) }
+                    catch (e: Exception) { Log.w(TAG, "Could not append the download event", e) }
+                    return@launch
+                }
                 val task = current.taskId ?: run {
                     if (current.phase != DownloadPhase.Queued) throw unknownResult()
                     host.availabilityProblem()?.let { throw DownloadState(DownloadPhase.Failed, it) }
@@ -309,12 +357,13 @@ class BackgroundDownloads @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                val phase = (failure as? DownloadState)?.phase ?: if (current.hostComplete) DownloadPhase.Failed else DownloadPhase.Uncertain
+                val phase = (failure as? DownloadState)?.phase ?: if (current.builtIn || current.hostComplete) DownloadPhase.Failed else DownloadPhase.Uncertain
                 try {
                     lock.withLock {
                         workers.remove(initial.id)
                         registered = false
-                        write(current.copy(phase = phase, error = failure.message?.take(240) ?: "无法确认下载结果，请检查多应用联通。",
+                        write(current.copy(phase = phase, error = if (current.builtIn && failure !is BrowserFailure)
+                            "下载中断，请检查网络和剩余存储空间后重试。" else failure.message?.take(240) ?: "无法确认下载结果，请检查多应用联通。",
                             progress = null, checkedAt = System.currentTimeMillis()))
                     }
                 } catch (saveFailure: Exception) {

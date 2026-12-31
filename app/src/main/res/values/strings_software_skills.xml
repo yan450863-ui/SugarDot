@@ -8,8 +8,8 @@
     <string name="software_skill_optional_guides">按需加载的技能</string>
     <string name="software_skill_browser_guide_title">简浏览器后台读页</string>
     <string name="software_skill_browser_guide_body">在对话中请求打开网页、查找或操作页面时加载。网页打开后沿用同一浏览器，操作前重新确认目标，操作后检查结果。 内置浏览器可按一次授权用 A/B 截图询问。选择只定位，不同意下载。受限或页面变化时改用文字。菜单截图仅加入草稿，发送前请核对。</string>
-    <string name="software_skill_download_guide_title">简下载器与后台任务</string>
-    <string name="software_skill_download_guide_body">使用后台任务查看原下载的进度、补授权或打开文件。只有完成状态和保存路径能确认下载成功。结果未知时继续查原任务，避免重复下载。</string>
+    <string name="software_skill_download_guide_title">下载中心与后台任务</string>
+    <string name="software_skill_download_guide_body">糖点可独立下载公开附件。在「设置 → 下载中心」查看全部下载，在右栏「任务」查看本对话下载。完成后可打开文件，结果未知时请核对原任务。</string>
     <string name="software_skill_search_guide_title">联网搜索</string>
     <string name="software_skill_search_guide_body">在「设置 → 增强模块」中开关联网搜索。网页和图片搜索已内置，默认开启，无需搜索密钥。可以让糖点查找公开资料或图片，点图名查看来源。</string>
     <string name="software_skill_switch">启用%1$s</string>
