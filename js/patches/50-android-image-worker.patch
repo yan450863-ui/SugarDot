@@ -1,0 +1,95 @@
+--- a/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -10,2 +10,60 @@ import { copyFile as __dshCopyFile, link as __dshNodeLink, lstat as __dshLstat,
+-import { createLazyRequire } from "@deepseek-ai/dsh-lazy-require";
++import { createLazyRequire } from "@deepseek-ai/dsh-lazy-require";
++import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
++
++// Android sharp uses a growing Wasm heap. Share it across a burst, then release
++// the whole isolate. Keep storage, cancellation and the engine in the caller.
++const useImageWorker = process.platform === "android" && isMainThread;
++const imageTasks = { prepareImageFile, normalizeImage, probeImage, detectImage, createRequestImage };
++if (!isMainThread && workerData === "dsh-image") {
++  parentPort.on("message", async ({ id, task, args }) => {
++    try {
++      const value = await imageTasks[task](...args);
++      parentPort.postMessage({ id, value });
++    } catch (error) {
++      parentPort.postMessage({ id, error: { message: error.message, code: error.code } });
++    }
++  });
++}
++let imageWorker;
++function startImageWorker() {
++  const worker = new Worker(new URL(import.meta.url), { workerData: "dsh-image" });
++  const pending = new Map();
++  let nextId = 0, idle;
++  function fail(error) {
++    clearTimeout(idle);
++    if (imageWorker === run) imageWorker = undefined;
++    for (const { reject } of pending.values()) reject(imageRuntimeUnavailable(error));
++    pending.clear();
++  }
++  worker.once("error", fail);
++  worker.once("exit", () => { if (imageWorker === run) fail(new Error("Image worker exited")); });
++  worker.on("message", ({ id, value, error }) => {
++    const { resolve, reject } = pending.get(id);
++    pending.delete(id);
++    if (error) reject(new AttachmentError(error.message, error.code));
++    else resolve(value);
++    if (!pending.size) {
++      worker.unref();
++      idle = setTimeout(() => {
++        imageWorker = undefined;
++        worker.terminate();
++      }, 5000).unref();
++    }
++  });
++  function run(task, args) {
++    return new Promise((resolve, reject) => {
++      const id = ++nextId;
++      worker.postMessage({ id, task, args });
++      clearTimeout(idle);
++      worker.ref();
++      pending.set(id, { resolve, reject });
++    });
++  }
++  return run;
++}
++async function runImageTask(task, ...args) {
++  if (!androidWasmRuntimeAvailable) throw imageRuntimeUnavailable();
++  imageWorker ??= startImageWorker();
++  return imageWorker(task, args);
++}
+-
++
+@@ -210,2 +268,3 @@ async function imageMetadata(image) {
+-async function probeImage(data) {
++async function probeImage(data) {
++  if (useImageWorker) return runImageTask("probeImage", data);
+-	try {
++	try {
+@@ -229,2 +288,3 @@ async function probeImage(data) {
+-async function detectImage(data, limits) {
++async function detectImage(data, limits) {
++  if (useImageWorker) return runImageTask("detectImage", data, limits);
+-	try {
++	try {
+@@ -300,2 +360,3 @@ function initialDimensions(detected, policy) {
+-async function normalizeImage(data, detected, policy) {
++async function normalizeImage(data, detected, policy) {
++  if (useImageWorker) return runImageTask("normalizeImage", data, detected, policy);
+-	if (canPassThroughNormalization(detected, data.byteLength, policy)) return {
++	if (canPassThroughNormalization(detected, data.byteLength, policy)) return {
+@@ -375,2 +436,3 @@ async function prepareImageFile(input, limits, policy) {
+-	if (input.data.byteLength > limits.maxImageBytes) throw new AttachmentError("Image exceeds the configured byte limit.", "IMAGE_TOO_LARGE");
++	if (input.data.byteLength > limits.maxImageBytes) throw new AttachmentError("Image exceeds the configured byte limit.", "IMAGE_TOO_LARGE");
++  if (useImageWorker) return runImageTask("prepareImageFile", input, limits, policy);
+-	const detected = await inspectMetadata(input.data, input.mediaType, limits);
++	const detected = await inspectMetadata(input.data, input.mediaType, limits);
+@@ -863,2 +925,3 @@ async function createRequestImage(attachment, target, hasAlpha) {
+-	};
++	};
++  if (useImageWorker) return runImageTask("createRequestImage", attachment, target, hasAlpha);
+-	const encodedVersion = await encodeFirstWithinLimit(encodingLadder(pipeline(attachment, target), hasAlpha), target.maxBytes);
++	const encodedVersion = await encodeFirstWithinLimit(encodingLadder(pipeline(attachment, target), hasAlpha), target.maxBytes);
