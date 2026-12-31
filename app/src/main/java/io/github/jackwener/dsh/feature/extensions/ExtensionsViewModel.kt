@@ -132,8 +132,18 @@ class ExtensionsViewModel @Inject constructor(
     // ---- install sources ----
 
     /** A file picked in the + menu: staged, then the same flow as a typed link. */
+    internal val requests = RequestPlugins(context, viewModelScope, fileError)
+
     fun installFile(uri: Uri) = viewModelScope.launch {
-        stageFile(uri) { install.start(it) }
+        stageFile(uri) { path ->
+            val file = java.io.File(path)
+            val magpie = io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE &&
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { isRequestArchive(file) }
+            if (magpie) {
+                tab.value = 1
+                requests.inspect(file)
+            } else install.start(path)
+        }
     }
 
     /** 换个下载源重试: swap the primary registry (npm 官方 ⇄ npmmirror), apply it, then try again. */

@@ -120,7 +120,10 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     val gatewayState by gateway.state.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(tab, checking, engine) {
-        if (BuildConfig.HAS_MAGPIE && tab == 1 && engine == EngineState.Ready) gateway.refresh()
+        if (BuildConfig.HAS_MAGPIE && tab == 1 && engine == EngineState.Ready) {
+            gateway.refresh()
+            vm.requests.refresh()
+        }
     }
     val extra = gatewayState.entries.orEmpty().filterNot { it.id in installed }
     val updateCount = updates.size + extra.count { it.update != null }
@@ -170,6 +173,7 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
             moveTop(localPosition)
         }
         if (localCategory == "全部" || localCategory == "技能") SoftwareSkillBookEntry()
+        if (BuildConfig.HAS_MAGPIE) RequestPluginDialogs(vm.requests)
         PluginDialogs(gateway, gatewayState, selected) { selected = null }
         InstalledRows(vm, open, localQuery, localCategory, enabledOnly, updates, localPosition,
             extra, gatewayState.busy, { selected = it }, gateway::updatePlugin)

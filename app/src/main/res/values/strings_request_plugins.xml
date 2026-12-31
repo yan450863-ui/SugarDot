@@ -1,0 +1,10 @@
+<resources>
+    <string name="mp_import_hint">支持 DSH 插件和 Magpie 请求插件 ZIP</string>
+    <string name="mp_large">Magpie 插件 ZIP 不能超过 8 MiB。</string>
+    <string name="mp_unsupported">无法导入。请核对 ZIP 结构、入口文件和 package.json。仅支持请求钩子和中间件。</string>
+    <string name="mp_replace">替换</string>
+    <string name="mp_remove">卸载会移除此插件的代码和配置。</string>
+    <string name="mp_trust">仅启用可信插件。它可以读取和修改模型请求及响应。Bun 钩子还可访问应用文件和网络，没有独立沙箱。</string>
+    <string name="mp_review">安装或替换后默认停用。使用 JSON 配置，不运行桌面页面。</string>
+    <string name="mp_invalid">请输入 JSON 对象。</string>
+</resources>
