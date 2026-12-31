@@ -245,6 +245,7 @@ class ScreenTools @Inject constructor(
                 it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
             } || service.snapshot().nodes.any { it.isEditable && it.isFocused }) return null
         return agent.withEditorFocus(call.sessionId, owner.display) {
+            kotlinx.coroutines.delay(250)
             if (connection() == null && activate != null && !activate()) return@withEditorFocus null
             val ime = DiveWait(service.diveSignals).until(1050, 75, ::connection) { it != null }
             android.util.Log.i("DiveEditor", "bound=${ime != null}")
