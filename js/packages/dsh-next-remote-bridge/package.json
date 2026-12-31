@@ -1,6 +1,6 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.13.0-lan.15",
+  "version": "1.13.0-lan.16",
   "description": "DSH NEXT 后台桥接。请在糖点连接助手中扫码配对。",
   "private": true,
   "type": "module",

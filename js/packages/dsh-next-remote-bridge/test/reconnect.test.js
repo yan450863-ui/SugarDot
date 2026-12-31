@@ -124,7 +124,10 @@ test('reconnect retains grants, revalidates original chat and never expands fold
   const header = id => ({ id, cwd: items.find(item => item.sessionId === id).cwd })
   const ctx = { agents: new Map(), get: key => ({
     sessionController: { list: async () => ({ items }) },
-    workspaceRegistry: { archivedSessionIds: ['gone'] },
+    workspaceRegistry: { archivedSessionIds: ['gone'], state: { defaultWorkspaceId: 'default' }, list: () => [
+      {id:'default',path:root,title:'已改名',sessionIds:['here']},
+      {id:'work',path:other,title:'工作间',sessionIds:['elsewhere']}
+    ] },
     sessionQuery: {
       readTitleSnapshots: async ids => ids.map(id => ({ value: { session: header(id) } })),
       observeSession: async id => ({ header: header(id), events: [], [Symbol.dispose]() {} }),
@@ -132,7 +135,8 @@ test('reconnect retains grants, revalidates original chat and never expands fold
   })[key] }
   const phone = m => assistants(ctx, root, m, 'one', new AbortController().signal)
   const m = manager()
-  assert.deepEqual((await phone(m)('list')).sessions.map(row=>row.id), ['here','elsewhere'])
+  assert.deepEqual((await phone(m)('list')).sessions.map(row=>[row.id,row.project,row.projectId]),
+    [['here','DSH · ',undefined],['elsewhere','DSH · 工作间','work']])
   const restored = manager()
   const remote = phone(restored)
   assert.deepEqual(await remote('capabilities'), { dsh: true, codex: false, version: 2, metrics: 1, dshScope: 'all' })

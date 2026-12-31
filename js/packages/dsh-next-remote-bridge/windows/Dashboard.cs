@@ -124,14 +124,60 @@ partial class Bridge {
             try{f.ShowDialog(panel);}finally{f.Controls.Remove(auto);}
         }
     }
+    static string PluginVersion {
+        get { return (string)new System.Web.Script.Serialization.JavaScriptSerializer()
+            .Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(Runtime,"plugin","package.json")))["version"]; }
+    }
+    class PluginInfo {
+        public string current {get;set;}
+        public string button {get;set;}
+        public bool available {get;set;}
+        public string error {get;set;}
+    }
+    static PluginInfo PluginAction(string action){
+        // Use the running host's profile, including custom data directories.
+        using(var query=new System.Management.ManagementObjectSearcher("SELECT ExecutablePath,CommandLine FROM Win32_Process WHERE Name='DSH NEXT.exe'"))
+        using(var processes=query.Get())foreach(System.Management.ManagementObject process in processes){
+            var match=System.Text.RegularExpressions.Regex.Match((string)process["CommandLine"]??"",
+                @"app\.asar[\\/]lib[\\/]host\.js""?\s+(?:""[^""]+""|\S+)\s+""?(.+?[\\/]profiles[\\/][^""\s]+)""?(?:\s|$)");
+            if(!match.Success)continue;
+            var args="plugin-manager.cjs \""+process["ExecutablePath"]+"\" \""+match.Groups[1].Value+"\" "+action;
+            var start=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),args){WorkingDirectory=Runtime,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8};
+            using(var child=Process.Start(start))return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<PluginInfo>(child.StandardOutput.ReadToEnd());
+        }
+        return new PluginInfo{error="请先启动 DSH NEXT，再打开插件管理"};
+    }
     void DshOptions(){
         using(var f=Sheet("DSH NEXT · 插件管理",204)){
-            Hint(f,"打开当前加载的插件文件夹。插件未响应时打开助手内置目录，可在 DSH NEXT 中添加并启用。",22,70);
+            var status=Hint(f,"正在检查插件…",22,70);
             Item(f,"打开插件文件夹",22,116,200,async ()=>{
                 var dir=await DshRequest("directory");
                 if(!f.IsDisposed)OpenDir(Path.IsPathRooted(dir) && Directory.Exists(dir)?dir:Path.Combine(Runtime,"plugin"));
             });
-            Item(f,"检查插件",234,116,206,async ()=>{var result=await DshRequest("status");if(!f.IsDisposed)MessageBox.Show(f,result=="active"?"插件已连接":result=="inactive"?"插件已加载，当前未监听":"未收到回应，请更新或重载插件。","DSH NEXT");},true);
+            Button update=null;
+            Func<bool,Task> check=async install=>{
+                update.Enabled=false;
+                if(install){status.Text="正在安装配套插件…";f.ControlBox=false;}
+                try{
+                    var info=await Task.Run(()=>PluginAction(install?"install":"check"));
+                    if(f.IsDisposed)return;
+                    if(info.error!=null){status.Text=info.error;update.Text="重新检查";update.Enabled=true;return;}
+                    if(install){await DshRequest("reload");await Task.Delay(1200);}
+                    var reply=info.current==""?"":await DshRequest("version");
+                    if(f.IsDisposed)return;
+                    var active=reply==info.current && reply!="";
+                    var state=active?await DshRequest("status"):reply;
+                    if(f.IsDisposed)return;
+                    var message=info.current==""?"尚未安装":!active && !info.available ? "请在 DSH NEXT 中热重载" :
+                        state=="active"?"已连接":state=="inactive"?"已加载，监听已关闭":"未连接";
+                    status.Text=message+"    "+info.current+"\r\n配套版本    "+PluginVersion;
+                    update.Text=info.button;update.Enabled=info.available;
+                }catch(Exception){if(!f.IsDisposed){status.Text="无法检查插件，请确认 DSH NEXT 正常运行";update.Text="重新检查";update.Enabled=true;}}
+                finally{if(install)f.ControlBox=true;}
+            };
+            update=Item(f,"检查中…",234,116,206,async ()=>await check(update.Text!="重新检查"),true);
+            update.Enabled=false;
+            f.Shown+=async (s,e)=>await check(false);
             f.ShowDialog(panel);
         }
     }

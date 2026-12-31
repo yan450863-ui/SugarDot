@@ -236,7 +236,7 @@ partial class Bridge {
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
             Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.13 (168)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.15",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,PluginVersion,218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";
