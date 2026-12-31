@@ -39,7 +39,7 @@ object DiagnosticsExport {
         "dsh-diagnostics-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now)) + ".txt"
 
     /** Writes the export; returns the path to show (e.g. `Download/DSH-Android/dsh-diagnostics-….txt`). */
-    fun export(context: Context, report: String): String {
+    fun export(context: Context, report: String, publicOnly: Boolean = false): String {
         val exitReport = if (Build.VERSION.SDK_INT >= 30) {
             EngineDiagnostics.appExitReport(context) ?: "(system process exits unavailable)"
         } else "(requires Android 11 or later)"
@@ -48,14 +48,22 @@ object DiagnosticsExport {
         runCatching {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
                 put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER")
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore refused the file")
-            resolver.openOutputStream(uri)?.use { it.write(body) } ?: error("MediaStore gave no stream")
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(body) } ?: error("MediaStore gave no stream")
+                val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                check(resolver.update(uri, published, null, null) > 0)
+            } catch (failure: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw failure
+            }
             return "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER/$name"
-        }
+        }.onFailure { if (publicOnly) throw it }
         val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "diagnostics").apply { mkdirs() }
         val file = File(dir, name)
         file.writeBytes(body)
