@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DRadioButton
 import io.github.jackwener.dsh.core.workspace.SharedDirectoryState
 import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
@@ -110,7 +111,7 @@ internal fun AgentFolderSheet(repository: WorkspaceRepository, initiallyExternal
                                 catch (failure: Exception) { error = failure.localizedMessage }
                             }
                         }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected, null)
+                            DRadioButton(selected, null)
                             Text(label, Modifier.padding(start = 12.dp))
                         }
                     }

@@ -46,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -165,16 +164,8 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
     val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides colors) {
         MaterialTheme(colorScheme = schemeOf(colors)) {
-            val backdrop = if (serviceStyle) Brush.linearGradient(listOf(
-                androidx.compose.ui.graphics.lerp(colors.bgBase, colors.info, .095f),
-                androidx.compose.ui.graphics.lerp(colors.bgBase, colors.kindTools, .078f), colors.bgBase),
-                end = androidx.compose.ui.geometry.Offset(950f, 620f)) else Brush.verticalGradient(
-                    0f to Dsh.colors.brandPrimary.copy(alpha = .045f),
-                    .22f to Dsh.colors.bgBase,
-                    1f to Dsh.colors.bgBase,
-                )
             FeedbackHost {
-            Column(Modifier.fillMaxSize().background(colors.bgBase).background(backdrop).statusBarsPadding().imePadding(),
+            Column(Modifier.fillMaxSize().background(colors.bgBase).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -441,8 +432,8 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         R.string.set_more to listOf(
                 SettingsIndexEntry(stringResource(R.string.agent_project_site), keywords = "GitHub") {
                     val uri = LocalUriHandler.current
-                    PreferenceRow(stringResource(R.string.agent_project_site), stringResource(R.string.agent_visit),
-                        R.drawable.dsw_globe_outline, inlineSummary = true) {
+                    PreferenceRow(stringResource(R.string.agent_project_site), null,
+                        R.drawable.dsw_globe_outline) {
                         runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
                     }
                 },
@@ -456,11 +447,10 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
     }
     RuntimeCard(home, installed, open)
     CoreTiles(onOpen)
-    groups.drop(1).forEach { (label, group) ->
-        if (label != 0) Text(stringResource(label), Modifier.padding(start = 6.dp, top = 20.dp, bottom = 8.dp),
-            style = DshType.xs13m, color = Dsh.colors.labelSecondary)
-        else Spacer(Modifier.height(12.dp))
-        if (group.isNotEmpty()) OverviewGroup {
+    groups.drop(1).forEach { (_, group) ->
+        if (group.isEmpty()) return@forEach
+        Spacer(Modifier.height(16.dp))
+        OverviewGroup {
             group.forEachIndexed { index, entry ->
                 if (index > 0) HDivider(Modifier.padding(start = 51.dp, end = 12.dp))
                 androidx.compose.runtime.key(entry.title) { entry.content() }
@@ -498,10 +488,21 @@ private fun LanguageChoice() {
     val tick = resumeTick()
     val languages = remember(context) { AppLanguage.supported(context) }
     val language = remember(context, tick) { AppLanguage.current(context) }
-    OverviewChoice(R.string.set_language, R.drawable.dsw_globe_outline,
-        listOf(stringResource(R.string.language_system)) + languages.map(AppLanguage::displayName),
-        AppLanguage.selectedIndex(language, languages)) { index ->
-        context.findActivity()?.let { AppLanguage.set(it, languages.getOrNull(index - 1)) }
+    val names = listOf(stringResource(R.string.language_system)) + languages.map(AppLanguage::displayName)
+    val selected = AppLanguage.selectedIndex(language, languages)
+    val feedback = rememberFeedback()
+    var requested by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(selected) {
+        if (requested == selected) {
+            feedback.show(names[selected])
+            requested = null
+        }
+    }
+    OverviewChoice(R.string.set_language, R.drawable.dsw_globe_outline, names, selected) { index ->
+        context.findActivity()?.let {
+            requested = index
+            AppLanguage.set(it, languages.getOrNull(index - 1))
+        }
     }
 }
 
@@ -803,7 +804,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                                         R.string.phone_data_access -> Color(0xFF7055C1)
                                         else -> Color(0xFF128378)
                                     }
-                                    Box(Modifier.size(32.dp).background(tint.copy(alpha = .09f), Radius.md), Alignment.Center) {
+                                    Box(Modifier.size(32.dp), Alignment.Center) {
                                         DIcon(capability.icon, size = 20.dp, tint = tint)
                                     }
                                 },

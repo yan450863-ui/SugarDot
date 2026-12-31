@@ -219,9 +219,10 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val workspace by vm.workspace.collectAsStateWithLifecycle()
     val states by vm.states.collectAsStateWithLifecycle()
+    workspace?.let { ConnectionFeedback(it, states[it] ?: RemoteState.Idle) }
     SettingsGroupTitle(stringResource(R.string.remote_workspace))
     SettingsCard {
-        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = false,
+        SettingsRow(stringResource(R.string.remote_this_phone), divider = false,
             onClick = { onSwitchWorkspace(null) }, leading = { SettingsRowIcon(R.drawable.sugar_tetrahedron) },
             trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
         hosts.filter { it.workspaceHost }.forEach { h ->
@@ -232,7 +233,7 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
             },
                 leading = { SettingsRowIcon(h.remoteIcon) }, trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (workspace == h.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
+                        if (workspace == h.id) RemoteStateDot(state)
                         if (toggle != null) Text(stringResource(toggle), style = DshType.xs13, color = c.link)
                         androidx.compose.material3.IconButton({ onHost(h.id) }) {
                             DIcon(R.drawable.dsw_settings_outline, size = 20.dp, tint = c.labelSecondary,
@@ -429,9 +430,25 @@ internal fun readPairingImage(bytes: ByteArray): String? {
 }
 
 @Composable
+private fun ConnectionFeedback(id: String, state: RemoteState) {
+    val feedback = rememberFeedback()
+    val label = remoteStateText(state)
+    var connecting by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id, state) {
+        if (connecting && (state is RemoteState.Connected || state is RemoteState.Failed)) {
+            feedback.show(label, error = state is RemoteState.Failed)
+        }
+        connecting = state is RemoteState.Connecting
+    }
+}
+
+@Composable
 fun RemoteStateDot(st: RemoteState) = when (st) {
     is RemoteState.Connecting -> Spinner(10.dp)
-    else -> StateDot(when (st) { is RemoteState.Connected -> DotKind.Done; is RemoteState.Failed -> DotKind.Error; else -> DotKind.Idle })
+    is RemoteState.Connected -> DIcon(R.drawable.dsw_check_outline, size = 17.dp, tint = Dsh.colors.positiveInk,
+        contentDescription = stringResource(R.string.remote_state_connected))
+    is RemoteState.Failed -> StateDot(DotKind.Error)
+    RemoteState.Idle -> StateDot(DotKind.Idle)
 }
 
 @Composable
@@ -492,6 +509,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     if (existing?.webHost == true) {
         val states by vm.states.collectAsStateWithLifecycle()
         val state = states[existing.id] ?: RemoteState.Idle
+        ConnectionFeedback(existing.id, state)
         val active = state is RemoteState.Connected || state is RemoteState.Connecting
         var deleting by remember { mutableStateOf(false) }
         SettingsGroupTitle(existing.displayName)

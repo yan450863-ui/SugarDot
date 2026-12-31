@@ -2,7 +2,6 @@ package io.github.jackwener.dsh.core.designsystem
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
@@ -37,11 +36,11 @@ internal fun ThemeModeShortcut() {
     val context = LocalContext.current
     val dark = Dsh.colors.isDark
     val skin = LocalSkin.current
-    val label = stringResource(if (dark) R.string.skin_off else R.string.skin_on)
-    IconBtn(if (dark) R.drawable.dsw_light_outline else R.drawable.dsw_dark_outline,
-        { scope.launch { context.saveSkin(skin.copy(mode = if (dark) ThemeMode.Light else ThemeMode.Dark), skin) } },
-        contentDescription = label, enabled = LocalThemeLibrary.current != null,
-        size = 44.dp, iconSize = 20.dp, tint = Dsh.colors.labelPrimary)
+    val label = stringResource(R.string.overview_night)
+    val feedback = rememberFeedback()
+    NamedSwitch(label, dark, enabled = LocalThemeLibrary.current != null) { checked ->
+        scope.launch { context.saveSkin(skin.copy(mode = if (checked) ThemeMode.Dark else ThemeMode.Light), skin, feedback = feedback) }
+    }
 }
 
 private val walls = listOf(R.string.skin_gradient, R.string.skin_plain, R.string.skin_meadow, R.string.skin_lake,
@@ -56,18 +55,32 @@ private data class Edit(val skin: Skin, val image: Bitmap? = null)
 @Composable
 internal fun ThemeEditor(close: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
+    val feedback = rememberFeedback()
+    val context = LocalContext.current
+    if (LocalThemeLibrary.current == null) {
+        LaunchedEffect(Unit) { feedback.show(context.getString(R.string.skin_error), error = true); close() }
+        return
+    }
     Dialog({ if (!saving) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ThemeEditorContent(close, { saving = it })
+        CompositionLocalProvider(LocalFeedback provides null) {
+            FeedbackHost {
+                ThemeEditorContent(close, { saving = it }, onApplied = {
+                    feedback.show(context.getString(R.string.skin_saved))
+                    close()
+                })
+            }
+        }
     }
 }
 
 @Composable
-internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {}) {
+internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {}, onApplied: () -> Unit = close) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedback = rememberFeedback()
     val latest = LocalThemeLibrary.current
     if (latest == null) {
-        LaunchedEffect(Unit) { Toast.makeText(context, R.string.skin_error, Toast.LENGTH_SHORT).show(); close() }
+        LaunchedEffect(Unit) { close() }
         return
     }
     val book = remember { latest }
@@ -93,7 +106,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                 decodePreview(ImageDecoder.createSource(context.contentResolver, uri), 1800)
             }.getOrNull() }
             busy = false
-            if (bitmap == null) Toast.makeText(context, R.string.skin_failed, Toast.LENGTH_SHORT).show()
+            if (bitmap == null) feedback.show(context.getString(R.string.skin_failed), error = true)
             else {
                 history.removeAll { it.image != null }
                 change(Edit(skin.copy(wall = "photo", photo = "", boxed = true), bitmap))
@@ -118,10 +131,10 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                             val name = generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }.first { it !in names }
                             skin.copy(id = UUID.randomUUID().toString(), name = name)
                         }
-                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image)
+                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image, feedback)
                         busy = false
                         saving(false)
-                        if (ok) close()
+                        if (ok) onApplied()
                     }
                 }, enabled = !busy) { Text(stringResource(R.string.skin_apply)) }
             }
@@ -237,5 +250,6 @@ private fun ColorChoices(value: String, set: (String) -> Unit) {
 private fun RangeRow(label: Int, value: Int, range: IntRange, set: (Int) -> Unit) {
     val title = stringResource(label)
     Text("$title   $value", style = DshType.s14m)
-    Slider(value.toFloat(), { set(it.roundToInt()) }, Modifier.semantics { contentDescription = title }, valueRange = range.first.toFloat()..range.last.toFloat())
+    DSlider(value.toFloat(), { set(it.roundToInt()) }, Modifier.semantics { contentDescription = title },
+        valueRange = range.first.toFloat()..range.last.toFloat())
 }

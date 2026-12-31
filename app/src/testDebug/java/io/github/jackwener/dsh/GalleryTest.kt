@@ -11,9 +11,6 @@ import kotlinx.coroutines.launch
 import io.github.jackwener.dsh.feature.settings.HeaderSearch
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -24,6 +21,7 @@ import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
@@ -38,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import java.io.File
+import ui.feice.mochi.anim.LocalMochiReduceMotion
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,7 +82,7 @@ class GalleryTest {
             }
             settle()
             val view = activity.window.decorView
-            val x = grid.left + grid.width * .25f
+            val x = grid.left + grid.width * .125f
             val y = grid.top + grid.height * .35f
             val start = SystemClock.uptimeMillis()
             fun dispatch(action: Int, target: Float) {
@@ -97,8 +96,8 @@ class GalleryTest {
             dispatch(MotionEvent.ACTION_MOVE, grid.right)
             dispatch(MotionEvent.ACTION_UP, grid.right)
             assertTrue(opened.isEmpty())
-            for (row in listOf(.35f, .8f)) for (col in listOf(.25f, .75f)) {
-                tap(view, grid.left + grid.width * col, grid.top + grid.height * row)
+            for (col in listOf(.125f, .375f, .625f, .875f)) {
+                tap(view, grid.left + grid.width * col, grid.center.y)
             }
             assertEquals(listOf(SettingsSection.Model, SettingsSection.Usage, SettingsSection.Extensions,
                 SettingsSection.Phone), opened)
@@ -261,12 +260,14 @@ class GalleryTest {
         }
     }
 
+    @Config(sdk = [34], qualifiers = "zh-rCN-w390dp-h844dp-xhdpi")
     @Test fun renderGallery() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        try {
-            for (name in listOf("light", "dark", "narrow", "notice", "warning", "contrast", "contrast-dark", "contrast-narrow")) {
+        for (name in listOf("light", "dark", "narrow", "notice", "warning", "contrast", "contrast-dark", "contrast-narrow")) {
+            val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            try {
                 val narrow = name.endsWith("narrow")
                 val overlay = name == "notice" || name == "warning"
+                val host = FeedbackState()
                 val width = if (narrow) 640 else 780
                 val view = ComposeView(controller.get())
                 controller.get().setContentView(view)
@@ -278,16 +279,9 @@ class GalleryTest {
                             val dark = name == "warning"
                             Box(Modifier.fillMaxSize()) {
                                 ComponentGallery(startDark = dark)
-                                CompositionLocalProvider(LocalDshColors provides if (dark) NightSugar else SettingsDsh) {
-                                    Layout(content = {
-                                        FeedbackBubble(FeedbackState.Notice(if (dark) "保存失败，请重试" else "经验已更新", dark))
-                                    }) { children, constraints ->
-                                        val item = children.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
-                                        val size = IntSize(constraints.maxWidth, constraints.maxHeight)
-                                        val pos = FeedbackBounds(0, 0, size.width, size.height, 80.dp.roundToPx())
-                                            .calculatePosition(IntRect.Zero, size, layoutDirection, IntSize(item.width, item.height))
-                                        layout(size.width, size.height) { item.place(pos) }
-                                    }
+                                CompositionLocalProvider(LocalDshColors provides if (dark) NightSugar else SettingsDsh,
+                                    LocalMochiReduceMotion provides true) {
+                                    FeedbackPopup(host)
                                 }
                             }
                         }
@@ -298,13 +292,34 @@ class GalleryTest {
                     if (overlay) View.MeasureSpec.makeMeasureSpec(1540, View.MeasureSpec.EXACTLY)
                     else View.MeasureSpec.makeMeasureSpec(3400, View.MeasureSpec.UNSPECIFIED))
                 view.layout(0, 0, width, view.measuredHeight)
-                assertTrue("$name height = ${view.height}", view.height in 1000..3400)
-                val bitmap = Bitmap.createBitmap(width, view.height, Bitmap.Config.ARGB_8888)
-                view.draw(Canvas(bitmap))
+                if (overlay) settle()
+                val target = if (overlay) view.rootView else view
+                if (overlay) assertEquals(controller.get().resources.displayMetrics.widthPixels, target.width)
+                else assertTrue("$name height = ${view.height}", view.height in 1000..3400)
+                val bitmap = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+                if (overlay) {
+                    target.dispatchWindowFocusChanged(true)
+                    val error = name == "warning"
+                    host.show(if (error) "保存失败" else "已更新", error = error)
+                    // The toast attaches its own ComposeView to the window after composition.
+                    repeat(6) {
+                        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+                        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                        target.measure(View.MeasureSpec.makeMeasureSpec(bitmap.width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(bitmap.height, View.MeasureSpec.EXACTLY))
+                        target.layout(0, 0, bitmap.width, bitmap.height)
+                        target.draw(Canvas(bitmap))
+                    }
+                }
+                target.draw(Canvas(bitmap))
                 val folder = File("build/gallery").apply { mkdirs() }
                 File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                if (overlay) {
+                    val colors = if (name == "warning") NightSugar else SettingsDsh
+                    assertEquals("$name top banner", colors.toastBg.toArgb(), bitmap.getPixel(bitmap.width / 2, 34))
+                }
                 view.disposeComposition()
-            }
-        } finally { controller.pause().stop().destroy() }
+            } finally { controller.pause().stop().destroy() }
+        }
     }
 }

@@ -6,6 +6,10 @@ import android.os.Process
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.ui.state.ToggleableState
+import ui.feice.mochi.basic.MochiTriStateCheckbox
+import ui.feice.mochi.basic.MochiCheckboxDefaults
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -235,12 +239,18 @@ internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatu
     }) {
         DInput(query, { query = it; selected = emptySet() }, placeholder = stringResource(R.string.search_sessions))
         if (selecting) {
-            val all = eligible.isNotEmpty() && chosen.size == eligible.size
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(all, enabled = eligible.isNotEmpty(), role = Role.Checkbox) {
-                selected = if (all) emptySet() else eligible.mapTo(mutableSetOf()) { it.id }
+            val selection = when {
+                chosen.isEmpty() -> ToggleableState.Off
+                chosen.size == eligible.size -> ToggleableState.On
+                else -> ToggleableState.Indeterminate
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).triStateToggleable(selection, enabled = eligible.isNotEmpty(), role = Role.Checkbox) {
+                selected = if (selection == ToggleableState.On) emptySet() else eligible.mapTo(mutableSetOf()) { it.id }
             }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.ms_all_select), Modifier.weight(1f), style = DshType.s14, color = Dsh.colors.labelPrimary)
-                DCheckbox(all, null)
+                val c = Dsh.colors
+                MochiTriStateCheckbox(selection, null, enabled = eligible.isNotEmpty(),
+                    colors = MochiCheckboxDefaults.colors(c.selectionAccent, c.onSelectionAccent, c.labelTertiary))
             }
         }
         key(query) {

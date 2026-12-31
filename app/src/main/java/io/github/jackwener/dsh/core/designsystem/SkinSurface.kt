@@ -70,7 +70,8 @@ private fun Context.wallFile(key: String): File {
     return target
 }
 
-internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap? = null): Boolean = try {
+internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap? = null,
+    feedback: FeedbackState? = null): Boolean = try {
     withContext(Dispatchers.IO) {
         var staged: File? = null
         try {
@@ -99,7 +100,8 @@ internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap
     }
     true
 } catch (e: CancellationException) { throw e } catch (_: Exception) {
-    Toast.makeText(this, R.string.skin_error, Toast.LENGTH_LONG).show()
+    if (feedback != null) feedback.show(getString(R.string.skin_error), error = true)
+    else Toast.makeText(this, R.string.skin_error, Toast.LENGTH_LONG).show()
     false
 }
 

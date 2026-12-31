@@ -15,6 +15,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.state.ToggleableState
+import ui.feice.mochi.basic.MochiTriStateCheckbox
+import ui.feice.mochi.basic.MochiCheckboxDefaults
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.feature.settings.*
 
@@ -76,6 +79,23 @@ private fun GalleryControls(reset: () -> Unit) {
     SettingsCard {
         SettingsRow("允许切换", trailing = { DSwitch(enabled, { enabled = it }) })
         BusySwitch(steer) { steer = it }
+        var selected by remember { mutableStateOf(ToggleableState.Indeterminate) }
+        SettingsRow("全选", trailing = {
+            MochiTriStateCheckbox(selected, { selected = when (selected) {
+                ToggleableState.Off -> ToggleableState.Indeterminate
+                ToggleableState.Indeterminate -> ToggleableState.On
+                ToggleableState.On -> ToggleableState.Off
+            } }, colors = MochiCheckboxDefaults.colors(c.selectionAccent, c.onSelectionAccent, c.labelTertiary))
+        })
+        var first by remember { mutableStateOf(true) }
+        SettingsRow("单选", trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DRadioButton(first, { first = true })
+                DRadioButton(!first, { first = false })
+            }
+        })
+        var progress by remember { mutableFloatStateOf(.6f) }
+        SettingsRow("滑块", trailing = { DSlider(progress, { progress = it }, Modifier.width(170.dp)) })
     }
     Label("分段与图表")
     SettingsCard {
@@ -97,7 +117,7 @@ private fun GalleryControls(reset: () -> Unit) {
         DButton("重置", reset, Modifier.weight(1f), variant = BtnVariant.Outline)
         DButton("打开面板", { show = true }, Modifier.weight(1.5f))
     }
-    Label("中下部提示")
+    Label("顶部提示")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DButton("操作成功", { host?.show("经验已更新") }, Modifier.weight(1f), variant = BtnVariant.Outline)
         DButton("操作失败", { host?.show("保存失败，请重试", error = true) }, Modifier.weight(1f), variant = BtnVariant.Outline)
@@ -105,7 +125,6 @@ private fun GalleryControls(reset: () -> Unit) {
     if (show) CapabilitySheet({ show = false }) { body ->
         Column(body.verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("面板预览", style = DshType.l20, color = c.labelPrimary)
-            Text("轻点这里保持打开。下拉把手或点外部收起。", style = DshType.s14, color = c.labelSecondary)
             DInput(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "输入内容")
             val sheetFeedback = rememberFeedback()
             DButton("预览提示", { sheetFeedback.show("输入内容已保留") }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
