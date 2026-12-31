@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="multi_app_skill_trigger">Check app connectivity</string>
+    <string name="multi_app_skill_body">Ask SugarDot to check app connectivity and show the results. After installing or force-stopping a companion app, open it once and check again. Built-in downloads work independently. Only downloads through Jian App need connectivity enabled in both apps and permission when prompted. Renew expired access from the original task.</string>
     <string name="software_skill_book_title">SugarDot software skillbook</string>
     <string name="software_skill_book_count">%1$d guides and skills</string>
     <string name="software_skill_feature_guides">Feature guides</string>
@@ -23,9 +25,9 @@
     <string name="software_skill_reason_unknown">Action outcome needs verification</string>
     <string name="software_skill_reason_no_progress">The action made no progress</string>
     <string name="software_skill_reason_tool_timeout">The tool timed out</string>
-    <string name="software_skill_download_title">Browser downloads and progress</string>
-    <string name="software_skill_download_trigger">Submitting a download, checking its progress or encountering an unsupported download</string>
-    <string name="software_skill_download_body">Follow the same download in Background tasks. Verify completion and a saved path before reporting success. Request permission when prompted or offer an available handoff if the download is unsupported.</string>
+    <string name="software_skill_download_title">Public file downloads and progress</string>
+    <string name="software_skill_download_trigger">Finding a public attachment, starting a download, checking progress or resolving a download error</string>
+    <string name="software_skill_download_body">SugarDot downloads public files on its own by default. Settings → Download center lists all downloads and lets you opt into Jian App. The Tasks tab in the right sidebar shows downloads for this chat only. Check the original downloadId in the chat that started the download. If the result is unknown or the request times out, check the same task. Never resubmit it or switch downloaders to try again. Retry only after a confirmed failure. Report success only after completion with a saved path.</string>
     <string name="software_skill_network_title">Browser network diagnostics</string>
     <string name="software_skill_network_trigger">A browser connection fails or navigation times out</string>
     <string name="software_skill_network_body">Check the page once to distinguish pending navigation from a connection failure. Wait again only when there is new evidence. Retry a read once after confirming recovery. Verify uncertain clicks and submissions first.</string>
@@ -35,7 +37,7 @@
     <string name="software_skill_handoff_title">User handoff</string>
     <string name="software_skill_handoff_trigger">A phone tool reports sign-in, verification or a permission issue</string>
     <string name="software_skill_handoff_body">Hand control back for sign-in, verification or approval. Use trusted diagnostics to distinguish missing system permission, missing user approval and a hardline block before execution. Say when the cause is unknown. Stop after a refusal or hardline block. If the outcome is unclear, check it before deciding whether to retry.</string>
-    <string name="software_skill_reason_download">Browser download or status check</string>
+    <string name="software_skill_reason_download">File download or status check</string>
     <string name="software_skill_reason_timeout">Browser navigation timed out</string>
     <string name="software_skill_reason_export">Export folder access is missing</string>
     <string name="software_skill_reason_before_export">First completed file export or move</string>
