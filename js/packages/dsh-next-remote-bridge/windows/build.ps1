@@ -13,7 +13,7 @@ if($LASTEXITCODE){throw 'Node extraction failed'}
 $stage=Join-Path $Cache ([Guid]::NewGuid().ToString('N'))
 $plugin=Join-Path $stage 'plugin'
 [void][IO.Directory]::CreateDirectory($plugin)
-Copy-Item $node,$Cache/LICENSE $stage
+Copy-Item $node,$Cache/LICENSE,$PSScriptRoot/codex.png,$PSScriptRoot/dsh-next.png $stage
 Push-Location $source
 try{
   $pack=& $node $NpmCli pack --silent --pack-destination $Output
