@@ -1,0 +1,28 @@
+--- a/@deepseek-ai/dsh-tool-fs/lib/index.js
++++ b/@deepseek-ai/dsh-tool-fs/lib/index.js
+@@ -5 +5,2 @@ import { readLangHintForPath as langFromPath } from "@deepseek-ai/dsh-util-code-
+-import { structuredPatch } from "diff";
++import { createRequire } from "node:module";
++const require = createRequire(import.meta.url);
+@@ -409 +410 @@ function computeHunkDiffs(path, before, after) {
+-	const patch = structuredPatch("", "", before, after, void 0, void 0, { context: 3 });
++	const patch = require("diff/lib/patch/create.js").structuredPatch("", "", before, after, void 0, void 0, { context: 3 });
+--- a/@deepseek-ai/dsh-workspace-changes/lib/index.js
++++ b/@deepseek-ai/dsh-workspace-changes/lib/index.js
+@@ -6 +6,2 @@ import { createHash } from "node:crypto";
+-import { structuredPatch } from "diff";
++import { createRequire } from "node:module";
++const require = createRequire(import.meta.url);
+@@ -545 +546 @@ function compareText(before, after, timeoutMs) {
+-	const patch = structuredPatch("", "", oldText, newText, void 0, void 0, {
++	const patch = require("diff/lib/patch/create.js").structuredPatch("", "", oldText, newText, void 0, void 0, {
+--- a/@deepseek-ai/dsh-api-gateway/lib/index.js
++++ b/@deepseek-ai/dsh-api-gateway/lib/index.js
+@@ -7 +7,2 @@ import { RemoteError, isRemoteJsonValue, remoteErrorOf, remoteMethods } from "@d
+-import WebSocket, { WebSocketServer } from "ws";
++import { createRequire } from "node:module";
++let WebSocket;
+@@ -324 +325,2 @@ var RemoteStreamMuxServer = class {
+-		this.server = new WebSocketServer({
++		WebSocket ??= createRequire(import.meta.url)("ws");
++		this.server = new WebSocket.WebSocketServer({
