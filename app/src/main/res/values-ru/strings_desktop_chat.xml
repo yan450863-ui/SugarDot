@@ -49,7 +49,6 @@
     <string name="desktop_review_session">Разрешить похожие действия в этом сеансе</string>
     <string name="desktop_review_root">Доступ к папке %1$s</string>
     <string name="desktop_request_expired">Запрос устарел или обработан. Обновите данные.</string>
-    <string name="desktop_project_empty">DSH NEXT открыл доступ только к текущему проекту. В нём нет диалогов. На компьютере откройте «Управление устройствами» → DSH NEXT, выберите телефон и нажмите «Поделиться всеми диалогами».</string>
     <string name="desktop_writer">Диалог занят другим подключением Codex. Черновик сохранён. Если помощник просит перезапуск, нажмите «Перезапустить подключение» и выйдите из Codex по подсказке. Иначе освободите диалог и повторите отправку.</string>
     <string name="desktop_turn_failed">Ошибка выполнения. Проверьте Codex на компьютере.</string>
     <string name="desktop_cancel_wait">Отмена</string>

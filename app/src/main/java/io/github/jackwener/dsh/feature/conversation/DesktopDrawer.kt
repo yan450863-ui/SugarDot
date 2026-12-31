@@ -23,7 +23,7 @@ import kotlinx.serialization.json.put
 internal data class DesktopDrawer(
     val rows: List<DesktopRow>, val selected: String?, val loading: Boolean,
     val connection: RemoteState, val error: String?, val assistants: List<String>,
-    val web: Boolean = false, val projectOnly: Boolean = false,
+    val web: Boolean = false,
     val refresh: () -> Unit, val create: (String) -> Unit, val open: (DesktopRow) -> Unit,
 )
 
@@ -58,7 +58,6 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
     var creating by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(if (connection != null && chat == null) "unsupported" else null) }
-    var projectOnly by remember { mutableStateOf(false) }
     var assistants by remember { mutableStateOf(emptyList<String>()) }
     var revision by remember { mutableIntStateOf(0) }
     LaunchedEffect(chat, visible, revision, lifecycle) {
@@ -70,7 +69,6 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
                 val caps = if (chat.assistants) chat.request("capabilities") else null
                 if (caps != null && caps.version != 2) throw DesktopFailure("unsupported")
                 rows = browser.rows(chat)
-                projectOnly = caps?.dshScope == "root" && !caps.codex
                 assistants = buildList {
                     if (caps == null || caps.dsh) add("dsh")
                     if (caps?.codex == true) add("codex")
@@ -88,7 +86,6 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
             } catch (e: Exception) {
                 error = desktopError(e)
                 rows = emptyList()
-                projectOnly = false
                 assistants = emptyList()
                 if (error == "locked" || error == "hidden") browser.refresh++
             } finally { loading = false }
@@ -96,7 +93,7 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
     }
     val busy = loading || creating || state is RemoteState.Connecting
     DesktopDrawer(rows, browser.id, busy, state, error, assistants,
-        web = host.webHost, projectOnly = projectOnly, refresh = {
+        web = host.webHost, refresh = {
         if (!busy) {
             if (chat == null) vm.connectRemote(host.id) else revision++
             browser.refresh++
@@ -125,7 +122,6 @@ internal fun LazyListScope.agentSessions(feed: DesktopDrawer, query: String, now
     if (matches.isEmpty() && !feed.loading && feed.error == null && feed.connection is RemoteState.Connected) item {
         Text(stringResource(when {
             query.isNotEmpty() -> R.string.desktop_no_match
-            feed.projectOnly -> R.string.desktop_project_empty
             else -> R.string.desktop_empty
         }),
             Modifier.padding(10.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
