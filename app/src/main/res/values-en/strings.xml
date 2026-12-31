@@ -108,7 +108,7 @@
     <string name="preset_ask">Ask to act (recommended)</string>
     <string name="preset_full">Full access</string>
     <string name="preset_read_only_desc">Reads only; every action that changes the phone is refused</string>
-    <string name="preset_ask_desc">Reads, background app launches, scrolling and writes under home and temp can run directly. Other changes usually need confirmation.</string>
+    <string name="preset_ask_desc">Reads, background app launches, scrolling and writes in the current workspace, home and temp folders can run directly. Other changes usually need confirmation.</string>
     <string name="preset_full_desc">Routine authorized work runs directly. Payments, public posts and sensitive sends need confirmation.</string>
     <string name="full_confirm_title">Enable full access?</string>
     <string name="full_confirm_body">Allows web actions, file changes, commands and ordinary chat messages after verifying the app, recipient and exact text. SMS, notification replies, public posts, high-risk actions and system permissions still require review.</string>

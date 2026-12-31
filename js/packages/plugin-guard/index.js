@@ -4,7 +4,7 @@
 //     `ctx.tools.guard` backstop that no listener can bypass).
 //  2. Approvals. Android runs without an OS sandbox, so mutating built-ins ask;
 //     to keep friction low the guard auto-allows read-only shell commands and
-//     file writes inside the app's own HOME/TMPDIR, never asks for `sensitive`
+//     writes in the bound workspace or HOME/TMPDIR, never asks for `sensitive`
 //     device reads in a conversation, applies the conversation's
 //     permission preset (`android/session/permission`, 仅可查看 refuses up front),
 //     and resolves every `ask` itself so a refusal tells the model why.
@@ -28,7 +28,7 @@
 //     prefix of a conversation's log (dsh's boundary fork), written to dsh's session store.
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join, posix } from 'node:path'
+import { basename, dirname, join, posix, resolve, sep } from 'node:path'
 import { format } from 'node:util'
 import { checkCommand, isReadOnlyCommand, refusalText } from './hardline.js'
 import { AGENT_EXPORT_TOOLS, systemPromptSection, unattendedContext, UNATTENDED_ANSWER, readOnlyRefusal } from '../prompts/phone.js'
@@ -217,7 +217,7 @@ function realish(p) {
   }
 }
 
-const isUnder = (p, dir) => p === dir || p.startsWith(dir.endsWith('/') ? dir : dir + '/')
+const isUnder = (p, dir) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep)
 
 function argText(args) {
   let text = ''
@@ -359,16 +359,18 @@ export function apply(ctx, config = {}) {
     return checkCommand(text, { cwd })
   }
 
-  /** Mutating built-ins that need no approval: read-only shell, writes inside HOME/TMPDIR. */
+  /** The workspace is bound by Android. Changing cwd alone cannot grant write access. */
   const autoAllowed = (exec, preset, unattended) => {
     const field = SHELL_TOOLS.get(exec.name)
     if (field !== undefined) return isReadOnlyCommand(exec.arguments?.[field])
     if (FILE_WRITE_TOOLS.has(exec.name) && !unattended && (preset === PRESETS.ask || preset === PRESETS.full)) {
       const file = exec.arguments?.file_path
       if (typeof file !== 'string' || file.trim() === '') return false
-      const abs = posix.resolve(sessionCwd(exec.agent) ?? process.env.HOME ?? '/', file)
-      const real = realish(abs)
-      return writableRoots.some(root => isUnder(real, root))
+      const cwd = sessionCwd(exec.agent)
+      const real = realish(resolve(cwd ?? process.env.HOME ?? '/', file))
+      if (writableRoots.some(root => isUnder(real, root))) return true
+      const root = cwd && ctx.get('androidWorkspace')?.projectRoot(exec.agent, cwd)
+      return !!root && isUnder(real, root)
     }
     return false
   }
