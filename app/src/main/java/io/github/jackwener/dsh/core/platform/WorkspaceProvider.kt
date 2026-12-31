@@ -203,6 +203,7 @@ class WorkspaceProvider : DocumentsProvider() {
         fun mimeOf(f: File): String {
             if (f.isDirectory) return Document.MIME_TYPE_DIR
             val ext = f.name.substringAfterLast('.', "").lowercase()
+            if (ext == "apk") return "application/vnd.android.package-archive"
             return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
                 ?: URLConnection.guessContentTypeFromName(f.name)
                 ?: if (ext in TEXT_EXTENSIONS) "text/plain" else "application/octet-stream"

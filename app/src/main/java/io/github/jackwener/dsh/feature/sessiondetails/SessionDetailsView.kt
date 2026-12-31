@@ -207,7 +207,7 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
     val currentRoot = binding?.rootPath
     if (!remote && currentRoot != null) changePreview?.let { path ->
         WorkspaceFilePreview(repository, displayedSessionId, currentRoot, path,
-            ensureReady = { vm.ensureWorkspace(displayedSessionId) }, onDismiss = { changePreview = null })
+            ensureReady = { vm.ensureWorkspace(displayedSessionId) }, onDismiss = { changePreview = null }, canMove = !workspaceRunning)
     }
     if (promote) {
         var name by remember { mutableStateOf(live.title) }
@@ -437,7 +437,7 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
     }
     if (binding != null) previewPath?.let { path ->
         WorkspaceFilePreview(repository, sessionId, binding.rootPath, path, ensureReady,
-            onDismiss = { previewPath = null },
+            onDismiss = { previewPath = null }, canMove = !running && !busy, onMoved = { refresh++ },
             onRename = if (running || busy) null else { entry -> selected = entry; action = FileAction.Rename; previewPath = null },
             onDelete = if (running || busy) null else { entry -> selected = entry; action = FileAction.Delete; previewPath = null })
     }

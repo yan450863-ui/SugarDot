@@ -261,7 +261,8 @@ internal fun ProjectFilesDialog(project: ProjectEntry?, repository: WorkspaceRep
         ReadOnlyFilePreview(file.name, file.relativePath, { selected = null }, browserUri = {
             val target = repository.projectFileFor(project?.id, file.relativePath)
             check(target.isFile)
-            androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", target)
+            io.github.jackwener.dsh.core.platform.Workspace.documentUri(context, target)
+                ?: androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", target)
         }) {
             projectPreview(repository.projectFileFor(project?.id, file.relativePath))
         }

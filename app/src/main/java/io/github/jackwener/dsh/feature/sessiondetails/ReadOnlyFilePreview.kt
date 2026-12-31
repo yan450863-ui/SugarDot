@@ -11,7 +11,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,6 +66,24 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
     val render = format != null && (renderChoice ?: format.defaultRender)
     val wrap = wrapChoice ?: remember(text) { text == null || !prefersFixedPreviewLayout(text.text) }
     val colors = Dsh.colors
+    if (result == null) return
+    if (document != null && !canPreviewFile(document.name, document.mime, text != null)) {
+        FileActionCard(document.name, document.file?.length(), document.file, false, onClose,
+            if (browserUri == null || document.file == null) null else ({
+                scope.launch {
+                    try {
+                        val uri = browserUri()
+                        if (document.name.endsWith(".apk", true)) context.installPackageFile(document.name, uri)
+                        else context.openOtherApp(document.name, document.mime, uri)
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { browserError = true }
+                }
+            })) {
+            menuActions { }
+            if (browserError) Text(stringResource(R.string.file_no_app), style = DshType.xs13, color = colors.error)
+        }
+        return
+    }
     FilePreviewWindow(document?.name ?: name, text != null, format != null, render, wrap,
         { renderChoice = it }, { wrapChoice = it }, onClose, menuActions = { closeMenu ->
                 menuActions(closeMenu)
@@ -88,11 +105,10 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
                         }, R.drawable.dsw_globe_outline)
                 }
         }) {
-        if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         val kind = document?.takeIf { text == null }?.let { documentKind(it.name, it.mime) }
         if (kind != null) Column(Modifier.weight(1f).fillMaxWidth()) {
             DocumentPreview(kind, document.file, document.stream)
-        } else if (result != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth(), document?.name.orEmpty()) {
+        } else FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth(), document?.name.orEmpty()) {
             when {
                 result?.isFailure == true -> Text(stringResource(R.string.sd_file_unavailable), Modifier.padding(12.dp), style = DshType.xs13, color = colors.error)
                 document?.file != null && document.mime.startsWith("image/") -> PreviewRaster(document.file, document.file.lastModified())

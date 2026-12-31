@@ -108,14 +108,14 @@ open class ConversationController(
                 val sets = workspaceChangeRepository.history(workspace.sessionId)
                 val byTurn = sets.asReversed().asSequence().filter { change -> change.rootPath == workspace.rootPath }
                     .mapNotNull { change -> change.turnEndedAt?.let { end -> end to change } }.toMap()
-                WorkspaceArtifacts(workspace.sessionId, workspace.rootPath, byTurn) { path ->
-                    openWorkspaceFile(workspace.sessionId, workspace.rootPath, path)
+                WorkspaceArtifacts(workspace, byTurn) { path, preview ->
+                    openWorkspaceFile(workspace.sessionId, workspace.rootPath, path, preview)
                 }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val mutableDetailsTab = MutableStateFlow(2)
     val detailsTab: StateFlow<Int> = mutableDetailsTab
-    data class RequestedWorkspaceFile(val sessionId: String, val rootPath: String, val relativePath: String)
+    data class RequestedWorkspaceFile(val sessionId: String, val rootPath: String, val relativePath: String, val preview: Boolean)
     val requestedWorkspaceFile = MutableStateFlow<RequestedWorkspaceFile?>(null)
     val workspaceDetails = MutableStateFlow<kotlinx.serialization.json.JsonObject?>(null)
     val workspaceError = MutableStateFlow<String?>(null)
@@ -164,9 +164,9 @@ open class ConversationController(
         view.value = SessionView.Chat
     }
 
-    fun openWorkspaceFile(targetId: String, rootPath: String, relativePath: String) {
+    fun openWorkspaceFile(targetId: String, rootPath: String, relativePath: String, preview: Boolean) {
         if (id != targetId || workspaceRepository.binding(targetId)?.rootPath != rootPath) return
-        requestedWorkspaceFile.value = RequestedWorkspaceFile(targetId, rootPath, relativePath)
+        requestedWorkspaceFile.value = RequestedWorkspaceFile(targetId, rootPath, relativePath, preview)
     }
 
     suspend fun ensureWorkspace(targetId: String = id): io.github.jackwener.dsh.core.workspace.WorkspaceBinding {

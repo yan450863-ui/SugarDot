@@ -8,6 +8,15 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class DocumentDataTest {
+    @org.junit.Test fun defaultOpeningDistinguishesDocumentsAndPackages() {
+        for (name in listOf("a.pdf", "b.docx", "c.pptx", "d.xlsx", "e.zip"))
+            org.junit.Assert.assertTrue(canPreviewFile(name, "application/octet-stream", false))
+        org.junit.Assert.assertTrue(canPreviewFile("a.md", "text/markdown", true))
+        org.junit.Assert.assertTrue(canPreviewFile("a.png", "image/png", false))
+        org.junit.Assert.assertFalse(canPreviewFile("a.APK", "application/zip", false))
+        org.junit.Assert.assertFalse(canPreviewFile("a.bin", "application/octet-stream", false))
+    }
+
     @get:Rule val dir = TemporaryFolder()
     private fun zip(vararg entries: Pair<String, String>) = dir.newFile().apply {
         ZipOutputStream(outputStream()).use { zip ->
