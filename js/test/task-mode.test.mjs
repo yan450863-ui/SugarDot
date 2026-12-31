@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { deviceFailure } from '../packages/plugin-device/index.js'
 import { apply } from '../packages/plugin-guard/index.js'
 import { assessStop } from '../packages/plugin-guard/continuation.js'
 import { activeTaskMode, selectedTaskMode, taskModePrompt } from '../packages/plugin-guard/task-mode.js'
@@ -101,9 +102,100 @@ test('missing SDK and permission denial stop mutations, not inspection', () => {
     assert.equal(taskDispatchRefusal(contract,agent,'read',{}),undefined)
   }
 })
+test('connection errors allow a corrected step without overriding a denial', () => {
+  for (const text of ['connect ECONNREFUSED', 'Connection refused', '连接被拒绝', '解析授权列表失败', 'permission.gradle not found']) {
+    const history = [start,...invoke('linux_exec',{command:'check'},text,'id',true)]
+    const agent = {session:{snapshotEvents:()=>history}}
+    assert.equal(taskReceipts(history,contract).issue,'failed')
+    assert.equal(taskDispatchRefusal(contract,agent,'edit',{file_path:'config'}),undefined)
+    assert.match(taskDispatchRefusal(contract,agent,'linux_exec',{command:'check'}),/same operation failed/)
+    history.at(-1).data.error = {code:'APPROVAL_REJECTED'}
+    assert.match(taskDispatchRefusal(contract,agent,'edit',{}),/paused .permission/)
+  }
+  for (const text of ['EACCES', 'EPERM', '拒绝授权', 'approval denied', '用户拒绝', '[not_authorized] prevented', 'approval was not granted'])
+    assert.equal(taskReceipts(invoke('write',{},text,'id',true),contract).issue,'permission')
+  for (const error of [{code:'APPROVAL_REJECTED'}, {message:'permission denied'}, {code:'not_authorized'}]) {
+    const history = [start,...invoke('write',{},'')]
+    history.at(-1).data.error = error
+    assert.equal(taskReceipts(history,contract).issue,'permission')
+  }
+  assert.equal(taskReceipts(invoke('linux_exec',{},'gradle: command not found','id',true),contract).issue,'dependency')
+  assert.equal(taskReceipts(invoke('linux_exec',{},{error:{code:'connection_refused'}}),contract).issue,'failed')
+})
+test('a corrected Linux check supersedes its own failure without forgetting other blockers', async () => {
+  const task = {...contract, checks:['测试通过','验签']}
+  const args = {command:'npm test',cwd:'project'}
+  const failed = invoke('linux_exec',args,'[linux_exit] exit 1','err',true)
+  const fix = invoke('edit',{file_path:'main.js'},'saved','fix')
+  const pass = cwd => invoke('linux_exec',{...args,cwd},{status:'exited',exit_code:0,stdout:'3 passed'},'pass')
+  const events = [start,message('修复并测试'),...failed]
+  const injected = [], records = []
+  const agent = {session:{id:'s',snapshotEvents:()=>events},inject:m=>injected.push(m)}
+  const retry = () => taskDispatchRefusal(task,agent,'linux_exec',args)
+  assert.match(retry(),/check failed/)
+  events.push(...invoke('read',{},'file','read'))
+  assert.match(retry(),/check failed/)
+  events.push(...fix)
+  assert.equal(retry(),undefined)
+  assert.equal(taskReceipts([...events,...pass('other')],task).issue,'failed')
+  assert.equal(taskReceipts([...events,...build],task).issue,'failed')
+  events.push(...invoke('linux_exec',args,'[linux_exit] exit 1','again',true))
+  assert.match(retry(),/check failed/)
+  events.push(...invoke('edit',{file_path:'main.js'},'saved again','fix2'))
+  assert.equal(retry(),undefined)
+  for (const [error,issue] of [['not_authorized','permission'],['command not found','dependency'],['permission denied','permission'],['timeout','unknown'],['rate_limit','quota']]) {
+    const blocked = [...events,...invoke('linux_exec',args,error,'block',true),...fix,...pass('project')]
+    assert.equal(taskReceipts(blocked,task).issue,issue)
+  }
+  events.push(...pass('project'),reply('测试通过，继续检查签名。'))
+  let handler
+  setupContinuation({on:(_,h)=>{handler=h}}, {missionOf:()=>task,appendRecord:(_s,_t,d)=>records.push(d),createMessage:x=>x})
+  await handler({agent,turn:1})
+  assert.equal(records[0].task.issue,'')
+  assert.equal(records[0].task.checks[0].tool,'linux_exec')
+  assert.equal(injected.length,1)
+})
+
+test('device errors recover only for direct checks after a matching exit zero', () => {
+  const receipt = {status:'exited',error:'linux_exit',exit_code:1,stdout:'line 1429'}
+  const failure = deviceFailure({error:{code:'linux_exit',message:'Linux 命令退出码为 1。'},content:[{type:'text',text:JSON.stringify(receipt)}]})
+  for (const command of ['sugarapp gradle . test','sugarapp apk demo','npm test && echo done']) {
+    const args = {command}
+    const events = [start,...invoke('linux_exec',args,String(failure),'failed',true),...invoke('write',{},'saved','fix')]
+    const retry = taskDispatchRefusal(contract,{session:{snapshotEvents:()=>events}},'linux_exec',args)
+    if (command.includes('&&')) assert.match(retry,/same operation failed/)
+    else {
+      assert.equal(retry,undefined)
+      const pass = invoke('linux_exec',args,{status:'exited',exit_code:0,stdout:''},'pass')
+      assert.equal(taskReceipts([...events,...pass],contract).issue,'')
+    }
+  }
+})
+
+test('a failed background build needs a correction before retry and a matching success to clear', () => {
+  const args = {command:'./gradlew assembleDebug',run_in_background:true}
+  const launch = id => invoke('linux_exec',args,{job_id:id,status:'running'},id)
+  const finish = (id,exit) => invoke('linux_output',{job_id:id},{job_id:id,status:'exited',exit_code:exit,
+    stdout:exit ? 'line 1429' : 'BUILD SUCCESSFUL /app/debug.apk'},id+'-done')
+  const events = [start,...launch('a'),...finish('a',1)]
+  const retry = () => taskDispatchRefusal(contract,{session:{snapshotEvents:()=>events}},'linux_exec',args)
+  assert.match(retry(),/check failed/)
+  events.push(...invoke('write',{},'saved'))
+  assert.equal(retry(),undefined)
+  events.push(...launch('b'))
+  assert.match(retry(),/linux_output/)
+  const result = taskReceipts([...events,...finish('b',0)],contract)
+  assert.equal(result.issue,'')
+  assert.equal(result.checks[0].tool,'linux_output')
+  assert.doesNotMatch(JSON.stringify(result),/gradlew/)
+})
+
 test('only the original in-flight job can be read back and it never counts as a build', () => {
   const launch = invoke('linux_exec',{command:'./gradlew assembleDebug'}, {job_id:'job1',status:'running',stdout:'BUILD SUCCESSFUL'})
   const receipt = taskReceipts(launch,contract)
+  const agent = {session:{snapshotEvents:()=>[start,...launch]}}
+  assert.match(taskDispatchRefusal(contract,agent,'write',{}),/linux_output/)
+  assert.equal(taskDispatchRefusal(contract,agent,'linux_output',{job_id:'job1'}),undefined)
   assert.deepEqual(receipt.jobs,['job1']); assert.deepEqual(receipt.checks,[])
   assert.equal(taskModeRefusal('verify','linux_output',{job_id:'job1'},receipt),undefined)
   assert.match(taskModeRefusal('verify','linux_output',{job_id:'job2'},receipt),/Receipt/)
@@ -194,4 +286,34 @@ test('a missing progress record stops the next step even if a fresh tool succeed
   const agent={session:{id:'s',snapshotEvents:()=>[start,message('go'),...build,reply('will verify')]}, inject:()=>assert.fail('unexpected retry')}
   setupContinuation({on:(_,h)=>{handler=h}}, {missionOf:()=>contract, appendRecord:()=>{throw new Error('disk unavailable')},createMessage:x=>x})
   await handler({agent,turn:1})
+})
+
+test('reading a diagnostic report cannot create a shell failure or permission blocker', () => {
+  const task = {...contract, checks:['读取 report.md']}
+  const report = invoke('read',{file_path:'report.md'},'exit code: 1\npermission denied')
+  const result = taskReceipts(report,task)
+  assert.equal(result.issue,'')
+  assert.equal(result.checks[0].tool,'read')
+})
+
+test('a wrapped foreground failure supersedes earlier test proof and supports a corrected retry', () => {
+  const task = {...contract, checks:['测试通过']}
+  const args = {command:'npm test'}
+  const pass = invoke('linux_exec',args,{status:'exited',exit_code:0,stdout:'3 passed'})
+  const receipt = {status:'exited',error:'linux_exit',exit_code:1,stdout:'1 failed'}
+  const failure = deviceFailure({error:{code:'linux_exit',message:'Linux 命令退出码为 1。'},content:[{type:'text',text:JSON.stringify(receipt)}]})
+  const events = [start,...pass,...invoke('linux_exec',args,String(failure),'failed',true)]
+  const result = taskReceipts(events,task)
+  assert.equal(result.issue,'failed')
+  assert.equal(result.checks[0].failed,true)
+  const fixed = taskReceipts([...events,...invoke('edit',{},'saved'),...pass],task)
+  assert.equal(fixed.issue,'')
+  assert.equal(fixed.checks[0].failed,undefined)
+})
+
+test('an ordinary test filename is not a tool timeout or a quota response', () => {
+  for (const file of ['timeout.test.js','quota.test.js','android-35/src/main.kt']) {
+    const error = {status:'exited',exit_code:1,error:'linux_exit',stdout:file+':23 assertion error'}
+    assert.equal(taskReceipts(invoke('linux_exec',{command:'npm test'},error),contract).issue,'failed',file)
+  }
 })

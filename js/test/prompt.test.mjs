@@ -221,7 +221,7 @@ test('completion guidance asks for verified artifacts and actual project check r
   const text = systemPromptSection('zh-CN', [], { shell: false })
   assert.match(text, /Verify each finished file exists before linking to it\. Use a relative Markdown path/)
   assert.match(text, /In the final reply, link only the files you want the user to open/)
-  assert.match(text, /smallest relevant check provided by the project and run it if authorized/)
+  assert.match(text, /smallest relevant check provided by the project and run it within the requested scope/)
   assert.match(text, /exact command, its result, and any limits on what it verified/)
   assert.match(text, /If no check ran, say why\. Do not infer that tests passed/)
 })
@@ -246,7 +246,7 @@ test('public Agent file placement requires an explicit user request and describe
 test('build or conversion preflight uses the available shell without expanding its permissions', () => {
   const text = systemPromptSection('zh-CN', [], { deviceTools: false })
   assert.match(text, /Before building or converting, read the relevant project docs, manifest, or instructions for the exact task/)
-  assert.match(text, /intended working directory, use the existing bash tool and approvals for short, read-only probes/)
+  assert.match(text, /intended working directory, use the existing bash tool directly for short, read-only probes/)
   assert.match(text, /wrappers that may download dependencies, even for a version check/)
   assert.match(text, /Don't install packages, access the network, or modify the environment during preflight/)
   assert.match(text, /install or fetch only within the user-approved scope and current tool permissions/)

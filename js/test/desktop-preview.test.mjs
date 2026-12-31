@@ -61,6 +61,11 @@ test('one paired device grant exposes the current route, file preview and allowe
   assert.equal((await call('permission', intent)).permissions.current, 'read-only')
   assert.equal((await call('read')).permissions.current, 'read-only')
   assert.equal(changes(), 1)
+  const full = { expected: 'read-only', preset: 'danger-full-access', confirmFull: true }
+  assert.equal((await call('permission', full)).permissions.current, full.preset)
+  assert.equal((await call('read')).permissions.current, full.preset)
+  assert.equal((await call('permission', intent)).error, 'permission')
+  assert.equal(changes(), 2)
 })
 
 test('read only files under the shared root, bound previews and reject traversal, sensitive files and revocation', async t => {
