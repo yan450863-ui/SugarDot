@@ -101,9 +101,32 @@ test('missing SDK and permission denial stop mutations, not inspection', () => {
     assert.equal(taskDispatchRefusal(contract,agent,'read',{}),undefined)
   }
 })
+test('connection errors allow a corrected step without overriding a denial', () => {
+  for (const text of ['connect ECONNREFUSED', 'Connection refused', '连接被拒绝', '解析授权列表失败', 'permission.gradle not found']) {
+    const history = [start,...invoke('linux_exec',{command:'check'},text,'id',true)]
+    const agent = {session:{snapshotEvents:()=>history}}
+    assert.equal(taskReceipts(history,contract).issue,'failed')
+    assert.equal(taskDispatchRefusal(contract,agent,'edit',{file_path:'config'}),undefined)
+    assert.match(taskDispatchRefusal(contract,agent,'linux_exec',{command:'check'}),/same operation failed/)
+    history.at(-1).data.error = {code:'APPROVAL_REJECTED'}
+    assert.match(taskDispatchRefusal(contract,agent,'edit',{}),/paused .permission/)
+  }
+  for (const text of ['EACCES', 'EPERM', '拒绝授权', 'approval denied', '用户拒绝', '[not_authorized] prevented', 'approval was not granted'])
+    assert.equal(taskReceipts(invoke('write',{},text,'id',true),contract).issue,'permission')
+  for (const error of [{code:'APPROVAL_REJECTED'}, {message:'permission denied'}, {code:'not_authorized'}]) {
+    const history = [start,...invoke('write',{},'')]
+    history.at(-1).data.error = error
+    assert.equal(taskReceipts(history,contract).issue,'permission')
+  }
+  assert.equal(taskReceipts(invoke('linux_exec',{},'gradle: command not found','id',true),contract).issue,'dependency')
+  assert.equal(taskReceipts(invoke('linux_exec',{},{error:{code:'connection_refused'}}),contract).issue,'failed')
+})
 test('only the original in-flight job can be read back and it never counts as a build', () => {
   const launch = invoke('linux_exec',{command:'./gradlew assembleDebug'}, {job_id:'job1',status:'running',stdout:'BUILD SUCCESSFUL'})
   const receipt = taskReceipts(launch,contract)
+  const agent = {session:{snapshotEvents:()=>[start,...launch]}}
+  assert.match(taskDispatchRefusal(contract,agent,'write',{}),/linux_output/)
+  assert.equal(taskDispatchRefusal(contract,agent,'linux_output',{job_id:'job1'}),undefined)
   assert.deepEqual(receipt.jobs,['job1']); assert.deepEqual(receipt.checks,[])
   assert.equal(taskModeRefusal('verify','linux_output',{job_id:'job1'},receipt),undefined)
   assert.match(taskModeRefusal('verify','linux_output',{job_id:'job2'},receipt),/Receipt/)

@@ -34,7 +34,7 @@
         sandbox: danger-full-access
         approval: ask
         name: android
-        description: No OS sandbox on Android; every mutating action asks for approval.
+        description: SugarDot applies the current chat permission mode and handles required approvals.
 
 # ── plugins (ENGINE-CONTRACT §2.6, docs/PLUGINS-CONTRACT.md) ─────────────────
 # The phone side of extensions: android/ext/* SDK methods, the install gates (pnpmfile,

@@ -53,7 +53,7 @@ export function taskModeRefusal(mode, tool, args, task) {
 
 export function taskModePrompt(mode) {
   if (mode === 'plan') return 'Planning turn (/plan). Analyze using only read, glob and grep. Ask for clarification only if essential. Present a concise ordered plan with scope, assumptions, confirmation points and verification. Do not execute it, schedule it, or imply it is approved. A later request to execute is a separate turn and still needs all usual approvals.'
-  if (mode === 'goal') return 'Goal turn (/goal). Derive explicit acceptance criteria from the request. If a necessary decision is missing, ask and stop. Work within the approved scope in this turn. Verify each criterion against observed results and report the evidence or remaining gap. Continue directly with tools while making progress. Stop for approval, user questions, cancellation, budget, errors or lack of progress. Do not change permissions or schedule work. A goal grants no extra authority.'
+  if (mode === 'goal') return 'Goal turn (/goal). Derive explicit acceptance criteria from the request. Ask only for a missing decision that changes the outcome. Work within the approved scope in this turn. Verify each criterion against observed results and report the evidence or remaining gap. Continue directly with tools while making progress. Let the app handle approvals. Fix routine errors within scope. Stop on a refusal, uncertain change, cancellation, budget limit or lack of progress. Do not change permissions or schedule work. A goal grants no extra authority.'
   return ''
 }
 
@@ -98,6 +98,9 @@ const readTools = new Set([...READ_TOOLS, 'linux_output', 'file_read', 'file_lis
 const jobKey = /^[a-zA-Z0-9_-]{1,100}$/
 const commandTools = new Set(['bash', 'linux_exec', 'linux_output', 'adb_shell', 'termux_run'])
 
+// Match access failures and guard decisions, not filenames or refused connections.
+const denialCode = /^(?:refused|user_refused)$|(?:^|_)(?:denied|rejected|not_authorized|unauthorized|user_declined|approval_cancelled|authorization_required|permission_missing|hardline_blocked)$/i
+const accessFailure = /permission (?:denied|missing|required)|(?:access|user) (?:denied|refused|rejected)|user declined|approval (?:denied|rejected|cancelled|was not granted|for tool .* was cancelled)|no approval channel|missing permission|no permission|operation not permitted|\b(?:EACCES|EPERM|not_authorized|approval_rejected|permission_denied)\b|用户拒绝|拒绝访问|拒绝授权|权限被拒绝|未授权|无权限|权限不足|需要授权/i
 const signatureCheck = /验签|签名|signatur|apksigner|подпис/i
 const buildCheck = /构建|打包|编译|生成.*apk|assemble|build|собра|сборк/i
 const printsText = /(?:^|[\s;&|])(echo|printf|cat)\b/
@@ -201,12 +204,13 @@ export function taskReceipts(events, task) {
     if (err || result?.error || result?.status === 'not_executed') {
       if (name === 'linux_output' && job === args?.job_id && ['exited','failed','timeout','cancelled'].includes(result?.status)) jobs.delete(job)
       if (Number.isFinite(exit) && exit !== 0) receipts.push({ ...call, kind, job, command, output, exit, failed: true })
-      const info = String(d.error?.code ?? '') + ' ' + text
+      const code = d.error?.code ?? result?.error?.code ?? result?.error ?? text.match(/^\[(\w+)\]/)?.[1]
+      const info = [code, d.error?.message, text].join(' ')
       if (issue === 'unknown' || issue === 'permission') continue
       issue = /result_unknown|uncertain|timeout|timed.out|already.submitted|结果不明/i.test(info) && !readTools.has(name) ? 'unknown' :
-        /denied|refus|not_authorized|permission|拒绝|授权/i.test(info) ? 'permission' :
+        denialCode.test(code) || accessFailure.test(info) ? 'permission' :
         /quota|rate_limit|429|用量/i.test(info) ? 'quota' :
-        /not.installed|not found|missing dependency|android-[0-9]+|依赖|缺少/i.test(info) ? 'dependency' : 'failed'
+        /not.installed|(?:command|sdk|module|package|dependency) not found|missing dependency|android-[0-9]+|缺少依赖|未安装|找不到命令/i.test(info) ? 'dependency' : 'failed'
       if (name === 'linux_output' && result?.status === 'failed' && job === args?.job_id) jobs.delete(job)
       continue
     }
@@ -251,8 +255,9 @@ export function taskDispatchRefusal(task, agent, tool, args, callId) {
   const slice = events.slice(start).filter(e => !(callId && e.type === 'tool/call' && e.data?.callId === callId))
   const snapshot = taskReceipts(slice, { jobs: task.jobs, checks: [], steps: [] })
   if (snapshot.jobs.length && tool === 'linux_output' && snapshot.jobs.includes(args?.job_id)) return
-  if (['permission','unknown','job','quota','dependency'].includes(snapshot.issue))
-    return 'Task paused (' + snapshot.issue + '). Inspect the original result, report the blocker and wait for user input. Do not resubmit or bypass a denial.'
+  if (snapshot.issue === 'job') return 'Task paused (job). Check the running job using linux_output with its original job_id. Do not resubmit.'
+  if (['permission','unknown','quota','dependency'].includes(snapshot.issue))
+    return 'Task paused (' + snapshot.issue + '). Inspect the original result and report the blocker. Ask only if user input is required. Do not resubmit or bypass a denial.'
   if (snapshot.issue === 'failed') {
     const same = slice.findLast(e => e.type === 'tool/call' && e.data?.name === tool &&
       JSON.stringify(parseObject(e.data.arguments)) === JSON.stringify(args))
