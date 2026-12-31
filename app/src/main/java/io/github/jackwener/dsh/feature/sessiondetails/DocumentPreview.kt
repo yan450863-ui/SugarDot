@@ -158,13 +158,13 @@ private fun ArchiveBrowser(index: ArchiveIndex) {
     }
 }
 
-private data class PagePreview(val image: Bitmap, val count: Int)
+internal data class PagePreview(val image: Bitmap, val count: Int)
 
-private fun loadPage(file: File, page: Int): PagePreview = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+internal fun loadPage(file: File, page: Int, maxEdge: Int = 2304): PagePreview = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
     PdfRenderer(fd).use { pdf ->
         pdf.openPage(page).use { p ->
             val edge = maxOf(p.width, p.height).coerceAtLeast(1)
-            val factor = minOf(3f, 2304f / edge)
+            val factor = minOf(3f, maxEdge.toFloat() / edge)
             val image = Bitmap.createBitmap((p.width * factor).roundToInt().coerceAtLeast(1),
                 (p.height * factor).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             image.eraseColor(android.graphics.Color.WHITE)
