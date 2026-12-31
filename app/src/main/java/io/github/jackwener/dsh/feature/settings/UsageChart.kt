@@ -63,7 +63,7 @@ internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, m
         else -> compactUsage(value)
     }
     val paint = remember(density, colors) { Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = colors.labelTertiary.toArgb()
+        color = colors.labelSecondary.toArgb()
         textSize = with(density) { 11.sp.toPx() }
     } }
     val ticks = (0..4).map { axis(top * it / 4) }
@@ -152,10 +152,6 @@ internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, m
                             path.cubicTo(x(i)+step/3, a+m0/3, x(i+1)-step/3, b-m1/3, x(i+1), b)
                             i++
                         }
-                        if (values.size == 1 && i > start) {
-                            val fill = Path().apply { addPath(path); lineTo(x(i), base); lineTo(x(start), base); close() }
-                            drawPath(fill, Brush.verticalGradient(listOf(color.copy(.17f),color.copy(.01f)), endY = base))
-                        }
                         drawPath(path, color, style = Stroke(2.45.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                         for (k in start..i) {
                             val p = Offset(x(k),y(points[k]!!))
@@ -177,7 +173,7 @@ internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, m
                     val start = x(i) - full/2 + if (stacked) 0f else j*width
                     val high = y(total + a)
                     val low = y(total)
-                    if (low > high) drawRoundRect(Brush.verticalGradient(listOf(color, color.copy(alpha = color.alpha * .72f)), high, low),
+                    if (low > high) drawRoundRect(color,
                         Offset(start,high), Size(width, low-high), androidx.compose.ui.geometry.CornerRadius(min(4.dp.toPx(),width/3)))
                     else if (a == 0.0 && total == 0.0) drawCircle(color, 1.5.dp.toPx(), Offset(start + width/2, low))
                     if (stacked) total += a
@@ -187,7 +183,7 @@ internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, m
         }
         if (selected >= 0) {
             val anchor = if (selected < count / 2) Alignment.TopEnd else Alignment.TopStart
-            Column(Modifier.align(anchor).widthIn(max = maxWidth * .7f).background(Color(0xf518243b), RoundedCornerShape(12.dp)).padding(10.dp)) {
+            Column(Modifier.align(anchor).widthIn(max = maxWidth * .7f).background(colors.toastBg, RoundedCornerShape(12.dp)).padding(10.dp)) {
                 Text(buckets[selected].label + if (metric.average) " · 平均" else "", color = Color.White, style = DshType.xs13m)
                 if (focus.isEmpty()) Text("暂无请求", style = DshType.xxs12, color = Color.White)
                 focus.take(4).forEach { (s, amount) ->

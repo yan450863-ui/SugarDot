@@ -49,6 +49,7 @@ internal fun UsageCalendarBody(source: Map<LocalDate, UsageNumbers>?,
     var selected by remember(period) { mutableStateOf(period.end) }
     val locale = Locale.getDefault()
     val metric = if (calls) UsageMetric.Calls else UsageMetric.Tokens
+    val unit = if (calls) stringResource(R.string.w_calls) else "Token"
     val palette = if (Dsh.colors.isDark) listOf(Color(0xFF29343D), Color(0xFF175236), Color(0xFF24844B), Color(0xFF40B362), Color(0xFF85E599))
         else listOf(Color(0xFFEDF1F4), Color(0xFFACEBBE), Color(0xFF55C977), Color(0xFF2EA44F), Color(0xFF12652C))
     LaunchedEffect(period, refresh, zone, source) {
@@ -65,8 +66,7 @@ internal fun UsageCalendarBody(source: Map<LocalDate, UsageNumbers>?,
     val shape = RoundedCornerShape(3.dp)
     WorkCard {
         WorkTitle(R.drawable.dsw_data_outline, stringResource(R.string.w_calendar)) {
-            Text(if (calls) stringResource(R.string.w_calls) else "Token", color = workBlue, style = DshType.xxs12m,
-                modifier = Modifier.pressable({ calls = !calls }, Radius.md).padding(7.dp))
+            DButton(unit, { calls = !calls }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
             IconBtn(R.drawable.dsw_refresh_outline, { onRefresh?.invoke() ?: run { refresh++ } }, size = 34.dp, iconSize = 15.dp, contentDescription = stringResource(R.string.w_refresh))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -102,7 +102,7 @@ internal fun UsageCalendarBody(source: Map<LocalDate, UsageNumbers>?,
                             val day = period.start.plusDays(week * 7L + row)
                             val value = numbers[day]?.value(metric)
                             val level = usageLevel(value, peak)
-                            val caption = day.toString() + " · " + (value?.toLong()?.toString() ?: "—")
+                            val caption = day.toString() + " · " + (value?.toLong()?.toString() ?: "—") + " $unit"
                             if (day > period.end) Spacer(Modifier.weight(1f).aspectRatio(1f))
                             else Box(Modifier.weight(1f).aspectRatio(1f).background(palette[level], shape)
                                 .border(if (day == selected) 1.5.dp else .5.dp, if (day == selected) workBlue else workMuted.copy(alpha = .12f), shape)
@@ -121,7 +121,8 @@ internal fun UsageCalendarBody(source: Map<LocalDate, UsageNumbers>?,
                 val usage = numbers[selected]
                 Text(if (usage == null) stringResource(R.string.work_none) else
                     (if (usage.partial) "≈" else "") + (usage.tokens?.let { io.github.jackwener.dsh.core.designsystem.Fmt.tokens(it) } ?: "—") + " Token   ·   " +
-                        usage.calls + " " + stringResource(R.string.w_calls), style = DshType.xxs12m, color = workInk)
+                        usage.calls + " " + stringResource(R.string.w_calls), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = DshType.xs13m, color = workInk)
             }
         }
     }

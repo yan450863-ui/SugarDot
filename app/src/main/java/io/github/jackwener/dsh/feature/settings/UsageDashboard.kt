@@ -1,17 +1,11 @@
 package io.github.jackwener.dsh.feature.settings
 
-import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -25,8 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,11 +32,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val accent = Color(0xff265be1)
-private val track: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgLayer3 else Color(0xffedf1f7)
-private val ink: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xff171f30)
+private val track: Color @Composable get() = Dsh.colors.bgLayer3
+private val ink: Color @Composable get() = Dsh.colors.labelPrimary
 private val muted: Color @Composable get() = Dsh.colors.labelSecondary
 private val palette = listOf(Color(0xff3869eb),Color(0xff009d96),Color(0xff8758df),Color(0xffed9032),Color(0xffdf517c),Color(0xff4986a9))
 internal fun usageColor(index: Int) = palette.getOrNull(index) ?: Color.hsl((index * 137.5f) % 360f, .62f, .46f)
@@ -92,7 +86,6 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
     val report = state.report?.takeIf { state.range == range }
     UsageTabs(UsagePeriod.entries.map { it.title }, period.ordinal) { period = UsagePeriod.entries[it]; offset = 0 }
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(48.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             if (period != UsagePeriod.All) IconBtn(R.drawable.dsw_chevron_left_outline, { offset-- },
                 contentDescription = "上一周期", enabled = (range.since ?: 0) > 2678400)
@@ -101,8 +94,8 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
             if (period != UsagePeriod.All) IconBtn(R.drawable.dsw_chevron_right_outline, { offset++ },
                 contentDescription = "下一周期", enabled = offset < 0)
         }
-        IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = "刷新用量", iconSize = 17.dp, size = 48.dp,
-            enabled = report != null || state.error != null)
+        IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = stringResource(R.string.w_refresh), iconSize = 17.dp, size = 48.dp,
+            enabled = report != null)
     }
     if (period == UsagePeriod.Month && offset == 0) {
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -112,22 +105,56 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
         val amount = limit.toDoubleOrNull()
         val spent = report?.total?.cost
         val remaining = if (amount != null && spent != null) amount - spent else null
-        val label = when {
-            remaining != null && remaining <= 0 -> "已达预算 · 已计价费用 ${usageAmount(UsageMetric.Cost, spent)}"
-            remaining != null -> "预算剩余 ${usageAmount(UsageMetric.Cost, remaining)} · 仅统计已计价费用"
-            amount != null -> "月预算 ¥$limit · 暂无已计价费用"
-            else -> "设置月预算提醒"
-        }
-        Text(label, Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 12.dp),
-            style = DshType.s14m, color = if (remaining != null && remaining <= 0) Dsh.colors.error else ink)
+        val feedback = rememberFeedback()
+        val saved = stringResource(R.string.saved)
+        val scope = rememberCoroutineScope()
+        val exceeded = remaining != null && remaining <= 0
+        SettingsRow(
+            title = when {
+                exceeded -> "已达预算 · 已计价费用 ${usageAmount(UsageMetric.Cost, spent)}"
+                remaining != null -> "预算剩余 ${usageAmount(UsageMetric.Cost, remaining)}"
+                amount != null -> "月预算 ¥$limit"
+                else -> "设置月预算提醒"
+            },
+            description = when {
+                remaining != null -> "月预算 ¥$limit · 仅统计已计价费用"
+                amount != null && report != null -> "暂无已计价费用"
+                else -> null
+            },
+            onClick = { editing = true }, divider = false,
+            titleColor = if (exceeded) Dsh.colors.error else ink,
+            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, tint = muted) },
+        )
         if (editing) {
             var draft by rememberSaveable { mutableStateOf(limit) }
+            var saving by remember { mutableStateOf(false) }
+            var failed by remember { mutableStateOf(false) }
             val valid = draft.isBlank() || draft.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true
-            DDialog({ editing = false }, "月预算提醒", buttons = {
-                DButton("保存", { if (valid) { limit = draft.trim(); prefs.edit().putString("monthly", limit).apply(); editing = false } })
+            DDialog({ if (!saving) editing = false }, "月预算提醒", buttons = {
+                DButton(stringResource(R.string.cancel), { editing = false }, variant = BtnVariant.Ghost, enabled = !saving)
+                DButton(stringResource(R.string.save), {
+                    val value = draft.trim()
+                    val request = feedback.begin()
+                    saving = true
+                    failed = false
+                    scope.launch {
+                        if (withContext(Dispatchers.IO) { prefs.edit().putString("monthly", value).commit() }) {
+                            limit = value
+                            editing = false
+                            feedback.show(saved, request = request)
+                        } else failed = true
+                        saving = false
+                    }
+                }, enabled = valid && !saving && draft.trim() != limit)
             }) {
-                Text("本页按人民币预估并提醒，留空关闭。不会中断对话。", style = DshType.s14)
-                androidx.compose.material3.OutlinedTextField(draft, { draft = it.take(14) }, singleLine = true, isError = !valid, label = { Text("金额（元）") })
+                androidx.compose.material3.OutlinedTextField(draft, { draft = it.take(14); failed = false },
+                    Modifier.fillMaxWidth(), enabled = !saving, singleLine = true, isError = !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text("金额（元）") })
+                when {
+                    failed -> Text(stringResource(R.string.sugar_settings_save_failed), color = Dsh.colors.error, style = DshType.xs13)
+                    !valid -> Text("请输入大于零的金额", color = Dsh.colors.error, style = DshType.xs13)
+                    else -> Text("留空关闭提醒。达到预算不会中断对话。", style = DshType.xs13)
+                }
             }
         }
     }
@@ -140,13 +167,13 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
     }
     when {
         state.range == range && state.error != null -> SettingsCard {
-            SettingsRow(stringResource(checkNotNull(state.error)), divider = false,
-                trailing = { DButton("重试", { refresh++ }, size = BtnSize.Sm) })
+            SettingsRow(stringResource(checkNotNull(state.error)), divider = false, titleColor = Dsh.colors.error,
+                trailing = { DButton(stringResource(R.string.retry), { refresh++ }, size = BtnSize.Sm) })
         }
         report == null -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(24.dp), color = accent, strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(24.dp), color = Dsh.colors.selectionAccent, strokeWidth = 2.dp)
         }
-        report.points.isEmpty() -> SettingsCard { SettingsRow("此周期暂无用量记录", divider = false) }
+        report.points.isEmpty() -> SettingsCard { SettingsRow(stringResource(R.string.usage_none), divider = false) }
         else -> {
             val series by key(report, group) {
                 produceState<List<UsageSeries>?>(null) {
@@ -156,9 +183,15 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
             var selected by rememberSaveable(range, group, metric) { mutableIntStateOf(-1) }
             val last = range.lastSelectable(java.time.LocalTime.now(range.zone).hour, report.buckets.size)
             val index = selected.takeIf { it in 0..last } ?: -1
+            val stamp = report.buckets.getOrNull(index)?.label?.takeIf { series != null }
+            val summary = remember(series, index, report) {
+                if (stamp == null) report.total else series?.fold(UsageNumbers()) { sum, item ->
+                    item.points[index]?.let { sum + it } ?: sum
+                } ?: report.total
+            }
             SettingsCard {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
-                    UsageOverview(report.total, metric, lines) { lines = it }
+                Column(Modifier.padding(14.dp)) {
+                    UsageOverview(summary, metric, lines, stamp = stamp) { lines = it }
                     Spacer(Modifier.height(13.dp))
                     UsageTabs(UsageMetric.entries.map { it.title }, metric.ordinal,
                         weights = listOf(1.24f, 1f, 1f, 1f, 1.65f, 1f)) { metric = UsageMetric.entries[it] }
@@ -171,7 +204,7 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
                         weights = listOf(1f, 1f, 2.1f, 1.3f, 1f)) { group = UsageGroup.entries[it] }
                 }
             }
-            series?.let { UsageDetails(it, metric, group, report.buckets.getOrNull(index)?.label, index) { selected = -1 } }
+            series?.let { UsageDetails(it, metric, group, stamp, index) { selected = -1 } }
         }
     }
 }
@@ -187,15 +220,25 @@ internal fun UsageTabs(labels: List<String>, selected: Int, weights: List<Float>
 }
 
 @Composable
-internal fun UsageOverview(total: UsageNumbers, metric: UsageMetric, lines: Boolean, onLines: (Boolean) -> Unit) {
+internal fun UsageOverview(total: UsageNumbers, metric: UsageMetric, lines: Boolean, stamp: String? = null, onLines: (Boolean) -> Unit) {
     val main = if (metric == UsageMetric.Tokens) number(total.tokens) else total.amount(metric)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(metric.heading, style = DshType.xs13, color = muted)
+    val heading = listOfNotNull(stamp, metric.heading).joinToString(" · ")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 96.dp + ((main.length * 16).coerceAtLeast(140) * LocalDensity.current.fontScale).dp
+        val amount: @Composable () -> Unit = {
             Text(main, fontSize = (if (main.length > 10) 24 else 31).sp, lineHeight = 39.sp, color = ink,
                 fontWeight = FontWeight.SemiBold, letterSpacing = (-.8).sp)
         }
-        ChartChoice(lines, onLines)
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(heading, style = DshType.xs13, color = muted)
+                    if (!stacked) amount()
+                }
+                ChartChoice(lines, onLines)
+            }
+            if (stacked) amount()
+        }
     }
     val summary = when (metric) {
         UsageMetric.Tokens -> "输入 ${total.input?.let { compactUsage(it.toDouble()) } ?: "—"} · 输出 ${total.output?.let { compactUsage(it.toDouble()) } ?: "—"} · 命中率 ${percent(total.hit)}"
@@ -208,6 +251,7 @@ internal fun UsageOverview(total: UsageNumbers, metric: UsageMetric, lines: Bool
     Text(summary, color = muted, style = DshType.xs13)
     if (total.partial && metric == UsageMetric.Tokens) Text(stringResource(R.string.magpie_usage_partial), style = DshType.xxs12, color = muted)
 }
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UsageDetails(series: List<UsageSeries>, metric: UsageMetric, group: UsageGroup, stamp: String?, index: Int, clear: () -> Unit) {
     var ascending by rememberSaveable(metric) { mutableStateOf(metric == UsageMetric.Latency) }
@@ -221,9 +265,9 @@ private fun UsageDetails(series: List<UsageSeries>, metric: UsageMetric, group: 
     val max = if (byHit) 1.0 else rows.maxOfOrNull { it.second.value(metric) ?: 0.0 } ?: 0.0
     val sum = rows.sumOf { it.second.value(metric) ?: 0.0 }
     val overall = group == UsageGroup.All
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 5.dp).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (overall) "用量明细" else group.title + "明细", Modifier.weight(1f), color = ink, style = DshType.base16m)
-        if (!overall) ServiceChip(if (byHit) "缓存命中率" else metric.title) { byHit = !byHit; ascending = !byHit && metric == UsageMetric.Latency }
+    FlowRow(Modifier.fillMaxWidth().padding(start = 4.dp, top = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(if (overall) "用量明细" else group.title + "明细", Modifier.padding(vertical = 12.dp), color = ink, style = DshType.base16m)
+        if (!overall) ServiceChip(if (byHit) stringResource(R.string.usage_cache_hit) else metric.title) { byHit = !byHit; ascending = !byHit && metric == UsageMetric.Latency }
         if (!overall) Row(Modifier.pressable({ ascending = !ascending }, onClickLabel = "切换排序方式")
             .heightIn(min = 46.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -290,8 +334,8 @@ private fun UsageEntry(series: UsageSeries, data: UsageNumbers, metric: UsageMet
             }
         }
         if (expanded) {
-            Spacer(Modifier.height(12.dp))
-            UsageFields(data, Modifier.background(Color(0xfff5f7fb), RoundedCornerShape(14.dp)).padding(12.dp))
+            HDivider(Modifier.padding(vertical = 12.dp))
+            UsageFields(data, Modifier)
         }
     }
 }
@@ -304,7 +348,7 @@ internal fun UsageFields(data: UsageNumbers, modifier: Modifier) {
         "流量" to data.amount(UsageMetric.Traffic), "失败 / 取消" to "${data.failed} / ${data.canceled}",
         "成功率" to percent(if (data.calls > 0) 1.0 - (data.failed + data.canceled).toDouble()/data.calls else null))
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = 2
+        val columns = if (maxWidth < (240 * LocalDensity.current.fontScale).dp) 1 else 2
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             fields.chunked(columns).forEachIndexed { index, row ->
                 if (index > 0) HDivider()
@@ -316,7 +360,7 @@ internal fun UsageFields(data: UsageNumbers, modifier: Modifier) {
                         "成功率" -> if (data.calls > 0) 1.0 - (data.failed + data.canceled).toDouble()/data.calls else null
                         else -> null
                     }
-                    val tone = if (title == "成功率") serviceGreen else serviceBlue
+                    val tone = if (title == "成功率") Dsh.colors.positiveInk else Dsh.colors.actionInk
                     Text(text, color = if (ratio != null) tone else ink, style = DshType.base16m)
                     if (ratio != null) Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(track)) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth(ratio.toFloat().coerceIn(0f,1f)).background(tone))
