@@ -763,7 +763,11 @@ class ScreenTools @Inject constructor(
                         val draft = if (editors.isNotEmpty()) editors.singleOrNull()?.takeIf { it.isVisibleToUser && it.isEnabled && !it.isShowingHintText }?.let(TextInput::shownText)
                             else if (Build.VERSION.SDK_INT >= 34) {
                                 val owner = BackgroundIme.Owner(d, window, pkg)
-                                withEditor(call, owner) { BackgroundIme.verifiedDraft(svc(), owner) }
+                                val m = metrics(d)
+                                val field = VisualChat.composer(lines, m.widthPixels, m.heightPixels)
+                                withEditor(call, owner, activate = {
+                                    field != null && svc().snapshot(d).windowId == window && agent.gesture(call.sessionId, d, field.x, field.y)
+                                }) { BackgroundIme.verifiedDraft(svc(), owner) }
                             } else null
                         if (draft == null) return DirectMessage.Issue.FIELD.result()
                         val size = metrics(d)
@@ -893,15 +897,10 @@ class ScreenTools @Inject constructor(
                     if (!allowIme()) return ToolResult.error("isolated_input_unavailable", "No independent local keyboard. Do not switch screens or use the clipboard.")
                     val owner = BackgroundIme.Owner(d, window, pkg)
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
-                    val field = lines.singleOrNull { line ->
-                        line.text.contains("输入") && line.x in size.widthPixels / 5..size.widthPixels * 2 / 3 &&
-                            line.y > size.heightPixels / 2 && lines.any { it.x > size.widthPixels * 3 / 4 &&
-                                kotlin.math.abs(it.y - line.y) <= size.widthPixels / 22 } &&
-                            lines.any { it.x < size.widthPixels / 5 && kotlin.math.abs(it.y - line.y) <= size.widthPixels / 22 }
-                    }
+                    val field = VisualChat.composer(lines, size.widthPixels, size.heightPixels)
                     val out = withEditor(call, owner, activate = {
                         android.util.Log.i("DiveEditor", "field=${field != null} size=${size.widthPixels} rows=${lines.map { it.x to it.y }}")
-                        field == null || sameWindow(service.snapshot(d)) && touch(call, t, field.x, field.y)
+                        field != null && sameWindow(service.snapshot(d)) && agent.gesture(call.sessionId, d, field.x, field.y)
                     }) { ime ->
                         if (ime === previousIme) return@withEditor null
                         ime.write(service, owner, text, append, null, hint) {

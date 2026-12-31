@@ -13,6 +13,12 @@ internal object VisualChat {
         return lines.singleOrNull { it.text.trim() in setOf("键盘", "切换键盘") && it.x < voice.x && abs(it.y - voice.y) <= width / 22 }
     }
 
+    fun composer(lines: List<OcrLine>, width: Int, height: Int): OcrLine? {
+        val send = lines.singleOrNull { ScreenDecision.plainSend(it.text) && it.x > width * 3 / 4 && it.y > height / 2 } ?: return null
+        return lines.singleOrNull { it.x in width / 5..width * 2 / 3 && abs(it.y - send.y) <= width / 22 &&
+            ScreenDecision.takeover(it.text) == null }
+    }
+
     fun check(lines: List<OcrLine>, width: Int, height: Int, x: Int, y: Int, body: String,
               app: String, request: String): DirectMessage.Issue? {
         val send = lines.singleOrNull { ScreenDecision.plainSend(it.text) && it.x > width * 3 / 4 && it.y > height / 3 }
