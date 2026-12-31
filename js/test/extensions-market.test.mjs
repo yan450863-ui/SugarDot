@@ -22,6 +22,7 @@ registerHooks({
     return next(specifier, context)
   },
 })
+const { snapshotJsonValue } = await import(pathToFileURL(fromStage.resolve('@deepseek-ai/dsh-util-values')).href)
 const { apply, fetchIndexResponse } = await import('../packages/plugin-extensions/index.js')
 const { createSkills } = await import('../packages/plugin-extensions/skills.js')
 
@@ -129,7 +130,8 @@ async function fixture(context, { setup } = {}) {
   apply({
     profileContext: { dir: dirs.profile, installAnchor: anchor },
     loader: { entries: () => [] },
-    get: key => ({ pluginManager: manager, pluginMarket: market, skills: { list: () => [...skills.values()] } })[key],
+    get: key => ({ pluginManager: manager, pluginMarket: market, workingDirectory: { get: session => session.cwd },
+      skills: { list: () => [...skills.values()] } })[key],
     provide() {},
     inject([service], callback) {
       const registry = service === 'skills' ? skills : tools
@@ -166,14 +168,14 @@ test('conversation tools install and update local bundles and skills', async con
   writeFileSync(join(input, 'plugin.yml'), '- id: web\n  disabled: true')
   const invoke = async (tool, args) => {
     const definition = tools.get(tool)
-    const result = await definition.execute(args, {})
-    assert.deepEqual(JSON.parse(JSON.stringify(result)), result)
+    const result = await definition.execute(args, { agent: { session: { cwd: input.slice(0, -6) } } })
+    assert.equal(snapshotJsonValue(result), result)
     const [block] = definition.output.render(args, result)
     return JSON.parse(block.text)
   }
   const manage = (action, args = {}) => invoke('extension_manage', { kind: 'plugin', name, action, ...args })
   pkg('1.0.0')
-  const first = await manage('install', { input, version: '1.0.0' })
+  const first = await manage('install', { input: './local', version: '1.0.0' })
   assert.ok(!first.error, JSON.stringify(first))
   const query = (kind, name) => invoke('extension_query', { action: 'list', kind, name })
   assert.equal((await query('skill', 'extension-manager')).entries[0].name, 'extension-manager')
@@ -195,7 +197,7 @@ test('conversation tools install and update local bundles and skills', async con
   assert.deepEqual(readJson(profileFile).dsh.profile.bundles, [name])
   await manage('remove')
   assert.ok(!installed())
-  const skill = { kind: 'skill', name: 'conversation-demo', input }
+  const skill = { kind: 'skill', name: 'conversation-demo', input: 'local/SKILL.md' }
   writeFileSync(join(input, 'SKILL.md'), '---\nname: conversation-demo\ndescription: Test skill\n---\nHello')
   for (const action of ['install', 'update']) {
     const result = await manage(action, skill)

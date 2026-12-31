@@ -1,3 +1,5 @@
+import { posix } from 'node:path'
+
 const skills = [
   {
     name: 'skill-creator', description: '制作、修改、验证 SugarDot 技能和 SKILL.md。Create or edit a skill.',
@@ -69,6 +71,12 @@ export function registerConversationExtensions(ctx, call) {
         if (!skill && !version) return { error: 'Specify an exact plugin version.' }
         if (update && !skill && !input) return call('update', { name, version })
         if (!input) return { error: 'Specify the package input.' }
+        // Bare owner/repo is a GitHub plugin, so require ./ for relative plugin paths.
+        if (input.startsWith('./') || (skill && !input.startsWith('/') && !/^[a-z][a-z0-9+.-]*:/i.test(input))) {
+          const cwd = ctx.get('workingDirectory')?.get(exec.agent.session)
+          if (!cwd) return { error: 'Use an absolute workspace path.' }
+          input = posix.resolve(cwd, input)
+        }
         if (skill) {
           const preview = await call('skills/preview', { input })
           if (preview.error) return preview
