@@ -15,6 +15,7 @@ param(
     [switch]$PrepareEngineOnly,
     [switch]$IsolatedTest,
     [switch]$Publish,
+    [switch]$Integration,
     [switch]$UnshrunkCandidate,
     [switch]$IncludeDependencies
 )
@@ -34,6 +35,13 @@ $variant = $BuildType.ToLowerInvariant()
 $shrink = $BuildType -eq 'Release' -and !$Publish -and !$UnshrunkCandidate
 if ($Architecture -ne 'arm64') { throw 'SugarDot 4.0 requires the Android ARM64 Node runtime.' }
 if ($Publish -and ($IsolatedTest -or $PrepareEngineOnly)) { throw 'Test builds cannot be published.' }
+if ($Publish -or $Integration) {
+    & "$PSScriptRoot/check-integration.ps1" -Target HEAD -Publish
+} elseif (!$PrepareEngineOnly) {
+    try { & "$PSScriptRoot/check-integration.ps1" -Target HEAD }
+    catch { Write-Warning $_.Exception.Message }
+    Write-Warning 'Local task build only. Use -Integration for a verified combined candidate.'
+}
 $engineOut = Join-Path $toolRoot "out/engine-native-$Architecture"
 $nativeOut = Join-Path $toolRoot 'out/jniLibs'
 $runtimeOut = Join-Path $toolRoot 'out/runtime-packages'
@@ -151,6 +159,7 @@ function Build-Magpie {
 $physicalRepo = & $python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' $repo
 if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the source directory.' }
 $projectRoot = Split-Path $physicalRepo -Parent
+if ((Split-Path $projectRoot -Leaf) -eq 'work') { $projectRoot = Split-Path $projectRoot -Parent }
 $publishRoot = Join-Path $projectRoot '发布'
 if (!$OutputDirectory) {
     $OutputDirectory = if ($Publish) { $publishRoot } else {
@@ -316,6 +325,9 @@ try {
         } else { Copy-Item -LiteralPath $dependency -Destination $dependencyTarget }
     }
     $apkHash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash
+    if ($Publish -or $Integration) {
+        & "$PSScriptRoot/check-integration.ps1" -Target $sourceAfter.commit -Publish
+    }
     $record = [ordered]@{
         schemaVersion = 1
         builtAt = [DateTimeOffset]::Now.ToString('o')
@@ -326,6 +338,7 @@ try {
         abi = $abi
         buildType = $variant
         published = [bool]$Publish
+        integrationVerified = [bool]($Publish -or $Integration)
         shrinkCodeAndResources = $shrink
         source = $sourceAfter
         engineRuntime = 'android-node24-v1'
