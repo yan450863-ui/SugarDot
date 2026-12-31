@@ -33,6 +33,7 @@ import io.github.jackwener.dsh.core.model.RuleSpec
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.model.ruleIdOfSession
 import io.github.jackwener.dsh.core.platform.Notifications
+import io.github.jackwener.dsh.core.session.PermissionPresetChanged
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.core.skills.SUGARDIVE_SKILL
 import io.github.jackwener.dsh.core.skills.softwareSkillFor
@@ -596,6 +597,8 @@ class CapabilityHub @Inject constructor(
             // Our own cancellation (cancel / stop / deadline) propagates; a timeout inside the tool is a failure.
             currentCoroutineContext().ensureActive()
             ToolResult.error("failed", "The step timed out internally (${e.message}); check the current state before retrying.")
+        } catch (e: PermissionPresetChanged) {
+            ToolResult.error("not_authorized", "The conversation permission changed. The pending request was cancelled.")
         } catch (e: InvalidArgsException) {
             ToolResult.error(e.code, e.message ?: "invalid arguments")
         } catch (e: Exception) {

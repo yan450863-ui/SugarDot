@@ -153,8 +153,8 @@ interface SessionDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM events WHERE sessionId = :id AND seq >= 0)")
     suspend fun hasEngineHistory(id: String): Boolean
-    @Query("SELECT * FROM events WHERE sessionId = :id ORDER BY time, seq")
-    suspend fun events(id: String): List<EventEntity>
+    @Query("SELECT seq, type, time, json FROM events WHERE sessionId = :id ORDER BY time, seq")
+    fun eventCursor(id: String): android.database.Cursor
     @Query("DELETE FROM events WHERE sessionId = :id")
     suspend fun deleteEvents(id: String)
     /** How the newest runs of top-level conversations ended (诊断信息). */

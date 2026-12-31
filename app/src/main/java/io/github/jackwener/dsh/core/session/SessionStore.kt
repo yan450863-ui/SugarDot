@@ -152,7 +152,7 @@ class SessionStore @Inject constructor(
     private val jianBrowser: dagger.Lazy<JianBrowserClient>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> android.util.Log.e(TAG, "session task crashed", e) })
-    private val states = ConcurrentHashMap<String, MutableStateFlow<SessionLive>>()
+    private val states = SessionStates { sessionGrants.containsKey(it) }
     private val recoveryText by lazy { io.github.jackwener.dsh.core.readPromptDefaults(context, "recovery.json") }
     private fun recoveryPrompt(key: String) = APP_PROMPT_PREFIX + recoveryText.getString(key)
     private val loadLock = Mutex()
@@ -349,14 +349,17 @@ class SessionStore @Inject constructor(
     private suspend fun refreshPermissionDefaults() {
         presetLock.withLock {
             val default = settings.defaultPermission()
-            for ((id, state) in states) {
+            val changed = mutableListOf<SessionLive>()
+            for (state in states.values) {
                 val live = state.value
+                val id = live.sessionId
                 if (!usesLocalPermissionDefault(id, live.hostId) || live.presetOverride != null || live.preset == default) continue
                 state.update { it.copy(preset = default) }
-                syncActivePermission(state.value)
                 // Changing a global default must not approve an already displayed action.
                 revokeSessionApprovals(state.value)
+                changed.add(state.value)
             }
+            for (live in changed) syncActivePermission(live)
         }
     }
 
@@ -367,7 +370,7 @@ class SessionStore @Inject constructor(
         val entity = dao.get(sessionId)
         if (entity != null && entity.parentId == null) ownedRoots += sessionId
         // Parsing a long log (tool results included) is real work: never on the caller's (often Main) thread.
-        var events = dao.events(sessionId).let { rows -> withContext(Dispatchers.Default) { rows.map { it.toLogged() } } }
+        var events = dao.readHistory(sessionId)
         val checkpoint = checkpoints.read(sessionId)
         checkpoint?.partial?.takeUnless { it.settled(events) }?.let { partial ->
             val data = buildJsonObject { put("partialReply", partial.text); put("turn", partial.turn); put("step", partial.step) }
@@ -391,18 +394,24 @@ class SessionStore @Inject constructor(
         }
     }
 
-    private suspend fun mutate(sessionId: String, f: (SessionLive) -> SessionLive) {
-        val flow = flowOf(sessionId)
+    private suspend fun mutate(sessionId: String, f: (SessionLive) -> SessionLive) = mutate(flowOf(sessionId), f)
+
+    private suspend fun mutate(flow: MutableStateFlow<SessionLive>, f: (SessionLive) -> SessionLive) {
         val previous = flow.getAndUpdate(f)
         val s = flow.value
+        val sessionId = s.sessionId
         if (previous.running && !s.running && s.hostId == null) {
             endBrowserTask(sessionId)
             val displayOwner = sessionId.substringBefore('/')
             capabilities.releaseScreenAfterTurn(displayOwner) {
-                states.none { (id, state) -> id.substringBefore('/') == displayOwner && state.value.running && id !in deletedIds }
+                states.values.none { state ->
+                    val other = state.value
+                    other.running && other.sessionId.substringBefore('/') == displayOwner && other.sessionId !in deletedIds
+                }
             }
         }
         checkpoints.capture(s)
+        states.refresh(flow)
         reportQueue(s)
         taskStates.update { it + (sessionId to taskPhase(s)) }
         val st = when {
@@ -621,6 +630,7 @@ class SessionStore @Inject constructor(
     private fun takeQueued(sessionId: String, id: String, sendNow: Boolean): QueuedMessage? {
         val flow = states[sessionId] ?: return null
         val message = flow.takeQueued(id, sendNow)
+        states.refresh(flow)
         checkpoints.capture(flow.value); reportQueue(flow.value)
         return message
     }
@@ -676,6 +686,7 @@ class SessionStore @Inject constructor(
             android.util.Log.w(TAG, "steer into $sessionId refused: ${e.message}")
             val flow = flowOf(sessionId)
             val retry = flow.retryRefusedSteer(id)
+            states.refresh(flow)
             checkpoints.capture(flow.value); reportQueue(flow.value)
             if (retry) return !local.cancelling && local.stopEpoch.get() == epoch &&
                 prompt(sessionId, text, images = images, space = space)
@@ -746,7 +757,7 @@ class SessionStore @Inject constructor(
         if (dispatchPrompt(sessionId, local, epoch) {
             if (existing == null) presetLock.withLock {
                 if (dao.get(sessionId) == null) {
-                    val chosen = states.getValue(sessionId).value
+                    val chosen = checkNotNull(states[sessionId]).value
                     dao.upsert(SessionEntity(sessionId, initialTitle, now, now, ruleId, running = true,
                         preset = persistedPermission(chosen.presetOverride, chosen.preset, usesLocalPermissionDefault(sessionId, chosen.hostId) && ruleId == null),
                         modelProvider = ownModel?.provider, modelId = ownModel?.model, modelEffort = ownModel?.effort, hostId = chosen.hostId))
@@ -892,6 +903,9 @@ class SessionStore @Inject constructor(
             if (local != null && !appPrompt && ruleId == null && ruleIdOfSession(sessionId) == null) sendAccepted(gen)
             resumedIn[sessionId] = gen
             return true
+        } catch (e: PermissionPresetChanged) {
+            if (wasStopped()) return false
+            fail(sessionId, "permission", e.message.orEmpty(), null, retryText)
         } catch (e: RemoteException) {
             if (wasStopped()) return false
             fail(sessionId, RemoteErrors.KIND, RemoteErrors.message(context, e), e.kind.name, retryText)
@@ -1011,7 +1025,7 @@ class SessionStore @Inject constructor(
     }
 
     private suspend fun appendLocal(sessionId: String, type: String, data: JsonObject) {
-        flowOf(sessionId)
+        val flow = flowOf(sessionId)
         if (type == "app/error") {
             // One prompt attempt reports one error: the prompt's own failure and the engine-loss
             // callback can both describe the same crash. A retry is a new attempt and shows again.
@@ -1020,7 +1034,7 @@ class SessionStore @Inject constructor(
         }
         val e = LoggedEvent(localSeq.decrementAndGet(), type, System.currentTimeMillis(), data)
         if (dao.get(sessionId) != null) dao.insertEvent(EventEntity(sessionId, e.seq, type, data.toString(), e.time))
-        mutate(sessionId) { s -> if (s.events.any { it.seq == e.seq }) s else s.copy(events = s.events + e) }
+        mutate(flow) { s -> if (s.events.any { it.seq == e.seq }) s else s.copy(events = s.events + e) }
     }
 
     /** Set while this store stops the engine itself; the resulting channel close is not a crash. */
@@ -1110,7 +1124,7 @@ class SessionStore @Inject constructor(
     private suspend fun stopEngine() = stopRuntime(engine)
 
     private suspend fun stopRuntime(target: SdkEngine) {
-        val running = states.values.map { it.value }.filter { it.running && it.hostId == target.hostId }
+        val running = states.values.map { it.value }.filter { it.running && it.hostId == target.hostId }.toList()
         stopping = true
         try { target.stop() } finally { stopping = false }
         cancelPending(target.hostId)
@@ -1156,7 +1170,7 @@ class SessionStore @Inject constructor(
      */
     private suspend fun cancelPending(hostId: String?) {
         // Only the cards of that runtime's conversations (#51: another runtime's runs go on).
-        val own = states.values.map { it.value }.filter { it.hostId == hostId }
+        val own = states.values.map { it.value }.filter { it.hostId == hostId }.toList()
         own.forEach { cancelSessionRequests(it) }
     }
 
@@ -1215,8 +1229,8 @@ class SessionStore @Inject constructor(
             val actual = effectivePermission(preset, settings.defaultPermission())
             if (dao.get(sessionId) != null) dao.setPreset(sessionId, preset?.id)
             state.update { it.copy(preset = actual, presetOverride = preset) }
-            syncActivePermission(state.value)
             if (actual != live.preset) revokeSessionApprovals(state.value)
+            syncActivePermission(state.value)
         }
     }
 
@@ -1359,6 +1373,8 @@ class SessionStore @Inject constructor(
     // A preset change invalidates previous grants and pending cards, even after switching back.
     private fun revokeSessionApprovals(live: SessionLive) {
         sessionGrants.remove(live.sessionId)
+        systemPermissionRequests.revoke(live.sessionId)
+        states[live.sessionId]?.let(states::refresh)
         for (card in live.approvals) approvals[card.requestKey]?.complete(ApprovalOutcome.Reject)
     }
 
@@ -1758,11 +1774,13 @@ class SessionStore @Inject constructor(
                     // Keep a non-append surfaceOp (the pruner's `replace` of an old tool result): it is not a new result.
                     if (op == null || (op is JsonPrimitive && op.contentOrNull == "append")) d else JsonObject(d + (SURFACE_OP_KEY to op))
                 }
+                // Hold the flow across the insert. A reload afterwards would see this event as a duplicate.
+                val flow = flowOf(sessionId)
                 if (dao.get(sessionId) != null) dao.insertEvent(EventEntity(sessionId, seq, type, data.toString(), time))
                 else if (source.androidExtensions) noteBackgroundSession(sessionId)
                 val logged = LoggedEvent(seq, type, time, data)
                 var appended = false
-                mutate(sessionId) { s ->
+                mutate(flow) { s ->
                     appended = s.events.none { it.seq == seq }
                     if (!appended) s else s.copy(
                         events = s.events + logged,
@@ -1868,7 +1886,9 @@ class SessionStore @Inject constructor(
         return when (outcome) {
             ApprovalOutcome.AllowOnce -> "allowed-once"
             ApprovalOutcome.AllowSession -> if (allowSession) {
+                val flow = flowOf(sessionId)
                 sessionGrants.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(tool)
+                states.refresh(flow)
                 "allowed-once"
             } else "rejected"
             ApprovalOutcome.Reject -> "rejected"
@@ -2306,6 +2326,7 @@ class SessionStore @Inject constructor(
         val epoch = local?.stopEpoch?.get()
         val next = flow.takeNextWhenIdle()
         if (next != null) {
+            states.refresh(flow)
             checkpoints.capture(flow.value); reportQueue(flow.value)
             scope.launch { if (local == null || local.stopEpoch.get() == epoch) prompt(sessionId, next.text, space = next.space) }
             return
