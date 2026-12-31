@@ -461,6 +461,19 @@ class AgentScreen @Inject constructor(
         }
     }
 
+    internal suspend fun <T> withEditorFocus(sessionId: String, d: Int, block: suspend () -> T?): T? {
+        if (!canSwitchKeyboard(sessionId, d) || showsProtected(d)) return null
+        val service = slots[key(sessionId)]?.service ?: return null
+        return withContext(Dispatchers.IO) {
+            if (!runCatching { service.editorFocus(d, true) }.getOrDefault(false)) return@withContext null
+            try {
+                if (current(sessionId) == d && !userTookOver(sessionId)) block() else null
+            } finally {
+                runCatching { service.editorFocus(d, false) }
+            }
+        }
+    }
+
     internal suspend fun canSwitchKeyboard(sessionId: String, displayId: Int): Boolean {
         val slot = slots[key(sessionId)] ?: return false
         if (slot.userTookOver || !slot.valid() || slot.displayId != displayId || slot.flags?.let(DisplayTiers::ownFocus) != true) return false

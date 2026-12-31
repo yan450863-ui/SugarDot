@@ -236,6 +236,20 @@ class ScreenTools @Inject constructor(
         return optionalDiveHint { knowledge.firstVisitNotice(call.sessionId, pkg) }?.let { "\n\n$it" } ?: ""
     }
 
+    @androidx.annotation.RequiresApi(34)
+    private suspend fun <T> withEditor(call: CallContext, owner: BackgroundIme.Owner, action: suspend (BackgroundIme) -> T?): T? {
+        val service = svc()
+        fun connection() = BackgroundIme.current(service)?.takeIf { it.owner == owner }
+        connection()?.let { return action(it) }
+        if (owner.display == Display.DEFAULT_DISPLAY || service.windows.any {
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
+            } || service.snapshot().nodes.any { it.isEditable && it.isFocused }) return null
+        return agent.withEditorFocus(call.sessionId, owner.display) {
+            val ime = DiveWait(service.diveSignals).until(1050, 75, ::connection) { it != null }
+            if (ime == null) null else action(ime)
+        }
+    }
+
     private suspend fun screenshot(t: ScreenTarget): Bitmap? =
         if (t.agent) agent.frame(t.displayId)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
         else DshAccessibilityService.instance?.let { capture(it, t.displayId).bitmap }
@@ -730,7 +744,10 @@ class ScreenTools @Inject constructor(
                             return DirectMessage.Issue.BUTTON_WINDOW.result()
                         val editors = page.snap.nodes.filter { it.isEditable && it.windowId == window && it.packageName == pkg }
                         val draft = if (editors.isNotEmpty()) editors.singleOrNull()?.takeIf { it.isVisibleToUser && it.isEnabled && !it.isShowingHintText }?.let(TextInput::shownText)
-                            else if (Build.VERSION.SDK_INT >= 34) BackgroundIme.verifiedDraft(svc(), BackgroundIme.Owner(d, window, pkg)) else null
+                            else if (Build.VERSION.SDK_INT >= 34) {
+                                val owner = BackgroundIme.Owner(d, window, pkg)
+                                withEditor(call, owner) { BackgroundIme.verifiedDraft(svc(), owner) }
+                            } else null
                         if (draft == null) return DirectMessage.Issue.FIELD.result()
                         val size = metrics(d)
                         VisualChat.check(lines, size.widthPixels, size.heightPixels, hit.x, hit.y, draft, agent.label(pkg), chatSend.text)?.let { return it.result() }
@@ -790,7 +807,7 @@ class ScreenTools @Inject constructor(
 
         },
         object : ScreenTool("screen_type", Risk.write, true,
-            "Replace or append draft text. Never send chat by Enter. Search requires verified field and exact readback.", {
+            "Replace or append via screen_type even on voice rows or OCR-only fields. Omit node. Never use clipboard or Enter for chat. Search requires verified field and exact readback.", {
                 string("text", "", required = true)
                 string("node", "Editor ID or OCR ID inside one editor. Omit for a focused editor or keyboard switch without native nodes.")
                 bool("append", "")
@@ -857,13 +874,15 @@ class ScreenTools @Inject constructor(
                         return ToolResult.error("needs_user", "Sensitive page. Leave input to the user.")
                     if (VisualChat.voice(lines, size.widthPixels, size.heightPixels) != null) return voiceMode()
                     if (!allowIme()) return ToolResult.error("isolated_input_unavailable", "No independent local keyboard. Do not switch screens or use the clipboard.")
-                    val ime = BackgroundIme.current(service)?.takeUnless { it === previousIme } ?: return ToolResult.error("ime_unavailable",
-                        "Focus the visible input box with screen_tap and retry without node. No text entered.")
+                    val owner = BackgroundIme.Owner(d, window, pkg)
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
-                    val out = ime.write(service, BackgroundIme.Owner(d, window, pkg), text, append, null, hint) {
-                        allowIme() && service.snapshot(d).let { page -> page.windowId == window && page.packageName == pkg &&
-                            page.nodes.none { it.isEditable || it.isPassword } && page.inputTarget(context.packageName) == InputTarget.Missing }
-                    } ?: return ToolResult.error("ime_target_unconfirmed", "Could not confirm the isolated editor or existing draft. Nothing typed. Check the field with the user.")
+                    val out = withEditor(call, owner) { ime ->
+                        if (ime === previousIme) return@withEditor null
+                        ime.write(service, owner, text, append, null, hint) {
+                            allowIme() && service.snapshot(d).let { page -> page.windowId == window && page.packageName == pkg &&
+                                page.nodes.none { it.isEditable || it.isPassword } && page.inputTarget(context.packageName) == InputTarget.Missing }
+                        }
+                    } ?: return ToolResult.error("ime_unavailable", "Check focus and existing draft. Never use clipboard, change modes or move to main. If already focused, stop.")
                     if (out.fieldText == null) return ToolResult.error("input_unconfirmed", "Draft could not be verified. Nothing submitted. Do not repeat.")
                     return after(call, t, r.frame, "Verified draft via ${out.method}. If explicitly requested, verify the chat and tap Send by ID once. Never press Enter or retype.", watch)
                 }

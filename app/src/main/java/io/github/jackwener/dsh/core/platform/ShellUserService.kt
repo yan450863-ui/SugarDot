@@ -265,6 +265,28 @@ class ShellUserService : IShellService.Stub() {
 
     /** The keeper thread runs (guarded by [displays]). */
     private var keepingFocus = false
+    @Volatile private var editorUntil = 0L
+    private var editorDisplay = -1
+
+    // The keeper restores focus even when the client dies during an input call.
+    @Synchronized override fun editorFocus(displayId: Int, acquire: Boolean): Boolean = runCatching {
+        if (acquire) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val flags = displayFlags(displayId)
+            if (displayId <= 0 || flags < 0 || editorUntil > now || !DisplayTiers.ownFocus(flags) ||
+                !hasLocalIme(displayId) || focusedDisplay() != Display.DEFAULT_DISPLAY) return false
+            editorDisplay = displayId
+            editorUntil = now + 1800
+            taskManager.javaClass.getMethod("focusTopTask", Int::class.java).invoke(taskManager, displayId)
+            focusedDisplay() == displayId
+        } else {
+            if (editorDisplay != displayId) return false
+            editorUntil = 0
+            editorDisplay = -1
+            if (focusedDisplay() == displayId) focusMain()
+            true
+        }
+    }.onFailure { Log.w(TAG, "editor focus unavailable", it) }.getOrDefault(false)
 
     /** While an agent display with its own focus exists, keeps the user's screen the top focused display (see DisplayTiers.reclaimMainFocus). */
     private fun startFocusKeeper() {
@@ -278,7 +300,8 @@ class ShellUserService : IShellService.Stub() {
                 // A ROM without these task APIs for shell: stop (until the next display) instead of failing every poll.
                 // Did not take (nothing focusable on the main screen, e.g. under the keyguard): ask again later, not every poll.
                 val stuck = runCatching {
-                    DisplayTiers.reclaimMainFocus(focusedDisplay(), own, mainOn()) && run { focusMain(); focusedDisplay() in own }
+                    android.os.SystemClock.elapsedRealtime() >= editorUntil &&
+                        DisplayTiers.reclaimMainFocus(focusedDisplay(), own, mainOn()) && run { focusMain(); focusedDisplay() in own }
                 }.onFailure { Log.w(TAG, "focus keeper stopped", it) }
                 if (stuck.isFailure) { synchronized(displays) { keepingFocus = false }; return@Thread }
                 Thread.sleep(if (stuck.getOrDefault(false)) FOCUS_POLL_MS * 10 else FOCUS_POLL_MS)
