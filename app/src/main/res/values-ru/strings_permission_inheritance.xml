@@ -27,4 +27,11 @@
     <string name="process_tool_count">Инструменты</string>
     <string name="process_thought_count">Мысли</string>
     <string name="card_previous">Назад</string>
+    <string name="process_read_file">Прочитан файл %1$s</string>
+    <string name="process_edited_file">Изменён файл %1$s</string>
+    <string name="process_read_files">Прочитано файлов: %1$d</string>
+    <string name="process_edited_files">Изменено файлов: %1$d</string>
+    <string name="process_integration_used">Интеграция %1$s · Выполнено команд: %2$d</string>
+    <string name="process_method_calls">%1$s · Вызовов: %2$d</string>
+    <string name="process_reply_below">Далее — ответ</string>
 </resources>

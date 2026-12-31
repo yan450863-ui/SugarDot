@@ -50,7 +50,45 @@ enum class BodyKind { InOut, Terminal, Read, Search, Web, Screen, Gesture, Text,
 
 internal val Block.Tool.isImageView get() = name == "read_image" || name == "view_image"
 
+internal data class IntegrationCall(val server: String, val method: String)
+
+internal fun Block.Tool.integrationCall(): IntegrationCall? {
+    val (title, separator) = when {
+        name == "desktop_tool" -> ((args?.get("title") as? JsonPrimitive)?.contentOrNull ?: return null) to " · "
+        name.startsWith("mcp__") -> name.removePrefix("mcp__") to "__"
+        else -> return null
+    }
+    val server = title.substringBefore(separator)
+    val method = title.substringAfter(separator, "")
+    return if (server.isBlank() || method.isBlank()) null else IntegrationCall(server, method)
+}
+
+internal fun String.integrationLabel() = split('_', '-', ' ').filter { it.isNotBlank() }
+    .joinToString(" ") { it.replaceFirstChar { letter -> letter.titlecase() } }
+
+internal fun Block.Tool.filePaths(): List<String> {
+    val path = listOf("path", "file_path").firstNotNullOfOrNull {
+        (args?.get(it) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    } ?: return emptyList()
+    return path.lines().filter { it.isNotBlank() }.map { it.replace('\\', '/').removePrefix("./") }
+}
+
+internal fun fileActivity(name: String): Activity? = when (name) {
+    "read", "file_read" -> Activity.Read
+    "edit", "str_replace_editor", "write", "file_write" -> Activity.Edit
+    else -> null
+}
+
 object ToolPresentation {
+    internal fun fileTitle(context: Context, tools: List<Block.Tool>): String? {
+        val activity = fileActivity(tools.first().name) ?: return null
+        val read = activity == Activity.Read
+        val paths = tools.flatMap { it.filePaths().ifEmpty { return context.getString(activity.done) } }.distinct()
+        return if (paths.size == 1) context.getString(
+            if (read) R.string.process_read_file else R.string.process_edited_file, paths.single().substringAfterLast('/'))
+        else context.getString(if (read) R.string.process_read_files else R.string.process_edited_files, paths.size)
+    }
+
     fun info(name: String): ToolInfo = when (name) {
         "linux_output" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_linux_output, Activity.Other)
         "read_image", "view_image" -> ToolInfo(R.drawable.sugar_gallery, R.string.tool_view_image, Activity.Image, BodyKind.Read)
@@ -102,9 +140,12 @@ object ToolPresentation {
         "skill" -> ToolInfo(R.drawable.dsw_skill_outline, R.string.tool_skill, Activity.Other, BodyKind.InOut)
         // Activates tool definitions on demand (issue #36).
         "load_tools" -> ToolInfo(R.drawable.dsw_apps_add_outline, R.string.tool_load_tools, Activity.Other, BodyKind.InOut)
-        else -> if ("agent" in name || name == "send_message" || name.startsWith("team_task_"))
-            ToolInfo(R.drawable.dsw_users_outline, R.string.tool_subagent, Activity.Subagent, BodyKind.InOut)
-        else ToolInfo(R.drawable.dsw_sparkle, R.string.tool_generic, Activity.Other, BodyKind.InOut)
+        else -> when {
+            name.startsWith("mcp__") -> ToolInfo(R.drawable.dsw_cordis_plugin_outline, R.string.tool_generic, Activity.Other)
+            "agent" in name || name == "send_message" || name.startsWith("team_task_") ->
+                ToolInfo(R.drawable.dsw_users_outline, R.string.tool_subagent, Activity.Subagent, BodyKind.InOut)
+            else -> ToolInfo(R.drawable.dsw_sparkle, R.string.tool_generic, Activity.Other, BodyKind.InOut)
+        }
     }
 
     @StringRes private fun titleOf(name: String): Int = when (name) {
@@ -175,7 +216,8 @@ object ToolPresentation {
         val a = t.args ?: return t.arguments.take(80).ifBlank { null }
         return when (t.name) {
             "bash", "pwsh", "shell", "shell_exec", "linux_shell", "linux_exec", "adb_shell", "termux_run" -> a.str("command")?.lineSequence()?.firstOrNull()
-            "read", "write", "edit", "str_replace_editor", "read_image", "view_image" -> a.str("path") ?: a.str("file_path") ?: a.str("image_path")
+            "read", "write", "edit", "str_replace_editor", "read_image", "view_image", "file_read", "file_write" ->
+                a.str("path") ?: a.str("file_path") ?: a.str("image_path") ?: a.str("paths")
             "grep", "glob" -> a.str("pattern") ?: a.str("query")
             "web_search" -> a.str("query")
             "web_fetch" -> a.str("url")
@@ -208,7 +250,7 @@ object ToolPresentation {
             "sound_mode" -> a.str("mode")
             "media_control" -> a.str("action")
             "contacts_search", "app_list", "file_search" -> a.str("query")
-            "file_list", "file_stat", "file_read", "file_write", "file_mkdir", "file_delete" -> a.str("path") ?: a.str("paths")
+            "file_list", "file_stat", "file_mkdir", "file_delete" -> a.str("path") ?: a.str("paths")
             "file_move" -> listOfNotNull(a.str("path") ?: a["paths"]?.toString(), a.str("dest")).joinToString(" → ")
             "rule_create", "rule_update" -> (a["rule"] as? JsonObject)?.str("name") ?: a.str("id")
             "setting_put" -> listOfNotNull(a.str("namespace"), a.str("key")).joinToString(".")

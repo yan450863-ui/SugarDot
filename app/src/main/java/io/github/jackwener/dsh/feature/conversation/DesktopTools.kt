@@ -26,7 +26,16 @@ private fun DesktopTool.displayBlock(key: String): Block.Tool {
         "search" -> "grep" to "pattern"
         else -> "desktop_tool" to "title"
     }
-    val args = buildJsonObject { put(field, detail.ifBlank { title }) }
+    val args = buildJsonObject {
+        // A read's title is the file name, its detail is the shell command.
+        if (kind == "read" && title.isNotBlank()) {
+            put("path", title)
+            if (detail.isNotBlank()) put("command", detail)
+        } else if (kind == "tool" && title.isNotBlank()) {
+            put("title", title)
+            if (detail.isNotBlank()) put("detail", detail)
+        } else put(field, detail.ifBlank { title })
+    }
     val state = when {
         status == "running" -> ToolState.Running
         status == "rejected" -> ToolState.Rejected
@@ -68,8 +77,8 @@ internal fun DesktopProcessSummary(row: DesktopReplyRow, active: List<DesktopToo
     val turn = remember(row, streaming, active) { row.displayTurn(streaming, active) }
     val groups = remember(turn.key) { mutableStateMapOf<String, Boolean>() }
     val expanded = groups.toMap()
-    val projected = remember(turn, expanded, open) {
-        buildList { appendProcessRows(turn, turn.blocks, !row.processOnly, expanded + (processExpansionKey(turn) to open)) }
+    val projected = remember(turn, expanded, open, row.hasBody) {
+        buildList { appendProcessRows(turn, turn.blocks, row.hasBody, expanded + (processExpansionKey(turn) to open)) }
     }
     projected.forEach { item -> key(item.key) {
         if (item is ConversationRow.Text) {

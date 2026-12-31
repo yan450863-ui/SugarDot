@@ -62,6 +62,12 @@ import kotlinx.serialization.json.contentOrNull
 
 private val Pretty = Json { prettyPrint = true }
 
+private fun ToolInfo.processIcon(integration: IntegrationCall?) = when {
+    integration != null -> R.drawable.dsw_cordis_plugin_outline
+    activity == Activity.Command -> R.drawable.sugar_command_symbol
+    else -> icon
+}
+
 internal enum class SugarActivity(val candy: SugarCandy, val glyph: Int) {
     Thinking(SugarCandy.Think, R.drawable.dsw_ellipsis_outline),
     Tool(SugarCandy.Tool, R.drawable.dsw_settings_outline),
@@ -106,7 +112,7 @@ internal fun ProcessItem(grouped: Boolean = false, content: @Composable () -> Un
         val x = 8.dp.toPx()
         drawLine(line, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
     }.padding(start = 22.dp)
-    Box(Modifier.fillMaxWidth().then(indent).padding(vertical = 2.dp)) {
+    Box(Modifier.fillMaxWidth().then(indent)) {
         content()
     }
 }
@@ -137,23 +143,25 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
 fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, grouped: Boolean = false) {
     val context = LocalContext.current
     val info = remember(t.name) { ToolPresentation.info(t.name) }
+    val integration = t.integrationCall()
     var open by rememberSaveable(t.key) { mutableStateOf(false) }
     val toolSummary = remember(t.name, t.arguments, t.state, t.error, context) { ToolPresentation.summary(context, t) }
     val duration = t.endTime?.takeIf { it >= t.startTime }?.let { Fmt.shortDuration(it - t.startTime) }
     val command = if (info.body == BodyKind.Terminal) remember(t) { TurnCommandResult.from(t).state } else null
     val compactTitle = when {
         grouped || t.state != ToolState.Done -> null
+        integration != null -> stringResource(R.string.process_integration_used, integration.server.integrationLabel(), 1)
         t.isImageView -> stringResource(R.string.images_viewed, 1)
         command == TurnCommandState.PASSED || command == TurnCommandState.UNKNOWN ->
             if (duration == null) stringResource(R.string.command_finished)
             else stringResource(R.string.command_finished_in, duration.replace(".0s", "s"))
-        else -> null
+        else -> ToolPresentation.fileTitle(context, listOf(t))
     }
     val summary = when (t.state) {
         ToolState.Error -> t.error ?: toolSummary
         ToolState.Rejected -> listOfNotNull(stringResource(R.string.tool_rejected), toolSummary).joinToString(" · ")
         ToolState.Stopped -> stringResource(R.string.tool_stopped)
-        else -> toolSummary
+        else -> if (integration == null) toolSummary else null
     }
     // Directory listing off the main thread (one per tool row).
     val shots by androidx.compose.runtime.produceState(emptyList<java.io.File>(), sessionId, t.callId, t.state) {
@@ -165,9 +173,10 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, gro
             ToolState.Error -> stringResource(R.string.sugar_status_failed) + (summary?.let { " · $it" } ?: "")
             else -> summary
         }
-        SugarActivityRow(info.sugarActivity(), compactTitle ?: stringResource(info.title),
+        val title = compactTitle ?: integration?.method?.integrationLabel() ?: stringResource(info.title)
+        SugarActivityRow(info.sugarActivity(), title,
             if (compactTitle == null) status else null, open, { onDisclosure(); open = !open },
-            icon = if (t.isImageView) R.drawable.sugar_gallery else info.sugarActivity().processKind.icon) {
+            icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1) {
             if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = ChatPalette.processInk)
             if (duration != null && compactTitle == null) Text(duration, style = DshType.xxs12, color = ChatPalette.processInk, maxLines = 1)
         }
@@ -214,7 +223,7 @@ private fun ToolBody(t: Block.Tool, kind: BodyKind) {
                 Text(listOfNotNull(stringResource(label), code).joinToString(" · "), style = DshType.xxs12m, color = ChatPalette.processInk)
             }
         }
-        BodyKind.Read -> CodeCard(remember(out) { numbered(out, 8) }, label = t.args?.str("path") ?: t.args?.str("file_path"))
+        BodyKind.Read -> CodeCard(remember(out) { numbered(out, 8) }, label = t.args?.str("command") ?: t.args?.str("path") ?: t.args?.str("file_path"))
         BodyKind.Search, BodyKind.Web, BodyKind.Text -> if (out.isNotBlank()) CodeCard(out, label = stringResource(ToolPresentation.info(t.name).title))
         BodyKind.Screen -> if (out.isNotBlank()) Text(out.take(400), style = DshType.xs13, color = ChatPalette.processInk)
         BodyKind.Gesture -> {
@@ -237,19 +246,21 @@ private fun numbered(text: String, window: Int): String {
 }
 
 @Composable
-internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, onToggle: () -> Unit) {
+internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, method: String? = null, onToggle: () -> Unit) {
     val info = ToolPresentation.info(tools.first().name)
-    val image = tools.first().isImageView
+    val integration = tools.first().integrationCall()
     val label = when {
-        image -> stringResource(R.string.images_viewed, tools.size)
+        method != null -> stringResource(R.string.process_method_calls, method.integrationLabel(), tools.size)
+        integration != null -> stringResource(R.string.process_integration_used, integration.server.integrationLabel(), tools.size)
+        tools.first().isImageView -> stringResource(R.string.images_viewed, tools.size)
         info.activity == Activity.Command -> stringResource(R.string.commands_ran, tools.size)
         info.activity == Activity.Search || info.activity == Activity.WebSearch -> stringResource(R.string.searches_run, tools.size)
-        else -> stringResource(info.title) + " × " + tools.size
+        else -> ToolPresentation.fileTitle(LocalContext.current, tools) ?: (stringResource(info.title) + " × " + tools.size)
     }
     val elapsed = if (tools.first().name == "linux_output" && tools.all { (it.endTime ?: -1L) >= it.startTime })
         Fmt.shortDuration(tools.sumOf { requireNotNull(it.endTime) - it.startTime }) else null
     SugarActivityRow(info.sugarActivity(), label, summary = elapsed, expanded = expanded, onToggle = onToggle,
-        icon = if (image) R.drawable.sugar_gallery else info.sugarActivity().processKind.icon)
+        icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1)
 }
 
 /** Compaction row (dsh CompactionItem). */
@@ -319,7 +330,7 @@ internal fun SugarActivityRow(
     }
     val ink = ChatPalette.processInk
     val text = if (summary.isNullOrBlank()) title else "$title  $summary"
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(disclosure).padding(vertical = 3.dp),
+    Row(Modifier.fillMaxWidth().then(disclosure).heightIn(min = 32.dp).padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically) {
         ProcessGlyph(icon, ink)
         Text(text, Modifier.weight(1f, fill = false).padding(start = 8.dp), style = DshType.s14, color = ink,

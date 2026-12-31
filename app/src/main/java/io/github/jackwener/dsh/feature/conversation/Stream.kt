@@ -341,7 +341,7 @@ internal fun ChatStream(
                         else if (user.seq < 0 && turn.error?.retryText != null) OutgoingBubble(user.text, true, pauseFollowing)
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
-                    is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step ->
+                    is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step, is ConversationRow.ReplyDivider ->
                         TurnProcessRow(row, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing) { key, open -> expanded[key] = open }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
@@ -508,8 +508,16 @@ internal fun TurnProcessRow(
             }) else null
             TurnHeader(turn, row.process, row.expanded, onToggle, changes)
         }
-        is ConversationRow.Group -> ProcessItem {
-            StepGroupHeader(row.tools, row.expanded) {
+        is ConversationRow.ReplyDivider -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val ink = ChatPalette.processInk
+            val line = Modifier.weight(1f).height(Hairline).background(ink.copy(alpha = .22f))
+            Spacer(line)
+            Text(stringResource(R.string.process_reply_below), style = DshType.xxs12, color = ink)
+            Spacer(line)
+        }
+        is ConversationRow.Group -> ProcessItem(grouped = row.method != null) {
+            StepGroupHeader(row.tools, row.expanded, row.method) {
                 onDisclosure()
                 toggle(row.expansionKey, !row.expanded)
             }
@@ -518,7 +526,7 @@ internal fun TurnProcessRow(
             when (val block = row.block) {
                 is Block.Compaction -> CompactionRow(block, onDisclosure)
                 is Block.Notice -> if (block.kind == LLM_RETRY) ReconnectNotice(block, onDisclosure) else NoticeRow(block)
-                is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure) }
+                is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure, initiallyOpen = true) }
                 is Block.Tool -> ToolRow(block, sessionId, onDisclosure, row.grouped)
                 else -> Unit
             }

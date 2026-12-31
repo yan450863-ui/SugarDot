@@ -150,6 +150,43 @@ class ConversationRowsTest {
         assertEquals(tools, opened.filterIsInstance<ConversationRow.Step>().map { it.block })
     }
 
+    @Test fun editsAndWritesFoldUntilNarrationFailureOrAnActiveCall() {
+        val edits = listOf("edit", "file_write", "write", "str_replace_editor").mapIndexed { i, name ->
+            tool(i).copy(name = name, args = JsonObject(mapOf("path" to kotlinx.serialization.json.JsonPrimitive("协作.md"))))
+        }
+        val failure = edits.first().copy(key = "failure", state = ToolState.Error)
+        val active = edits.last().copy(key = "active", state = ToolState.Running)
+        val blocks = edits.take(2) + Block.Text("note", "检查", false) + edits.drop(2) + failure + active
+        val turn = conversation(true).turns.single().copy(blocks = blocks)
+        val rows = conversationRows(Conversation(listOf(turn)), emptyMap())
+        assertEquals(listOf(edits.take(2), edits.drop(2)), rows.filterIsInstance<ConversationRow.Group>().map { it.tools })
+        assertEquals(listOf(failure, active), rows.filterIsInstance<ConversationRow.Step>().map { it.block })
+    }
+
+    @Test fun previewFoldsSummaryAndToolsAtFirstBodyAndKeepsManualExpansionThroughSettlement() {
+        val turn = conversation(true).turns.single().copy(blocks = listOf(Block.Text("note", "进度", false), tool(1)))
+        val preview = AssistantReplyPreview("a", 1, 2, publicSummary = "摘要")
+        val base = Conversation(listOf(turn))
+        val cache = ConversationRowCache()
+        val before = cache.project(Projector.withAssistantPreview(base, preview), emptyMap())
+        assertTrue(header(before).expanded)
+        assertTrue(before.none { it is ConversationRow.ReplyDivider })
+        val live = Projector.withAssistantPreview(base, preview.copy(text = "正文"))
+        val done = Conversation(listOf(turn.copy(status = TurnStatus.Completed, blocks = turn.blocks +
+            Block.Reasoning("summary", "摘要") + Block.Text("final", "正文", false))))
+        for (conv in listOf(live, done)) {
+            val folded = cache.project(conv, emptyMap())
+            assertFalse(header(folded).expanded)
+            assertEquals(listOf("正文"), folded.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+            assertTrue(folded.none { it is ConversationRow.ReplyDivider || it is ConversationRow.Step })
+            val open = cache.project(conv, mapOf(processExpansionKey(turn) to true))
+            assertEquals(reply(folded).key, reply(open).key)
+            assertEquals(listOf("进度", "正文"), open.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+            assertEquals(2, open.filterIsInstance<ConversationRow.Step>().size)
+            assertEquals(open.filterIsInstance<ConversationRow.ReplyDivider>().single(), open[open.indexOf(reply(open)) - 1])
+        }
+    }
+
     @Test fun imageViewsShareOneGroupSeparateFromAdjacentReads() {
         val tools = listOf("read", "read_image", "view_image", "file_read")
             .mapIndexed { index, name -> tool(index).copy(name = name) }
@@ -334,13 +371,15 @@ class ConversationRowsTest {
             assertEquals(before.key, message.key)
             assertFalse(message.isReply)
             val withAnswer = rows(working + Block.Text("answer", "Done", false), open)
-            assertEquals(listOf("Checking files", "Done"), withAnswer.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+            assertEquals(if (open) listOf("Checking files", "Done") else listOf("Done"),
+                withAnswer.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+            assertEquals(open, withAnswer.any { it is ConversationRow.ReplyDivider })
             assertEquals("Done", reply(withAnswer).block.text)
         }
     }
 
-    @Test fun runningProcessIsVisibleUntilCompletionAndGroupsKeepTheirKeys() {
-        val running = conversation(true)
+    @Test fun runningProcessIsVisibleUntilReplyAndGroupsKeepTheirKeys() {
+        val running = Conversation(listOf(conversation(true).turns.single().let { it.copy(blocks = it.blocks.dropLast(1)) }))
         val completed = conversation(false)
         val runningKey = processExpansionKey(running.turns.single())
         val defaults = conversationRows(running, emptyMap())
@@ -348,7 +387,7 @@ class ConversationRowsTest {
         val liveGroup = defaults.filterIsInstance<ConversationRow.Group>().single()
         assertFalse(liveGroup.expanded)
         assertTrue(defaults.filterIsInstance<ConversationRow.Step>().any { it.block.key == "reason" })
-        assertEquals("reply", defaults.filterIsInstance<ConversationRow.Text>().single().block.text)
+        assertTrue(defaults.none { it is ConversationRow.ReplyDivider || it is ConversationRow.Text })
         val foldedLive = conversationRows(running, mapOf(runningKey to false))
         val folded = conversationRows(completed, emptyMap())
         val groupKey = "${completed.turns.single().key}/group/k1"
@@ -404,7 +443,7 @@ class ConversationRowsTest {
         assertTrue(open.last() is ConversationRow.Footer)
     }
 
-    @Test fun openingCompletedProcessShowsAll24CallsWithoutASecondDisclosure() {
+    @Test fun completedReadsStayCompactAndRetainAll24Calls() {
         val events = mutableListOf<LoggedEvent>()
         fun event(type: String, json: String) {
             val seq = events.size + 1L
@@ -421,11 +460,13 @@ class ConversationRowsTest {
         val conv = Projector.conversation(events, running = false)
         val cache = ConversationRowCache()
         val folded = cache.project(conv, emptyMap())
-        assertEquals(24, header(folded).process.size)
+        assertEquals(24, header(folded).process.count { it is Block.Tool })
         assertFalse(folded.any { it is ConversationRow.Step || it is ConversationRow.Group })
-        val rows = cache.project(conv, mapOf(processExpansionKey(conv.turns.single()) to true))
-        assertFalse(rows.any { it is ConversationRow.Group })
+        val open = mapOf(processExpansionKey(conv.turns.single()) to true)
+        val group = cache.project(conv, open).filterIsInstance<ConversationRow.Group>().single()
+        val rows = cache.project(conv, open + (group.key to true))
         val calls = rows.filterIsInstance<ConversationRow.Step>().map { it.block as Block.Tool }
+        assertEquals(24, calls.size)
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
         assertEquals(listOf("Checking files", "Done"), rows.filterIsInstance<ConversationRow.Text>().map { it.block.text })
         assertEquals(folded, cache.project(conv, emptyMap()))
@@ -437,7 +478,7 @@ class ConversationRowsTest {
         val live = conversation(true).turns.single().copy(blocks = blocks)
         val done = live.copy(status = TurnStatus.Completed, endTime = 1)
         fun rows(turn: Turn, expansion: Map<String, Boolean>) = conversationRows(Conversation(listOf(turn)), expansion)
-        val running = rows(live, emptyMap())
+        val running = rows(live, mapOf(processExpansionKey(live) to true))
         val liveGroups = running.filterIsInstance<ConversationRow.Group>()
         assertEquals(listOf(blocks.first()), running.filterIsInstance<ConversationRow.Step>().map { it.block })
         val doneGroups = rows(done, mapOf(processExpansionKey(done) to true)).filterIsInstance<ConversationRow.Group>()
@@ -455,12 +496,12 @@ class ConversationRowsTest {
             })
         }
         val folded = rows(done, opened)
-        assertEquals(blocks.filterNot { it is Block.Text }, header(folded).process)
+        assertEquals(blocks.dropLast(1), header(folded).process)
         assertFalse(folded.any { it is ConversationRow.Step || it is ConversationRow.Group })
         val text = folded.filterIsInstance<ConversationRow.Text>()
-        assertEquals(listOf("Starting", "Checking", "Done"), text.map { it.block.text })
+        assertEquals(listOf("Done"), text.map { it.block.text })
         assertEquals("Done", reply(folded).block.text)
-        assertEquals(running.filterIsInstance<ConversationRow.Text>().map { it.key }, text.map { it.key })
+        assertEquals(reply(running).key, reply(folded).key)
     }
 
     @Test fun completedWebProcessCanExpandWhenTheProviderReusesACallId() {
@@ -513,12 +554,15 @@ class ConversationRowsTest {
         val step = before.filterIsInstance<ConversationRow.Step>().single()
         assertTrue(step.live)
         val during = rows(thought, Block.Text("answer", "reply", false))
-        assertTrue(header(during).expanded)
+        assertFalse(header(during).expanded)
         assertFalse(during.any { it is ConversationRow.Outcome })
-        val previous = during.filterIsInstance<ConversationRow.Step>().single()
+        assertTrue(during.none { it is ConversationRow.Step || it is ConversationRow.ReplyDivider })
+        val opened = conversationRows(Conversation(listOf(turn.copy(blocks = listOf(thought, reply(during).block)))),
+            mapOf(processExpansionKey(turn) to true))
+        val previous = opened.filterIsInstance<ConversationRow.Step>().single()
         assertEquals(step.key, previous.key)
         assertFalse(previous.live)
-        assertTrue(during.indexOf(previous) < during.indexOf(reply(during)))
+        assertTrue(opened[opened.indexOf(reply(opened)) - 1] is ConversationRow.ReplyDivider)
         assertEquals("reply", reply(during).block.text)
     }
 
@@ -527,6 +571,8 @@ class ConversationRowsTest {
         val rows = conversationRows(conv, emptyMap())
         assertEquals(listOf("Header", "Text", "Outcome", "Footer"), rows.map { it.javaClass.simpleName })
         assertFalse(header(rows).hasProcess)
+        assertTrue(conversationRows(conv, mapOf(processExpansionKey(conv.turns.single()) to true))
+            .none { it is ConversationRow.ReplyDivider })
     }
 
     @Test fun processCountsClassifyCommandsSeparatelyFromOrdinaryTools() {

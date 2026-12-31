@@ -54,9 +54,11 @@ internal sealed interface ConversationRow {
         override val key = "$expansionKey/header"
         val hasProcess get() = process.isNotEmpty()
     }
-    data class Group(override val turn: Turn, val tools: List<Block.Tool>, val expanded: Boolean, val expansionKey: String) : ConversationRow {
+    data class Group(override val turn: Turn, val tools: List<Block.Tool>, val expanded: Boolean, val expansionKey: String,
+                     val method: String? = null) : ConversationRow {
         override val key = expansionKey
     }
+    data class ReplyDivider(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/reply-divider" }
     data class Step(override val turn: Turn, val block: Block, val live: Boolean, val grouped: Boolean) : ConversationRow {
         override val key = "${turn.key}/block/${block.key}"
     }
@@ -75,6 +77,10 @@ internal fun processExpansionKey(turn: Turn) = "${turn.key}/process"
 // Never fold active calls, failures, progress messages or system notices.
 private fun Block.foldKey(): String? {
     if (this !is Block.Tool || state != ToolState.Done) return null
+    integrationCall()?.let { return "integration/${it.server}" }
+    fileActivity(name)?.let { return it.name }
+    if (name == "file_list" || name == "file_stat") return name
+    if (name == "desktop_tool") return "desktop/${args?.get("title")}"
     if (name == "linux_output") return args?.get("job_id")?.let { "linux_output/$it" }
     val info = ToolPresentation.info(name)
     val canFold = when (info.body) {
@@ -154,7 +160,7 @@ private fun MutableList<ConversationRow>.appendTurn(
     val directory = change?.text ?: previousDirectory
     val running = turn.status == TurnStatus.Running
     if (turn.user != null) add(ConversationRow.User(turn))
-    // Keep earlier messages visible when tools arrive. Only the final reply owns its artifacts.
+    // The live preview becomes a process message if another tool follows it.
     val replies = if (running) {
         val start = turn.blocks.indexOfLast { it !is Block.Text } + 1
         turn.blocks.subList(start, turn.blocks.size).filterIsInstance<Block.Text>()
@@ -164,7 +170,7 @@ private fun MutableList<ConversationRow>.appendTurn(
         val replyKeys = replies.mapTo(hashSetOf()) { it.key }
         turn.blocks.filterNot { it is Block.Text && it.key in replyKeys }
     }
-    var ordinal = appendProcessRows(turn, process, replies.isNotEmpty(), expanded)
+    var ordinal = appendProcessRows(turn, process, replies.any { it.text.isNotBlank() }, expanded)
     replies.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory, ordinal = ordinal++)) }
     if (!running) add(ConversationRow.Outcome(turn, directory))
     add(ConversationRow.Footer(turn, directory))
@@ -178,13 +184,14 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
 ): Int {
     val running = turn.status == TurnStatus.Running
     val processKey = processExpansionKey(turn)
-    val open = expanded[processKey] ?: running
-    val steps = if (running) process else process.filterNot { it is Block.Text }
-    val hasHeader = if (turn.status == TurnStatus.Steered) steps.isNotEmpty()
+    val open = expanded[processKey] ?: (!hasReply && (running || process.any { it is Block.Text }))
+    val hasHeader = if (turn.status == TurnStatus.Steered) process.isNotEmpty()
         else process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
     if (hasHeader) {
-        add(ConversationRow.Header(turn, open, steps))
+        add(ConversationRow.Header(turn, open, process))
     }
+    // Hidden commentary still occupies its text slot, so disclosure never rekeys the reply.
+    if (!open) return process.count { it is Block.Text }
     var ordinal = 0
     var position = 0
     while (position < process.size) {
@@ -194,21 +201,33 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
             continue
         }
-        if (!open) continue
         val activity = block.foldKey()
         if (activity != null) {
             while (position < process.size && process[position].foldKey() == activity) position++
         }
         if (position - start > 1) {
             val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
-            // A single finished run already has a disclosure on the turn header.
-            if (running || tools.size != steps.size) {
-                val key = "${turn.key}/group/${block.key}"
+            val first = tools.first()
+            val integration = first.integrationCall()
+            val key = "${turn.key}/group/${block.key}"
+            if (running || tools.size != process.size || integration != null || first.isImageView || fileActivity(first.name) != null) {
                 val show = expanded[key] == true
                 add(ConversationRow.Group(turn, tools, show, key))
                 if (!show) continue
             }
-            tools.forEach { add(ConversationRow.Step(turn, it, live = false, grouped = true)) }
+            if (integration == null) {
+                tools.forEach { add(ConversationRow.Step(turn, it, live = false, grouped = true)) }
+                continue
+            }
+            for ((method, calls) in tools.groupBy { it.integrationCall()!!.method }) {
+                if (calls.size > 1) {
+                    val methodKey = "$key/method/$method"
+                    val visible = expanded[methodKey] == true
+                    add(ConversationRow.Group(turn, calls, visible, methodKey, method))
+                    if (!visible) continue
+                }
+                calls.forEach { add(ConversationRow.Step(turn, it, live = false, grouped = true)) }
+            }
         } else {
             val live = running && when (block) {
                 is Block.Tool -> block.state == ToolState.Running
@@ -219,5 +238,6 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             add(ConversationRow.Step(turn, block, live, grouped = false))
         }
     }
+    if (hasReply && process.isNotEmpty()) add(ConversationRow.ReplyDivider(turn))
     return ordinal
 }
