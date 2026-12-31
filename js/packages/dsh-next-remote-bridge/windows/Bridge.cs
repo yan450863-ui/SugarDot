@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.21")]
+[assembly: AssemblyVersion("1.13.0.22")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");

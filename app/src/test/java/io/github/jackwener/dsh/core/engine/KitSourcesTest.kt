@@ -15,24 +15,9 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class KitSourcesTest {
-    @Test fun onlyMissingModuleUsesPreviousRelease() {
-        val calls = mutableListOf<String>()
-        val json = atomModuleIndex(KitSources.FILE) { url, _ ->
-            calls += url
-            when (url) {
-                ATOM_INDEX -> """{"tag_name":"v4.2.1","prerelease":false}"""
-                "$ATOM_ASSETS/v4.2.1/${KitSources.FILE}" -> throw UpdateHttpException(404, true)
-                else -> "signed index"
-            }
-        }
-        assertEquals("signed index", json)
-        assertEquals("$ATOM_ASSETS/v4.2.0/${KitSources.FILE}", calls.last())
-        assertThrows(UpdateHttpException::class.java) {
-            moduleIndex("latest", "previous") { url, _ ->
-                assertEquals("latest", url)
-                throw UpdateHttpException(403, true)
-            }
-        }
+    @Test fun kitSourcesAreIndependentOfAppReleases() {
+        assertEquals("https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.0/android-kit-v2.json", KitSources.INDEX)
+        assertEquals("$ATOM_ASSETS/v4.2.0/android-kit-v2.json", KitSources.MIRROR)
     }
 
     @get:Rule val temp = TemporaryFolder()

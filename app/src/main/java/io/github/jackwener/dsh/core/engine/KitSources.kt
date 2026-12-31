@@ -26,7 +26,8 @@ internal data class KitSources(val revision: Int, val parts: Map<String, Release
     companion object {
         const val BASE = 2
         const val FILE = "android-kit-v2.json"
-        const val INDEX = "https://github.com/yan450863-ui/SugarDot/releases/latest/download/$FILE"
+        const val INDEX = "https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.0/$FILE"
+        const val MIRROR = "$ATOM_ASSETS/v4.2.0/$FILE"
         private val hosts = setOf("dl.google.com", "downloads.gradle.org", "services.gradle.org", "deb.debian.org",
             "mirrors.tuna.tsinghua.edu.cn", "github.com")
         private val digest = Regex("[0-9a-f]{64}")
@@ -71,21 +72,6 @@ internal data class KitSources(val revision: Int, val parts: Map<String, Release
 
 internal class KitAppUpdateRequired : IOException("请先更新 SugarDot，再更新编程工具。")
 
-internal fun moduleIndex(url: String, previous: String, request: (String, String) -> String): String = try {
-    request(url, "application/octet-stream")
-} catch (e: UpdateHttpException) {
-    if (e.code != 404 || url == previous) throw e
-    request(previous, "application/octet-stream")
-}
-
-internal fun atomModuleIndex(file: String, request: (String, String) -> String): String {
-    val release = Json.parseToJsonElement(request(ATOM_INDEX, "application/json")).jsonObject
-    val tag = release.getValue("tag_name").jsonPrimitive.content
-    require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")) && release["prerelease"] == JsonPrimitive(false))
-    require((release["draft"] ?: JsonPrimitive(false)) == JsonPrimitive(false))
-    return moduleIndex("$ATOM_ASSETS/$tag/$file", "$ATOM_ASSETS/v4.2.0/$file", request)
-}
-
 internal object KitDownload {
     private fun directory(context: Context) = File(context.cacheDir, "android-kit-download")
     fun clear(context: Context) = LinuxFsOps.removeTree(directory(context))
@@ -95,12 +81,11 @@ internal object KitDownload {
         val keys = updateSigningKeys(context)
         fun verify(raw: String) = KitSources.verify(raw, keys, base, BuildConfig.VERSION_CODE)
         try {
-            val previous = KitSources.INDEX.replace("/latest/download/", "/download/v4.2.0/")
-            return verify(moduleIndex(KitSources.INDEX, previous, net::text))
+            return verify(net.text(KitSources.INDEX, "application/octet-stream"))
         } catch (e: KitAppUpdateRequired) { throw e }
         catch (_: Exception) { /* Try the second official repository with the same signature check. */ }
         try {
-            return verify(atomModuleIndex(KitSources.FILE, net::text))
+            return verify(net.text(KitSources.MIRROR, "application/octet-stream"))
         } catch (e: KitAppUpdateRequired) { throw e }
         catch (e: Exception) { throw IOException("无法获取有效的编程工具更新清单，请稍后重试。", e) }
     }

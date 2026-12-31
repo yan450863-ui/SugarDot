@@ -194,40 +194,41 @@ partial class Bridge {
         Caption(panel,"Windows 版   "+AppVersion,380,414,192,36,9,gray).TextAlign=ContentAlignment.MiddleRight;
         panel.ResumeLayout();
     }
-    const string Releases="https://github.com/yan450863-ui/SugarDot/releases/latest";
-    static Version ReleaseVersion(string body){
-        var match=Regex.Match(body,@"(?:桌面连接助手|糖点连接助手|SugarDotBridge(?:\.exe)?)\s*[vV]?([0-9]+(?:\.[0-9]+){3})\b");
-        Version result;return match.Success && Version.TryParse(match.Groups[1].Value,out result)?result:null;
-    }
+    const string ReleaseBase="https://github.com/yan450863-ui/SugarDot/releases/tag/";
+    string Releases=ReleaseBase+"v4.2.1";
     Button updateButton;
-    static Version CheckRelease(){
+    public class ReleaseInfo { public string version{get;set;} public string tag{get;set;} }
+    static ReleaseInfo CheckRelease(){
         using(var wc=new WebClient()){
             wc.Encoding=Encoding.UTF8;wc.Headers[HttpRequestHeader.UserAgent]="SugarDotBridge/"+AppVersion;
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-            var release=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<ReleaseInfo>(wc.DownloadString("https://api.github.com/repos/yan450863-ui/SugarDot/releases/latest"));
-            return release.assets!=null && release.assets.Any(a=>a.name=="SugarDotBridge.exe") ? ReleaseVersion(release.body??"") : null;
+            var json=wc.DownloadString("https://raw.githubusercontent.com/yan450863-ui/SugarDot/main/tools/bridge-release.json");
+            return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<ReleaseInfo>(json);
         }
     }
     async System.Threading.Tasks.Task CheckUpdates(bool automatic){
         Version version;
-        try{version=await System.Threading.Tasks.Task.Run((Func<Version>)CheckRelease);}
+        try{
+            var release=await System.Threading.Tasks.Task.Run((Func<ReleaseInfo>)CheckRelease);
+            version=Version.Parse(release.version);
+            if(!Regex.IsMatch(release.tag,@"^[a-zA-Z0-9._-]+$"))throw new InvalidDataException();
+            Releases=ReleaseBase+release.tag;
+        }
         catch(Exception){
             if(!automatic)lastCheck="暂时无法检查更新，请重试或打开发布页。";
             return;
         }
-        if(exiting || (automatic && version==null))return;
-        string result=version==null?"发布页缺少助手版本或安装包，请手动查看。":
+        if(exiting)return;
+        string result=
             version>AppVersion?"发现新版本 "+version+"，请前往发布页下载。":
             version==AppVersion?"已是最新正式版。":"当前版本高于正式版 "+version+"。";
         lastCheck=DateTime.Now.ToString("HH:mm")+"  ·  "+result;
-        if(version==null)return;
+
         updateButton.Text="下载新版助手 "+version;
         updateButton.Visible=version>AppVersion;
         if(automatic && version>AppVersion && !panel.Visible)
             tray.ShowBalloonTip(5000,"糖点连接助手有新版本", "打开助手即可下载 "+version+"。",ToolTipIcon.Info);
     }
-    public class ReleaseInfo{public string body{get;set;} public AssetInfo[] assets{get;set;}}
-    public class AssetInfo{public string name{get;set;}}
     string lastCheck="启动时自动检查 GitHub 正式版，仅提示更新。";
     void About(){
         using(var f=Sheet("关于糖点连接助手",425)){

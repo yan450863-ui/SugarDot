@@ -39,7 +39,7 @@ internal object LinuxDependencyDownload {
         request(LinuxV2Manifest.INDEX_URL, "application/json")
     } catch (_: IOException) {
         try {
-            atomModuleIndex("linux-v2.json", request)
+            request("$ATOM_ASSETS/v4.2.0/linux-v2.json", "application/octet-stream")
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
