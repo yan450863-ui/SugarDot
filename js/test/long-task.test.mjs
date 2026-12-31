@@ -186,6 +186,9 @@ test('the next request in the same chat shows only the live permission preset', 
     assert.equal(request.id, 'switch')
     const modes = JSON.stringify(request.body.messages).match(/Current permission mode: [\w-]+/g)
     assert.deepEqual(modes, ['Current permission mode: ' + label])
+    const prompt = JSON.stringify(request.body.messages)
+    assert.equal(prompt.includes('provide a proposed edit without applying it'), preset === 'read-only')
+    assert.match(prompt, /without asking to try another way/)
   }
 })
 

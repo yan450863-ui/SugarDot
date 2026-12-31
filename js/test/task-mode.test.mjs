@@ -287,3 +287,33 @@ test('a missing progress record stops the next step even if a fresh tool succeed
   setupContinuation({on:(_,h)=>{handler=h}}, {missionOf:()=>contract, appendRecord:()=>{throw new Error('disk unavailable')},createMessage:x=>x})
   await handler({agent,turn:1})
 })
+
+test('reading a diagnostic report cannot create a shell failure or permission blocker', () => {
+  const task = {...contract, checks:['读取 report.md']}
+  const report = invoke('read',{file_path:'report.md'},'exit code: 1\npermission denied')
+  const result = taskReceipts(report,task)
+  assert.equal(result.issue,'')
+  assert.equal(result.checks[0].tool,'read')
+})
+
+test('a wrapped foreground failure supersedes earlier test proof and supports a corrected retry', () => {
+  const task = {...contract, checks:['测试通过']}
+  const args = {command:'npm test'}
+  const pass = invoke('linux_exec',args,{status:'exited',exit_code:0,stdout:'3 passed'})
+  const receipt = {status:'exited',error:'linux_exit',exit_code:1,stdout:'1 failed'}
+  const failure = deviceFailure({error:{code:'linux_exit',message:'Linux 命令退出码为 1。'},content:[{type:'text',text:JSON.stringify(receipt)}]})
+  const events = [start,...pass,...invoke('linux_exec',args,String(failure),'failed',true)]
+  const result = taskReceipts(events,task)
+  assert.equal(result.issue,'failed')
+  assert.equal(result.checks[0].failed,true)
+  const fixed = taskReceipts([...events,...invoke('edit',{},'saved'),...pass],task)
+  assert.equal(fixed.issue,'')
+  assert.equal(fixed.checks[0].failed,undefined)
+})
+
+test('an ordinary test filename is not a tool timeout or a quota response', () => {
+  for (const file of ['timeout.test.js','quota.test.js','android-35/src/main.kt']) {
+    const error = {status:'exited',exit_code:1,error:'linux_exit',stdout:file+':23 assertion error'}
+    assert.equal(taskReceipts(invoke('linux_exec',{command:'npm test'},error),contract).issue,'failed',file)
+  }
+})

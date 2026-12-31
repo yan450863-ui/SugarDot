@@ -197,10 +197,12 @@ export function taskReceipts(events, task, failedChecks = new Map()) {
     const text = visible(msg?.content)
     // A project file may contain JSON resembling a receipt. Only interpret job fields
     // for the two tools that actually emit this transport format.
-    const result = name === 'linux_exec' || name === 'linux_output' ? parseObject(text) : null
+    // Foreground device failures prepend a diagnostic to the same JSON receipt.
+    const result = name === 'linux_exec' ? parseObject(text.replace(/^(?:Error: )?\[linux_exit\][^\n]*\n/, '')) :
+      name === 'linux_output' ? parseObject(text) : null
     const job = result?.job_id
     const output = typeof result?.stdout === 'string' ? result.stdout : text
-    const exit = result?.exit_code ?? Number(text.match(/(?:^|\n)exit code:\s*(-?\d+)\b/im)?.[1])
+    const exit = commandTools.has(name) ? result?.exit_code ?? Number(text.match(/(?:^|\n)exit code:\s*(-?\d+)\b/im)?.[1]) : undefined
     const err = d.error != null || msg?.isError || (Number.isFinite(exit) && exit !== 0) || /^(failed|cancelled|timeout)$/.test(result?.status)
     if (name === 'linux_output' && (!job || job !== args?.job_id || (!jobs.has(job) && !started.has(job)))) {
       issue ||= 'job'
@@ -221,10 +223,10 @@ export function taskReceipts(events, task, failedChecks = new Map()) {
       const code = d.error?.code ?? result?.error?.code ?? result?.error ?? text.match(/^(?:Error: )?\[(\w+)\]/)?.[1]
       const info = [code, d.error?.message, text].join(' ')
       if (issue === 'unknown' || issue === 'permission') continue
-      const failure = /result_unknown|uncertain|timeout|timed.out|already.submitted|结果不明/i.test(info) && !readTools.has(name) ? 'unknown' :
+      const failure = /result_unknown|uncertain|timeout(?!\.\w)|timed.out|already.submitted|结果不明/i.test(info) && !readTools.has(name) ? 'unknown' :
         denialCode.test(code) || accessFailure.test(info) ? 'permission' :
-        /quota|rate_limit|\b429\b|用量/i.test(info) ? 'quota' :
-        /not.installed|(?:command|sdk|module|package|dependency) not found|missing dependency|android-[0-9]+|缺少依赖|未安装|找不到命令/i.test(info) ? 'dependency' : 'failed'
+        /quota(?!\.\w)|rate_limit|\b429\b|用量/i.test(info) ? 'quota' :
+        /not.installed|(?:command|sdk|module|package|dependency) not found|missing dependency|android-[0-9]+(?:\.\d+)?(?![\w./\\-])|缺少依赖|未安装|找不到命令/i.test(info) ? 'dependency' : 'failed'
       if (failure === 'failed' && key && (code === 'linux_exit' || (result?.status === 'exited' && exit > 0))) {
         failedChecks.set(key, false)
       } else if (!issue || issue === 'failed' || failure === 'permission' || failure === 'unknown') issue = failure
