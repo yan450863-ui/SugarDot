@@ -23,7 +23,8 @@ internal object PhotoStore {
         return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
-    private fun root(ctx: Context) = File(ctx.cacheDir, "public-previews-v1")
+    const val DIRECTORY = "public-previews-v1"
+    private fun root(ctx: Context) = File(ctx.cacheDir, DIRECTORY)
     private fun idle(ctx: Context) = ctx.getSharedPreferences("visual-web", 0).getInt("photoDays", 30).coerceIn(1,365) * day
     fun pin(key: String, delta: Int) {
         active.compute(key) { _, n -> ((n ?: 0) + delta).takeIf { it > 0 } }

@@ -9,6 +9,8 @@
     <string name="storage_cache_install">Installers and updates</string>
     <string name="storage_cache_temp">Runtime temporary files</string>
     <string name="storage_cache_images">Image previews</string>
+    <string name="storage_cache_files">Other app cache files</string>
+    <string name="storage_cache_code">Code cache</string>
     <string name="storage_cache_other">Other and system cache</string>
     <string name="storage_unknown">Storage stats unavailable. Tap refresh to retry.</string>
     <string name="storage_cleanup">Auto-clean image previews</string>

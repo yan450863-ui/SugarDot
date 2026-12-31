@@ -9,6 +9,8 @@
     <string name="storage_cache_install">Установка и обновления</string>
     <string name="storage_cache_temp">Временные файлы</string>
     <string name="storage_cache_images">Превью изображений</string>
+    <string name="storage_cache_files">Другие файлы кэша приложения</string>
+    <string name="storage_cache_code">Кэш кода</string>
     <string name="storage_cache_other">Прочий и системный кэш</string>
     <string name="storage_unknown">Нет данных о памяти. Нажмите «Обновить».</string>
     <string name="storage_cleanup">Автоочистка превью</string>

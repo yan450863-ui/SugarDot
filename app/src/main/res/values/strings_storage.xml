@@ -9,6 +9,8 @@
     <string name="storage_cache_install">安装与更新包</string>
     <string name="storage_cache_temp">运行临时文件</string>
     <string name="storage_cache_images">图片预览</string>
+    <string name="storage_cache_files">应用缓存文件</string>
+    <string name="storage_cache_code">代码缓存</string>
     <string name="storage_cache_other">其他与系统缓存</string>
     <string name="storage_unknown">无法读取系统统计，点刷新重试</string>
     <string name="storage_cleanup">自动清理图片预览</string>

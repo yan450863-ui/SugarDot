@@ -40,15 +40,25 @@ internal data class AppSpace(val app: Long, val data: Long, val cache: Long) {
 }
 
 // Android's cache total includes system-managed files and allocation overhead.
-internal fun cacheBreakdown(root: File, photos: Long, total: Long?): Map<Int, Long> {
-    fun bytes(name: String) = ShellFiles.directoryStats(root.resolve(name)).first
+internal fun cacheBreakdown(root: File, codeCache: File, photos: Long, total: Long?): Map<Int, Long> {
     val sizes = linkedMapOf(
-        R.string.storage_cache_engine to bytes("node24-android-cache"),
-        R.string.storage_cache_install to (bytes("linux-v2-download") + bytes("android-kit-download") +
-            bytes("update") + bytes("selected-update.apk")),
-        R.string.storage_cache_temp to (bytes("tmp") + bytes("linux-tools") + bytes("linux-proot")),
+        R.string.storage_cache_engine to 0L,
+        R.string.storage_cache_install to 0L,
+        R.string.storage_cache_temp to 0L,
         R.string.storage_cache_images to photos,
+        R.string.storage_cache_files to 0L,
+        R.string.storage_cache_code to ShellFiles.directoryStats(codeCache).first,
     )
+    for (file in root.listFiles().orEmpty()) {
+        val category = when (file.name) {
+            PhotoStore.DIRECTORY -> continue // Already measured with pinned previews by PhotoStore.usage.
+            "node24-android-cache" -> R.string.storage_cache_engine
+            "linux-v2-download", "android-kit-download", "update", "selected-update.apk" -> R.string.storage_cache_install
+            "tmp", "linux-tools", "linux-proot" -> R.string.storage_cache_temp
+            else -> R.string.storage_cache_files
+        }
+        sizes[category] = sizes.getValue(category) + ShellFiles.directoryStats(file).first
+    }
     if (total != null) sizes[R.string.storage_cache_other] = total - sizes.values.sum()
     return sizes.filterValues { it > 0 }
 }
@@ -92,7 +102,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
         val photos = withContext(Dispatchers.IO) { PhotoStore.usage(context) }
         available = photos.reclaimable
         val total = space?.cache
-        cache = withContext(Dispatchers.IO) { cacheBreakdown(context.cacheDir, photos.total, total) }
+        cache = withContext(Dispatchers.IO) { cacheBreakdown(context.cacheDir, context.codeCacheDir, photos.total, total) }
         reading = false
         details = try {
             withContext(Dispatchers.IO) { LinuxExtension.storage(context.filesDir) }

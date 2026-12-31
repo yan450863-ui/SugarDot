@@ -37,15 +37,22 @@ class StorageManagementTest {
     }
 
     @Test fun cacheBreakdownKeepsRetryPackagesSeparateFromPreviews() {
-        temp.newFolder("node24-android-cache", "v24").resolve("module").writeBytes(ByteArray(12))
-        temp.newFolder("linux-v2-download").resolve("pending").writeBytes(ByteArray(30))
-        temp.newFile("selected-update.apk").writeBytes(ByteArray(8))
-        temp.newFolder("tmp").resolve("draft").writeBytes(ByteArray(7))
-        val sizes = cacheBreakdown(temp.root, 5, 70)
+        val cache = temp.newFolder("cache")
+        temp.newFolder("cache", "node24-android-cache", "v24").resolve("module").writeBytes(ByteArray(12))
+        temp.newFolder("cache", "linux-v2-download").resolve("pending").writeBytes(ByteArray(30))
+        cache.resolve("selected-update.apk").writeBytes(ByteArray(8))
+        temp.newFolder("cache", "tmp").resolve("draft").writeBytes(ByteArray(7))
+        temp.newFolder("cache", "public-previews-v1").resolve("open").writeBytes(ByteArray(5))
+        temp.newFolder("cache", "quick-drafts").resolve("draft").writeBytes(ByteArray(4))
+        cache.resolve("sd-preview-1.tmp").writeBytes(ByteArray(9))
+        val code = temp.newFolder("code_cache")
+        code.resolve("compiled").writeBytes(ByteArray(6))
+        val sizes = cacheBreakdown(cache, code, 5, 89)
         assertEquals(mapOf(R.string.storage_cache_engine to 12L, R.string.storage_cache_install to 38L,
             R.string.storage_cache_temp to 7L, R.string.storage_cache_images to 5L,
+            R.string.storage_cache_files to 13L, R.string.storage_cache_code to 6L,
             R.string.storage_cache_other to 8L), sizes)
-        assertFalse(cacheBreakdown(temp.root, 5, 0).containsKey(R.string.storage_cache_other))
+        assertFalse(cacheBreakdown(cache, code, 5, 0).containsKey(R.string.storage_cache_other))
     }
 
     @Test fun archiveNeverShowsLocalActiveRemoteOrRestoredTitles() {
