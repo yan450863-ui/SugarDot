@@ -527,8 +527,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                     val status = when {
                         tool != null -> tool.title.ifBlank { stringResource(R.string.desktop_tool_running) }
                             .let { if (tool.detail.isBlank() || it == tool.detail) it else stringResource(R.string.run_tool, it, tool.detail) }
-                            .replace('
-', ' ')
+                            .lineSequence().first()
                         last?.phase == "reasoning_summary" -> stringResource(R.string.sugar_generating_thinking)
                         last != null && last.text.isNotBlank() -> stringResource(R.string.run_replying)
                         else -> stringResource(R.string.run_waiting_model)
