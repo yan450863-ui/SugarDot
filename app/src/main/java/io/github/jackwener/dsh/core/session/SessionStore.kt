@@ -349,15 +349,17 @@ class SessionStore @Inject constructor(
     private suspend fun refreshPermissionDefaults() {
         presetLock.withLock {
             val default = settings.defaultPermission()
+            val changed = mutableListOf<SessionLive>()
             for (state in states.values) {
                 val live = state.value
                 val id = live.sessionId
                 if (!usesLocalPermissionDefault(id, live.hostId) || live.presetOverride != null || live.preset == default) continue
                 state.update { it.copy(preset = default) }
-                syncActivePermission(state.value)
                 // Changing a global default must not approve an already displayed action.
                 revokeSessionApprovals(state.value)
+                changed.add(state.value)
             }
+            for (live in changed) syncActivePermission(live)
         }
     }
 
@@ -886,6 +888,9 @@ class SessionStore @Inject constructor(
             if (local != null && !appPrompt && ruleId == null && ruleIdOfSession(sessionId) == null) sendAccepted(gen)
             resumedIn[sessionId] = gen
             return true
+        } catch (e: PermissionPresetChanged) {
+            if (wasStopped()) return false
+            fail(sessionId, "permission", e.message.orEmpty(), null, retryText)
         } catch (e: RemoteException) {
             if (wasStopped()) return false
             fail(sessionId, RemoteErrors.KIND, RemoteErrors.message(context, e), e.kind.name, retryText)
@@ -1207,8 +1212,8 @@ class SessionStore @Inject constructor(
             val actual = effectivePermission(preset, settings.defaultPermission())
             if (dao.get(sessionId) != null) dao.setPreset(sessionId, preset?.id)
             state.update { it.copy(preset = actual, presetOverride = preset) }
-            syncActivePermission(state.value)
             if (actual != live.preset) revokeSessionApprovals(state.value)
+            syncActivePermission(state.value)
         }
     }
 
@@ -1351,6 +1356,7 @@ class SessionStore @Inject constructor(
     // A preset change invalidates previous grants and pending cards, even after switching back.
     private fun revokeSessionApprovals(live: SessionLive) {
         sessionGrants.remove(live.sessionId)
+        systemPermissionRequests.revoke(live.sessionId)
         states[live.sessionId]?.let(states::refresh)
         for (card in live.approvals) approvals[card.requestKey]?.complete(ApprovalOutcome.Reject)
     }
