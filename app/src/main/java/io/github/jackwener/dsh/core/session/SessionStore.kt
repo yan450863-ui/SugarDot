@@ -355,7 +355,7 @@ class SessionStore @Inject constructor(
                 state.update { it.copy(preset = default) }
                 syncActivePermission(state.value)
                 // Changing a global default must not approve an already displayed action.
-                if (default == PermissionPreset.ReadOnly) revokeSessionApprovals(state.value)
+                revokeSessionApprovals(state.value)
             }
         }
     }
@@ -1199,7 +1199,7 @@ class SessionStore @Inject constructor(
             if (dao.get(sessionId) != null) dao.setPreset(sessionId, preset?.id)
             state.update { it.copy(preset = actual, presetOverride = preset) }
             syncActivePermission(state.value)
-            if (actual == PermissionPreset.ReadOnly) revokeSessionApprovals(state.value)
+            if (actual != live.preset) revokeSessionApprovals(state.value)
         }
     }
 
@@ -1327,7 +1327,10 @@ class SessionStore @Inject constructor(
             val live = state.value
             val actual = if (usesLocalPermissionDefault(sessionId, live.hostId) && live.presetOverride == null)
                 settings.defaultPermission() else live.preset
-            if (actual != live.preset) state.update { it.copy(preset = actual) }
+            if (actual != live.preset) {
+                state.update { it.copy(preset = actual) }
+                revokeSessionApprovals(state.value)
+            }
             val generation = engine.generation
             check(sendPreset(sdk, sessionId, actual) && sdk === engine.sdkIfReady() && generation == engine.generation) {
                 context.getString(R.string.permission_sync_failed)
@@ -1336,7 +1339,7 @@ class SessionStore @Inject constructor(
         }
     }
 
-    // A switch to read-only revokes the previous per-tool grants, even after switching back.
+    // A preset change invalidates previous grants and pending cards, even after switching back.
     private fun revokeSessionApprovals(live: SessionLive) {
         sessionGrants.remove(live.sessionId)
         for (card in live.approvals) approvals[card.requestKey]?.complete(ApprovalOutcome.Reject)
@@ -1844,7 +1847,7 @@ class SessionStore @Inject constructor(
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         android.util.Log.i(TAG, "approval $tool answered $outcome; preset now ${flowOf(sessionId).value.preset.id}")
-        if (currentPermission(sessionId) == PermissionPreset.ReadOnly) return "rejected"
+        if (currentPermission(sessionId) != preset) return "rejected"
         return when (outcome) {
             ApprovalOutcome.AllowOnce -> "allowed-once"
             ApprovalOutcome.AllowSession -> if (allowSession) {

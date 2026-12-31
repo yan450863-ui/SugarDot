@@ -22,6 +22,30 @@ function fakeContext(services) {
   return { ctx, listeners }
 }
 
+test('extension changes follow the chat preset and only removal forces explicit confirmation', async () => {
+  const agent = { session: { id: 'chat', header: {} } }
+  const requests = []
+  const approval = { request: async r => { requests.push(r); return 'allowed-once' } }
+  const { ctx, listeners } = fakeContext({ approval, agents: { list: () => [agent] } })
+  apply(ctx, { ledgerPath: join(mkdtempSync(join(tmpdir(), 'guard-chat-')), 'budget.json') })
+  const set = preset => listeners.get('sdk-extensions/resolve')[0]('android/session/permission')({ sessionId: 'chat', preset })
+  const run = (action, name = 'extension_manage') => listeners.get('tools/pre-execute')[0](
+    { agent, name, arguments: { action, kind: 'plugin', name: 'demo' }, callId: 'one' }, async () => ({ kind: name === 'extension_query' ? 'allow' : 'ask' }))
+  set('read-only')
+  assert.equal((await run('list', 'extension_query')).kind, 'allow')
+  assert.equal((await run('install')).kind, 'deny')
+  assert.equal(requests.length, 0)
+  for (const preset of ['workspace-write', 'danger-full-access']) {
+    set(preset)
+    for (const action of ['install', 'update', 'enable', 'disable', 'remove']) {
+      assert.equal((await run(action)).kind, 'allow')
+      assert.equal(requests.at(-1).reason.startsWith('@sugardot/approval:extension-confirm/v1'), action === 'remove')
+    }
+  }
+  approval.request = async () => { set('read-only'); return 'allowed-once' }
+  assert.equal((await run('remove')).kind, 'deny')
+})
+
 test('saving project progress follows current permission and approval', async () => {
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'guard-project-progress-'))
   const agent = { id: 'project-agent', session: { id: 'project-session', header: {} } }

@@ -428,6 +428,15 @@ export function apply(ctx, config = {}) {
     const root = rootSessionId(ctx, exec.agent)
     const unattended = isUnattended(root)
     const preset = unattended ? undefined : presets.get(root)
+    if (exec.name === 'extension_manage' && (decision?.kind === 'allow' || decision?.kind === 'ask')) {
+      if (!root || unattended || !preset || !ctx.get('approval')) return { kind: 'deny', reason: 'Extension changes require an active conversation with a permission mode.' }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      const review = exec.arguments?.action === 'remove'
+      const reason = (review ? extensionAskPrefix : '') + exec.name + ': ' + argText(exec.arguments)
+      const answer = await resolveAsk(exec, { kind: 'ask', reason }, { root, unattended, preset })
+      if (exec.signal?.aborted || presets.get(root) !== preset) return { kind: 'deny', reason: 'Conversation changed during approval.' }
+      return answer
+    }
     if (unattended && isAttendedSend(exec.name) && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
       return { kind: 'deny', reason: unattendedSendRefusal }
     }
@@ -512,6 +521,11 @@ export function apply(ctx, config = {}) {
       const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name, exec.arguments, missionOf(exec.agent)) ??
         taskDispatchRefusal(missionOf(exec.agent), exec.agent, exec.name, exec.arguments, exec.callId)
       if (modeDenial) return modeDenial
+      if (exec.name === 'extension_manage') {
+        const root = rootSessionId(ctx, exec.agent)
+        const preset = presets.get(root)
+        if (!root || isUnattended(root) || !preset || preset === PRESETS.readOnly) return readOnlyRefusal(exec.name)
+      }
       if (isAttendedSend(exec.name) && isUnattended(rootSessionId(ctx, exec.agent))) return unattendedSendRefusal
       if (exec.name === PUBLISH_FEEDBACK) {
         const session = exec.agent?.session
