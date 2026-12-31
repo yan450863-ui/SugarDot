@@ -16,13 +16,18 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.ExpandBody
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.RetryReason
+import io.github.jackwener.dsh.core.session.LlmRetry
+
+@Composable
+internal fun reconnectTitle(retry: LlmRetry) =
+    if (retry.maxRetries == null) stringResource(R.string.llm_reconnect_attempt, retry.attempt)
+    else stringResource(R.string.llm_reconnect_progress, retry.attempt, retry.maxRetries)
 
 @Composable
 internal fun ReconnectNotice(b: Block.Notice, onDisclosure: () -> Unit) {
     val retry = b.retry ?: return
     var open by rememberSaveable(b.key) { mutableStateOf(false) }
-    val title = if (retry.maxRetries == null) stringResource(R.string.llm_reconnect_attempt, retry.attempt)
-        else stringResource(R.string.llm_reconnect_progress, retry.attempt, retry.maxRetries)
+    val title = reconnectTitle(retry)
     Column {
         SugarActivityRow(SugarActivity.Context, title, icon = R.drawable.dsw_globe_outline, expanded = open,
             onToggle = { onDisclosure(); open = !open })

@@ -13,6 +13,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class ProviderPresetUpgradeTest {
+    @Test fun newOpenAiAndCustomUseResponsesAndSavedProtocolsStayIntact() {
+        for (id in listOf(CUSTOM, "openai", "deepseek", "anthropic")) {
+            val draft = servicePresetDraft(id)
+            val configured = setOf("chat", "responses", "anthropic").filter { draft.optString(it).isNotBlank() }.toSet()
+            val expected = if (id == "anthropic") "anthropic" else "responses"
+            assertTrue(id, draft.has(expected))
+            assertEquals(id, expected, initialServiceProtocol(draft, configured))
+        }
+        val saved = org.json.JSONObject().put("id", "old")
+        assertEquals("chat", initialServiceProtocol(saved, setOf("chat")))
+        assertEquals("", initialServiceProtocol(saved, setOf("chat", "responses")))
+    }
+
     @Test fun allCommonProvidersResolveRealIcons() {
         val context = RuntimeEnvironment.getApplication()
         PRESETS.filterNot { it.id == CUSTOM }.forEach { item ->

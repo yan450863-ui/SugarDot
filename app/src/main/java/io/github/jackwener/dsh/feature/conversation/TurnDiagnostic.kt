@@ -85,6 +85,7 @@ internal fun diagnosticReport(issue: TurnDiagnostic, status: String, turn: Turn)
         appendLine("结束 UTC：${Instant.ofEpochMilli(end)}")
         if (turn.startTime in 1L..end) appendLine("本段耗时：${end - turn.startTime} ms")
     }
-    turn.firstTokenLatencyMs?.let { appendLine("首字延迟：$it ms") }
+    turn.firstTokenLatencyMs?.let { appendLine("首次响应（含思考和工具）：$it ms") }
+    turn.firstTextLatencyMs?.let { appendLine("首段正文：$it ms") }
     append("未包含对话、原始错误、地址或密钥。")
 }

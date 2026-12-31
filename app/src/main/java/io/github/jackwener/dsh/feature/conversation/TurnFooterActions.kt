@@ -159,10 +159,12 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
 internal data class ReplyMetrics(
     val usage: Usage, val elapsed: Long?, val firstTokenLatencyMs: Long?,
     val rate: Double?, val approximate: Boolean, val calls: Int = 0, val tools: Int = 0,
+    val firstTextLatencyMs: Long? = null,
 )
 
 private fun Turn.metrics() = ReplyMetrics(usage, endTime?.minus(user?.time ?: startTime)?.takeIf { it >= 0 },
-    firstTokenLatencyMs, outputTokensPerSecond, outputSpeedEstimated || outputSpeedPartial)
+    firstTokenLatencyMs, outputTokensPerSecond, outputSpeedEstimated || outputSpeedPartial,
+    firstTextLatencyMs = firstTextLatencyMs)
 
 internal fun DesktopStats.metrics() = ReplyMetrics(usage.asUsage(),
     if (start != null && end != null && end >= start) end - start else null, latency?.takeIf { it >= 0 },
@@ -309,6 +311,7 @@ private fun ReplyUsageDialog(turn: ReplyMetrics, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             UsagePair(stringResource(R.string.turn_first_token), turn.firstTokenLatencyMs?.let(Fmt::shortDuration) ?: unknown)
+            turn.firstTextLatencyMs?.let { UsagePair(stringResource(R.string.turn_first_text), Fmt.shortDuration(it)) }
             if (turn.calls > 0) UsagePair(stringResource(R.string.desktop_requests), numbers.format(turn.calls))
             if (turn.tools > 0) UsagePair(stringResource(R.string.desktop_tools), numbers.format(turn.tools))
         }

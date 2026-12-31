@@ -387,13 +387,14 @@ internal fun MagpieStatus(state: MagpieUiState, refresh: () -> Unit) {
     }
 }
 
+internal fun newServiceEndpoint(preset: String?) = if (preset == "anthropic") "anthropic" else "responses"
+
+internal fun initialServiceProtocol(initial: JSONObject, configured: Set<String>): String =
+    if (configured.isEmpty() && initial.optString("id").isEmpty()) "responses" else configured.singleOrNull().orEmpty()
+
 internal fun servicePresetDraft(id: String?): JSONObject = JSONObject().apply {
     val preset = presetOf(id) ?: return@apply
-    val endpoint = when (preset.id) {
-        "anthropic" -> "anthropic"
-        "xhyapi" -> "responses"
-        else -> "chat"
-    }
+    val endpoint = newServiceEndpoint(preset.id)
     put("name", preset.name)
     put("icon", preset.builtinMark().removePrefix("builtin:"))
     put(endpoint, if (endpoint == "anthropic") preset.baseUrl.removeSuffix("/v1") else preset.baseUrl)
@@ -558,8 +559,8 @@ internal fun MagpieProviderForm(
     val endpoints = serviceEndpoints
     var addresses by remember { mutableStateOf(endpoints.associateWith { initial.optString(it) }) }
     val configured = addresses.filterValues(String::isNotBlank)
-    var protocol by remember { mutableStateOf(configured.keys.singleOrNull().orEmpty()) }
-    val autoEndpoint = remember { configured.keys.firstOrNull() ?: "chat" }
+    var protocol by remember { mutableStateOf(initialServiceProtocol(initial, configured.keys)) }
+    val autoEndpoint = remember { configured.keys.firstOrNull() ?: "responses" }
     val main = protocol.ifEmpty { autoEndpoint }
     val base = addresses.getValue(main)
     var manual by remember { mutableStateOf(initial.strings("manualModels").toSet()) }

@@ -66,6 +66,8 @@ class CardRenderTest {
                                 if (transcript.isNotEmpty()) {
                                     val commands = List(6) { call.copy(key = "cmd$it", state = ToolState.Done, endTime = null) }
                                     if (transcript == "delivery") {
+                                        RunningIndicator(SessionLive("status", running = true,
+                                            assistantPreview = AssistantReplyPreview("a", 1, 1, thinking = true)), null, docked = true)
                                         OutgoingBubble("帮我看看这两张图。", false)
                                         OutgoingBubble("这条消息发送失败了。", true)
                                         ReconnectNotice(Block.Notice("retry", "", LLM_RETRY,
@@ -172,6 +174,7 @@ class CardRenderTest {
                 picture("running")
                 transcript = "delivery"
                 layout(510)
+                node("正在思考")
                 click("正在重新连接 2/5")
                 node("与模型服务的连接中断了。")
                 for (label in listOf("正在发送", "发送失败")) check(all().any {

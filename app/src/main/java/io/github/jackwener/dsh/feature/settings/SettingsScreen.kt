@@ -780,7 +780,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                                 capability.screenControls && screen.state.hint != null -> stringResource(screen.state.hint)
                                 capability.screenControls && ToolGroup.Screen in s.enabledGroups && !screen.connected -> stringResource(R.string.phone_access_pending)
                                 capability.screenControls && s.agentScreen &&
-                                    !remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle().value.ready ->
+                                    !screenShellReady() ->
                                     stringResource(R.string.phone_screen_pending)
                                 ToolGroup.Notifications in capability.groups && capability.groups.any { it in s.enabledGroups } &&
                                     allPermissions["notif_access"]?.second == false -> stringResource(R.string.phone_notification_pending)
@@ -845,11 +845,10 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                             }
                             if (ToolGroup.Screen in capability.groups) {
                                 val supported = android.os.Build.VERSION.SDK_INT >= 30
-                                val shell by remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle()
                                 val status = when {
                                     !supported -> R.string.phone_screen_old
                                     !s.agentScreen -> R.string.filter_off
-                                    !shell.ready -> R.string.phone_screen_pending
+                                    !screenShellReady() -> R.string.phone_screen_pending
                                     vm.agentScreenDegraded -> R.string.agent_screen_setting_desc_degraded
                                     else -> R.string.phone_screen_ready
                                 }
@@ -918,8 +917,8 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                     if (capability.screenControls) {
                         Text(stringResource(R.string.phone_screen_connections), Modifier.padding(start = 4.dp, top = 6.dp),
                             style = DshType.xs13m, color = c.labelSecondary)
-                        ShellAccessCard(showSwitch = true)
                         LocalAdbCard()
+                        ShellAccessCard(showSwitch = true)
                     }
                     if (capability.runtimePermissions) {
                         Text(stringResource(R.string.phone_global_permissions_hint), Modifier.padding(horizontal = 4.dp),
@@ -1147,4 +1146,12 @@ fun NotificationAppsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewM
             }
         }
     }
+}
+
+@Composable
+private fun screenShellReady(): Boolean {
+    val context = LocalContext.current
+    val adb by remember(context) { localAdbOf(context) }.state.collectAsStateWithLifecycle()
+    val shizuku by remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle()
+    return adb.ready || shizuku.ready
 }

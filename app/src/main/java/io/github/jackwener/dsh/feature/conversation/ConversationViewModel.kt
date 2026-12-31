@@ -207,11 +207,13 @@ open class ConversationController(
         var conversation = Conversation()
         live.collect { frame ->
             val old = previous
-            // Local assistant-reply.js sends the first chunk immediately and batches the rest.
-            // Only remote previews need a display window. Re-read live after it for settlements.
-            val state = if (frame.hostId != null && frame.assistantPreview?.text?.isNotBlank() == true &&
-                frame.assistantPreview != old?.assistantPreview) {
-                kotlinx.coroutines.delay(if (old?.assistantPreview?.text.isNullOrEmpty()) 144L else 96L)
+            // The first text of each attempt is immediate. Only batch subsequent remote deltas.
+            val prior = old?.assistantPreview
+            val previewFrame = frame.assistantPreview
+            val state = if (frame.hostId != null && old?.sessionId == frame.sessionId &&
+                prior != null && prior.text.isNotBlank() && previewFrame?.attemptId == prior.attemptId &&
+                previewFrame != prior) {
+                kotlinx.coroutines.delay(96L)
                 live.value
             } else frame
             if (old?.sessionId != state.sessionId || old.events !== state.events || old.running != state.running) {

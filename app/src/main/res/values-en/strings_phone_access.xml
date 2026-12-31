@@ -5,7 +5,7 @@
     <string name="phone_basic_hint">Capability switches control which tools the agent can use. System permissions are granted separately, and switching a tool off does not revoke an existing grant.</string>
     <string name="phone_notify_tool">Read notifications</string>
     <string name="phone_screen_old">Requires Android 11 or later</string>
-    <string name="phone_screen_pending">Enabled, waiting for Shizuku</string>
+    <string name="phone_screen_pending">Enabled, waiting for wireless debugging or Shizuku</string>
     <string name="phone_screen_ready">Enabled; a background display opens when needed</string>
     <string name="phone_mobile_operation">Phone controls</string>
     <string name="phone_data_access">Data access</string>
