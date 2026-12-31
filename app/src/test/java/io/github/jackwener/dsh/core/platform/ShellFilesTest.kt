@@ -24,6 +24,19 @@ class ShellFilesTest {
         assertEquals(0L to 0, ShellFiles.directoryStats(f("stats/missing")))
     }
 
+    @Test fun directoryStatsSkipsLinkedFilesAndDirectories() {
+        val file = write("stats/item", "abc")
+        val outside = write("outside/other", "1234")
+        try {
+            Files.createSymbolicLink(f("stats/alias").toPath(), file.toPath())
+            Files.createSymbolicLink(f("stats/linked").toPath(), outside.parentFile!!.toPath())
+        } catch (e: java.nio.file.FileSystemException) {
+            org.junit.Assume.assumeNoException(e)
+        }
+        assertEquals(3L to 1, ShellFiles.directoryStats(f("stats")))
+        assertEquals(0L to 0, ShellFiles.directoryStats(f("stats/linked")))
+    }
+
     @Test fun statAndList() {
         write("pkg/files/a.txt", "hello")
         write("pkg/files/b.log", "12345678")

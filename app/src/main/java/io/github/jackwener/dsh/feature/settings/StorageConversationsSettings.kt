@@ -28,6 +28,7 @@ import io.github.jackwener.dsh.core.engine.LinuxExtension
 import io.github.jackwener.dsh.core.platform.ShellFiles
 import io.github.jackwener.dsh.feature.conversation.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -40,14 +41,14 @@ internal data class AppSpace(val app: Long, val data: Long, val cache: Long) {
 }
 
 // Android's cache total includes system-managed files and allocation overhead.
-internal fun cacheBreakdown(root: File, codeCache: File, photos: Long, total: Long?): Map<Int, Long> {
+internal fun cacheBreakdown(root: File, codeCache: File, photos: Long, total: Long?, checkActive: () -> Unit = {}): Map<Int, Long> {
     val sizes = linkedMapOf(
         R.string.storage_cache_engine to 0L,
         R.string.storage_cache_install to 0L,
         R.string.storage_cache_temp to 0L,
         R.string.storage_cache_images to photos,
         R.string.storage_cache_files to 0L,
-        R.string.storage_cache_code to ShellFiles.directoryStats(codeCache).first,
+        R.string.storage_cache_code to ShellFiles.directoryStats(codeCache, checkActive).first,
     )
     for (file in root.listFiles().orEmpty()) {
         val category = when (file.name) {
@@ -57,7 +58,7 @@ internal fun cacheBreakdown(root: File, codeCache: File, photos: Long, total: Lo
             "tmp", "linux-tools", "linux-proot" -> R.string.storage_cache_temp
             else -> R.string.storage_cache_files
         }
-        sizes[category] = sizes.getValue(category) + ShellFiles.directoryStats(file).first
+        sizes[category] = sizes.getValue(category) + ShellFiles.directoryStats(file, checkActive).first
     }
     if (total != null) sizes[R.string.storage_cache_other] = total - sizes.values.sum()
     return sizes.filterValues { it > 0 }
@@ -96,14 +97,19 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
     var refreshId by remember { mutableIntStateOf(0) }
     LaunchedEffect(context, refreshId) {
         reading = true
-        failed = false
-        details = null
         space = withContext(Dispatchers.IO) { readSpace(context) }
-        val photos = withContext(Dispatchers.IO) { PhotoStore.usage(context) }
+        val photos = withContext(Dispatchers.IO) { PhotoStore.usage(context) { ensureActive() } }
         available = photos.reclaimable
         val total = space?.cache
-        cache = withContext(Dispatchers.IO) { cacheBreakdown(context.cacheDir, context.codeCacheDir, photos.total, total) }
+        cache = withContext(Dispatchers.IO) {
+            cacheBreakdown(context.cacheDir, context.codeCacheDir, photos.total, total) { ensureActive() }
+        }
         reading = false
+    }
+    // Clearing previews only changes cacheDir. Keep the separate filesDir scan and its result.
+    LaunchedEffect(context) {
+        failed = false
+        details = null
         details = try {
             withContext(Dispatchers.IO) { LinuxExtension.storage(context.filesDir) }
         } catch (_: IOException) {

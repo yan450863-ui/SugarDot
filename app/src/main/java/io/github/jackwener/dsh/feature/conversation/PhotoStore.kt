@@ -88,10 +88,11 @@ internal object PhotoStore {
 
     data class Usage(val total: Long, val reclaimable: Long)
 
-    @Synchronized fun usage(ctx: Context): Usage {
+    @Synchronized fun usage(ctx: Context, checkActive: () -> Unit = {}): Usage {
         var total = 0L
         var available = 0L
         for (file in root(ctx).listFiles().orEmpty()) {
+            checkActive()
             if (!file.isFile) continue
             val size = file.length()
             total += size

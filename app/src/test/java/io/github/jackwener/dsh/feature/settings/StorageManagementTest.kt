@@ -55,6 +55,21 @@ class StorageManagementTest {
         assertFalse(cacheBreakdown(cache, code, 5, 0).containsKey(R.string.storage_cache_other))
     }
 
+    @Test fun cancellationStopsInsideNestedCacheDirectory() {
+        val cache = temp.newFolder("cache")
+        val nested = temp.newFolder("cache", "tmp", "nested")
+        repeat(10) { nested.resolve("item$it").writeText("test") }
+        val code = temp.newFolder("code")
+        var visits = 0
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            cacheBreakdown(cache, code, 0, null) {
+                if (++visits == 5) throw java.util.concurrent.CancellationException()
+            }
+        }
+        assertEquals(5, visits)
+        assertEquals(40L, cacheBreakdown(cache, code, 0, null)[R.string.storage_cache_temp])
+    }
+
     @Test fun archiveNeverShowsLocalActiveRemoteOrRestoredTitles() {
         val saved = SessionEntity("1", "Demo", 1, 1, archived = true)
         val rows = listOf(saved, saved.copy(id = "2", archived = false), saved.copy(id = "3", hostId = "other"))

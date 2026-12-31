@@ -149,12 +149,18 @@ internal class ShellFiles(
     }
 
     companion object {
-        fun directoryStats(root: File): Pair<Long, Int> {
+        fun directoryStats(root: File, checkActive: () -> Unit = {}): Pair<Long, Int> {
             var size = 0L
             var count = 0
             // Reuse the walk's no-follow metadata. Cache entries may disappear during the scan.
             Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    checkActive()
+                    return FileVisitResult.CONTINUE
+                }
+
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    checkActive()
                     if (attrs.isRegularFile) {
                         size += attrs.size()
                         count++
