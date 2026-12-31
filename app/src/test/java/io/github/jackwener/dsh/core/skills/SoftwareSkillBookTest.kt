@@ -61,6 +61,22 @@ class SoftwareSkillBookTest {
         assertEquals(SUGARDIVE_SKILL, reopened.recent.value.first().id)
     }
 
+    @Test fun pausingTheBookPreservesIndividualChoicesAndPendingGuidance() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val screen = checkNotNull(softwareSkillFor("screen_find", null))
+        val retry = checkNotNull(softwareSkillFor("screen_tap", "failed"))
+        SoftwareSkillBook(context).apply {
+            setEnabled(SUGARDIVE_SKILL, false)
+            setGuidanceEnabled(false)
+        }
+        val book = SoftwareSkillBook(context)
+        assertNull(book.guidance("paused", "", retry))
+        book.setGuidanceEnabled(true)
+        assertNull(book.guidance("paused", "", screen))
+        assertNotNull(book.guidance("paused", "", retry))
+        book.setEnabled(SUGARDIVE_SKILL, true)
+    }
+
     @Test fun diveSwitchSurvivesReopenWithoutDisablingErrorGuidanceOrConsumingNewParts() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val screen = checkNotNull(softwareSkillFor("screen_find", null))

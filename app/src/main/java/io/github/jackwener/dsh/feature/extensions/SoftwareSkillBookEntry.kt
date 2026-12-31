@@ -14,10 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import io.github.jackwener.dsh.core.extensions.SkillInfo
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,14 +23,12 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
-import io.github.jackwener.dsh.core.designsystem.DIcon
-import io.github.jackwener.dsh.core.designsystem.DSwitch
+import io.github.jackwener.dsh.core.designsystem.NamedSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.Chevron
-import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.skills.BROWSER
@@ -106,16 +102,31 @@ private val featureGuides = listOf(
     R.string.software_skill_search_guide_title to R.string.software_skill_search_guide_body,
 )
 
+private val builtInCopy = mapOf(
+    "skill-creator" to (R.string.software_skill_create_skill to R.string.software_skill_create_skill_detail),
+    "plugin-creator" to (R.string.software_skill_create_plugin to R.string.software_skill_create_plugin_detail),
+    "extension-manager" to (R.string.software_skill_manage_extensions to R.string.software_skill_manage_extensions_detail),
+    "sugardot-canvas" to (R.string.software_skill_canvas to R.string.software_skill_canvas_detail),
+    "sugardot-inline-visual" to (R.string.software_skill_visual to R.string.software_skill_visual_detail),
+)
+
+internal fun matchesSkillBook(context: Context, builtins: List<SkillInfo>, matches: (String) -> Boolean): Boolean {
+    val title = context.getString(R.string.software_skill_book_title)
+    fun hit(text: String) = matches("$title 内置 技能 builtin $text".lowercase())
+    return hit(context.getString(R.string.software_skill_book_summary)) || builtins.any { skill ->
+        val label = builtInCopy[skill.name]?.let { context.getString(it.first) }.orEmpty()
+        hit("${skill.name} $label ${skill.description}")
+    } || skillCopies.any { hit("${it.id} ${context.getString(it.title)}") } || featureGuides.any { hit(context.getString(it.first)) }
+}
+
 @Composable
-internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewModel()) {
+internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel, builtins: List<SkillInfo>, enabled: Boolean) {
     var open by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     val title = stringResource(R.string.software_skill_book_title)
-    SettingsCard {
-        SettingsRow(title, stringResource(R.string.software_skill_book_count, skillCopies.size + featureGuides.size),
-            divider = false, onClick = { open = true }, trailing = {
-                DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
-            })
+    InstalledRow(title, R.drawable.dsw_skill_outline, stringResource(R.string.software_skill_book_summary),
+        onDetails = { open = true }) {
+        NamedSwitch(title, enabled, change = vm.book::setGuidanceEnabled)
     }
     if (!open) return
     val saved by produceState(emptyList<SoftwareSkillBookViewModel.Saved>(), vm) { value = vm.savedTools() }
@@ -126,6 +137,18 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
         DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline)
     }) {
         Column(Modifier.fillMaxWidth()) {
+            if (builtins.isNotEmpty()) {
+                SettingsGroupTitle(stringResource(R.string.software_skill_readonly))
+                builtins.distinctBy { it.name }.forEachIndexed { index, skill ->
+                    val copy = builtInCopy[skill.name]
+                    val id = "builtin:${skill.name}"
+                    val label = copy?.let { stringResource(it.first) } ?: skill.name
+                    val detail = copy?.let { stringResource(it.second) } ?: skill.description
+                    SettingsRow(label, if (expanded == id) detail else null, divider = index > 0,
+                        onClick = { expanded = if (expanded == id) null else id },
+                        trailing = { Chevron(open = expanded == id) })
+                }
+            }
             if (saved.isNotEmpty()) {
                 SettingsGroupTitle(stringResource(R.string.saved_linux_tools))
                 saved.forEachIndexed { index, item ->
@@ -156,9 +179,7 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
                     val switchLabel = stringResource(R.string.software_skill_switch, name)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Chevron(open = expanded == skill.id, modifier = Modifier.padding(end = 8.dp))
-                        Column(Modifier.semantics { contentDescription = switchLabel }) {
-                            DSwitch(skill.id !in disabled, { vm.book.setEnabled(skill.id, it) })
-                        }
+                        NamedSwitch(switchLabel, skill.id !in disabled, enabled = enabled) { vm.book.setEnabled(skill.id, it) }
                     }
                 })
                 if (expanded == skill.id) {

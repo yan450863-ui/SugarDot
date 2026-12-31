@@ -96,6 +96,8 @@ class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context
     // Assets do not change during this process. Keep the hot screen-read path free of hashing.
     private val stamps = mutableMapOf<String, String>()
     private val prefs = context.getSharedPreferences("software_skill_book", Context.MODE_PRIVATE)
+    private val _enabled = MutableStateFlow(prefs.getBoolean("enabled", true))
+    val enabled = _enabled.asStateFlow()
     private val _disabled = MutableStateFlow(prefs.getStringSet("disabled", emptySet()).orEmpty().intersect(skills))
     private val _recent = MutableStateFlow(prefs.all.mapNotNull { (key, value) ->
         val id = key.substringAfterLast(':')
@@ -105,6 +107,11 @@ class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context
     }.sortedByDescending(SoftwareSkillLoad::epochMillis).take(12))
     val disabled = _disabled.asStateFlow()
     val recent = _recent.asStateFlow()
+
+    fun setGuidanceEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("enabled", enabled).apply()
+        _enabled.value = enabled
+    }
 
     @Synchronized
     fun setEnabled(id: String, enabled: Boolean) {
@@ -120,7 +127,7 @@ class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context
     @Synchronized
     internal fun guidance(sessionId: String, interval: String, skill: SoftwareSkill,
                           offerGuide: Boolean = false, offerLearning: Boolean = false): String? {
-        if (sessionId.isBlank() || skill.id in _disabled.value) return null
+        if (!enabled.value || sessionId.isBlank() || skill.id in _disabled.value) return null
         val key = "loaded:$sessionId"
         val marker = "interval:$interval"
         val previous = prefs.getStringSet(key, emptySet()).orEmpty()
