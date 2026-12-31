@@ -122,14 +122,20 @@ async function fixture(context, { setup } = {}) {
       return { application: 'restart-required' }
     },
   }
+  const tools = new Map(), skills = new Map()
   let rpc
   let market
   const ready = Promise.withResolvers()
   apply({
     profileContext: { dir: dirs.profile, installAnchor: anchor },
     loader: { entries: () => [] },
-    get: key => ({ pluginManager: manager, pluginMarket: market })[key],
+    get: key => ({ pluginManager: manager, pluginMarket: market, skills: { list: () => [...skills.values()] } })[key],
     provide() {},
+    inject([service], callback) {
+      const registry = service === 'skills' ? skills : tools
+      const api = { register: item => registry.set(item.name, item) }
+      callback({ [service]: api, get: () => api })
+    },
     plugin(plugin, config) {
       assert.deepEqual(config.indexes, [DEFAULT_INDEX])
       market = {
@@ -148,8 +154,47 @@ async function fixture(context, { setup } = {}) {
     input: preview.spec, marketSpec: preview.marketSpec, expectedName: name, expectedVersion: preview.version,
     previousVersion, requestId: 'market-install', ...overrides,
   })).result
-  return { call, inspect, install, dirs, manager, calls, requests, installed, downloads, packageDir, profileFile }
+  return { tools, skills, call, inspect, install, dirs, manager, calls, requests, installed, downloads, packageDir, profileFile }
 }
+
+test('conversation tools install and update local bundles and skills', async context => {
+  const { tools, skills, dirs, installed, manager, profileFile } = await fixture(context)
+  assert.deepEqual([...skills.keys()], ['skill-creator', 'plugin-creator', 'extension-manager'])
+  const input = join(dirs.home, 'local').replaceAll('\\', '/').replace(/^[A-Z]:/i, '')
+  mkdirSync(input)
+  const pkg = version => writeJson(join(input, 'package.json'), { name, version, dsh: { bundle: { patch: './plugin.yml' } } })
+  writeFileSync(join(input, 'plugin.yml'), '- id: web\n  disabled: true')
+  const manage = (action, args = {}) => tools.get('extension_manage').execute({ kind: 'plugin', name, action, ...args }, {})
+  pkg('1.0.0')
+  const first = await manage('install', { input, version: '1.0.0' })
+  assert.ok(!first.error, JSON.stringify(first))
+  const query = kind => tools.get('extension_query').execute({ action: 'list', kind })
+  assert.equal((await query('plugin')).entries.find(item => item.name === name).version, '1.0.0')
+  assert.equal((await query('skill')).entries.length, 3)
+  await manage('disable')
+  pkg('1.1.0')
+  const next = { input, version: '1.1.0', previousVersion: '1.0.0' }
+  manager.failNext = new Error('failed install')
+  assert.ok((await manage('update', next)).error)
+  assert.equal(installed().version, '1.0.0')
+  const updated = await manage('update', next)
+  assert.ok(!updated.error, JSON.stringify(updated))
+  assert.equal(installed().version, '1.1.0')
+  assert.deepEqual(readJson(profileFile).dsh.profile.bundles, [])
+  assert.ok((await manage('update', next)).error)
+  await manage('enable')
+  assert.deepEqual(readJson(profileFile).dsh.profile.bundles, [name])
+  await manage('remove')
+  assert.ok(!installed())
+  const skill = { kind: 'skill', name: 'conversation-demo', input }
+  writeFileSync(join(input, 'SKILL.md'), '---\nname: conversation-demo\ndescription: Test skill\n---\nHello')
+  for (const action of ['install', 'update']) {
+    const result = await manage(action, skill)
+    assert.deepEqual(result.imported, [skill.name], JSON.stringify(result))
+  }
+  for (const action of ['disable', 'enable', 'remove']) assert.ok(!(await manage(action, skill)).error)
+  assert.equal(existsSync(join(dirs.skills, skill.name)), false)
+})
 
 test('only DSH can be listed, fetched, searched or selected, and legacy settings survive', async context => {
   const { call, requests, dirs } = await fixture(context)
