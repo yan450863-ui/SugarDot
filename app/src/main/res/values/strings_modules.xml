@@ -31,7 +31,7 @@
     <string name="module_remove_kit">卸载编程工具 %1$s？</string>
     <string name="module_keep_projects">保留项目和调试签名。</string>
     <string name="module_keep_previous">卸载后继续使用 V1，保留项目和调试签名。</string>
-    <string name="module_kit_size">下载 %1$s，建议预留 2 GB。</string>
+    <string name="module_kit_size">下载 %1$s，建议预留 3 GB。</string>
     <string name="module_sdk_terms">Android SDK 许可协议 ↗</string>
     <string name="module_accept">同意并下载</string>
     <string name="module_confirm">确认</string>

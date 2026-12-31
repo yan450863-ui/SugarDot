@@ -11,6 +11,24 @@ import java.io.File
 
 class ProgrammingKitTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun stagingKeepsIndependentDownloadsAndMovesOnlyThePrivateImport() {
+        val cache = temporary.newFile("component.bin").apply { writeText("download") }
+        val home = temporary.newFolder("android-kit")
+        val part = File(home, "component")
+        ProgrammingKit.stageInput(cache, part, disposable = false)
+        assertEquals("download", part.readText())
+        part.writeText("changed")
+        assertEquals("download", cache.readText())
+
+        val original = temporary.newFile("chosen.zip").apply { writeText("archive") }
+        val copy = original.copyTo(File(temporary.root, "module-import.zip"))
+        val input = File(home, "kit.zip")
+        ProgrammingKit.stageInput(copy, input, disposable = true)
+        assertFalse(copy.exists())
+        assertEquals(original.readText(), input.readText())
+    }
+
     private val opt by lazy { temporary.newFolder("opt") }
     private val links = mutableSetOf<File>()
     private val store by lazy {

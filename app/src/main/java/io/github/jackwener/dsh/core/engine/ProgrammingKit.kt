@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 internal object ProgrammingKit {
@@ -184,11 +185,17 @@ internal object ProgrammingKit {
         return requireNotNull(identify(size, digest.digest().joinToString("") { "%02x".format(it) })) { invalid }
     }
 
+    // Only the private picker copy is disposable. Downloaded components must survive a retry.
+    internal fun stageInput(source: File, target: File, disposable: Boolean) {
+        if (disposable && source.renameTo(target)) return
+        source.copyTo(target)
+    }
+
     /** An import has already been copied to a private file and identified by length and digest. */
     fun install(context: Context, archive: File, version: Version) = withInstaller(context, version) { root, home, store ->
         check(identify(archive.length(), Sha256.of(archive)) == version) { "导入包校验失败" }
         val input = File(home, "kit.zip")
-        Files.createLink(input.toPath(), archive.toPath())
+        stageInput(archive, input, disposable = true)
         store.stage(version, if (version == Version.V2) KitSources.BASE else 1) {
             runInstaller(context, root, home, version, "sugar_app.py", "stage-android", input.path)
         }
@@ -196,13 +203,14 @@ internal object ProgrammingKit {
 
     fun installOnline(context: Context, plan: KitSources, files: Map<String, File>) =
         withInstaller(context, Version.V2) { root, home, store ->
-            val sources = File(home, "sources").apply { check(mkdir()) }
+            check(home.usableSpace >= plan.size + (1400L shl 20)) { "编程工具安装空间不足，请腾出 2 GB 后重试。已下载的组件会保留。" }
+            val sources = File(home, "sources").apply { check(mkdir()) { "无法创建编程工具组件目录，请检查可用空间后重试。" } }
             for ((name, artifact) in plan.parts) {
                 val part = files.getValue(name)
                 check(LinuxFsOps.lstat(part) == FileKind.FILE && part.length() == artifact.size && Sha256.of(part) == artifact.sha256) {
                     "$name 校验失败，已保留原版本。"
                 }
-                Files.createLink(File(sources, name).toPath(), part.toPath())
+                stageInput(part, File(sources, name), disposable = false)
             }
             store.stage(Version.V2, plan.revision) { pending ->
                 runInstaller(context, root, home, Version.V2, "sugar_kit_install.py", sources.path, "/opt/" + pending.name)
@@ -218,11 +226,14 @@ internal object ProgrammingKit {
         val root = LinuxRuntimeInstaller.installedRoot(context) ?: error("请先安装 Linux v2")
         val required = if (version == Version.V2) 1400L else 900L
         check(root.usableSpace >= required * 1024 * 1024) { "安装编程工具还需要 $required MiB 可用空间" }
-        val home = Files.createTempDirectory(context.cacheDir.toPath(), "android-kit-").toFile()
+        val home = File(context.cacheDir, "android-kit-${UUID.randomUUID()}")
+        check(home.mkdir()) { "无法创建编程工具临时目录，请检查可用空间后重试。" }
         try {
             val scripts = listOf("sugar_app.py", "sugar_kit_install.py")
             for (file in scripts) context.assets.open(file).use { input -> File(home, file).outputStream().use { input.copyTo(it) } }
             install(root, home, Store(root))
+        } catch (e: IOException) {
+            throw IOException("编程工具安装时读写失败，请检查可用空间后重试。已安装的版本会保留。", e)
         } finally {
             runCatching { LinuxFsOps.removeTree(home) }
         }

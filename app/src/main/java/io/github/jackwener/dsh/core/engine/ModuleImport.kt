@@ -60,7 +60,7 @@ internal object ModuleImport {
                 if (candidate != null && identify(id, candidate.download) == Kind.Linux)
                     return Verified(Kind.Linux, temp, candidate)
             }
-            error("未识别到可用的增强模块。请选择完整的 Linux v2 或编程工具 V1、V2 安装包。")
+            error("请选择 Linux v2 或编程工具的完整 ZIP 安装包。JSON 只是清单。没有编程工具 ZIP 时，请在增强模块中点「安装」。")
         } catch (e: Throwable) {
             temp.delete()
             throw e

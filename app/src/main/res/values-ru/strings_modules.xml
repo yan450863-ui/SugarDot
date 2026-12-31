@@ -31,7 +31,7 @@
     <string name="module_remove_kit">Удалить инструменты %1$s?</string>
     <string name="module_keep_projects">Проекты и ключи отладки сохранятся.</string>
     <string name="module_keep_previous">Версия V1, проекты и ключи отладки сохранятся.</string>
-    <string name="module_kit_size">Загрузка %1$s. Рекомендуется 2 ГБ свободного места.</string>
+    <string name="module_kit_size">Загрузка %1$s. Рекомендуется 3 ГБ свободного места.</string>
     <string name="module_sdk_terms">Лицензия Android SDK ↗</string>
     <string name="module_accept">Принять и скачать</string>
     <string name="module_confirm">Подтвердить</string>
