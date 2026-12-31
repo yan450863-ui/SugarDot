@@ -95,7 +95,7 @@ class SettingsDestinationsTest {
         assertEquals(NotifAppsRoute, best("读取通知").route)
         assertEquals(SectionRoute(phone, target = "无障碍（屏幕操作）"), best("无障碍服务").route)
         assertEquals(SectionRoute(phone, target = "Shizuku"), best("Shizuku").route)
-        assertEquals(SectionRoute(phone, target = "直接 ADB 授权（无需 Shizuku）"), best("无线调试").route)
+        assertEquals(SectionRoute(phone, target = ApplicationProvider.getApplicationContext<Application>().getString(R.string.adb_card_title)), best("无线调试").route)
         assertEquals(SectionRoute(phone, target = "在后台屏操作 App"), best("后台操作").route)
     }
     @Test fun actualChinesePinyin() {

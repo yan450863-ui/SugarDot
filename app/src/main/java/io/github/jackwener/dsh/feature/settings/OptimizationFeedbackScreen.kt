@@ -74,6 +74,13 @@ internal fun OptimizationFeedbackSection(
     var issueInput by rememberSaveable { mutableStateOf("") }
     var unlock by remember { mutableStateOf(false) }
     val feedback = rememberFeedback()
+    val warning = when {
+        storeError -> R.string.optimization_draft_error
+        copyError -> R.string.optimization_copy_error
+        openError -> R.string.optimization_open_error
+        else -> vm.errorText.takeUnless { track }
+    }
+    LaunchedEffect(warning) { warning?.let { feedback.show(context.getString(it), error = true) } }
     val github = vm.snapshot
     val blocked = github?.attemptUnconfirmed != false || vm.githubBusy
 
@@ -265,7 +272,12 @@ internal fun OptimizationFeedbackSection(
             SettingsField(issueInput, { issueInput = it.take(140); trackError = null }, stringResource(R.string.optimization_github_issue_link),
                 enabled = !tracking, isError = issueInput.isNotBlank() && number == null)
             if (tracking) Spinner(color = colors.actionInk)
-            trackError?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
+            trackError?.let { error ->
+                val dialogFeedback = rememberFeedback()
+                val message = stringResource(error)
+                LaunchedEffect(error) { dialogFeedback.show(message, error = true) }
+                Text(message, style = DshType.xs13, color = colors.error)
+            }
         }
     }
     if (unlock) {
@@ -303,6 +315,8 @@ internal fun GitHubLoginContent(vm: OptimizationFeedbackViewModel = hiltViewMode
     var openError by rememberSaveable { mutableStateOf(false) }
     val feedback = rememberFeedback()
     var signingIn by remember { mutableStateOf(false) }
+    val warning = if (openError) R.string.optimization_open_error else vm.errorText
+    LaunchedEffect(warning) { warning?.let { feedback.show(context.getString(it), error = true) } }
     val login = vm.snapshot?.login
     val code = vm.deviceCode
     fun launchSignIn(url: String) {

@@ -33,6 +33,7 @@ import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +43,8 @@ import javax.inject.Inject
 @HiltViewModel
 internal class BackupViewModel @Inject constructor(private val backups: AppBackups) : ViewModel() {
     val busy = MutableStateFlow(false)
-    val result = MutableStateFlow<String?>(null)
+    class Outcome(val message: String, val failed: Boolean)
+    val result = MutableStateFlow<Outcome?>(null)
     fun run(uri: Uri, password: String, exporting: Boolean, includeSecrets: Boolean, restoreSettings: Boolean) {
         if (busy.value) return
         busy.value = true
@@ -50,9 +52,10 @@ internal class BackupViewModel @Inject constructor(private val backups: AppBacku
         viewModelScope.launch {
             val chars = password.toCharArray()
             try {
-                result.value = if (exporting) backups.export(uri, chars, includeSecrets) else backups.restore(uri, chars, restoreSettings)
+                val message = if (exporting) backups.export(uri, chars, includeSecrets) else backups.restore(uri, chars, restoreSettings)
+                result.value = Outcome(message, failed = false)
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { result.value = failure.message ?: "备份操作未完成，请检查文件与存储空间。" }
+            catch (failure: Exception) { result.value = Outcome(failure.message ?: "备份操作未完成，请检查文件与存储空间。", failed = true) }
             finally { chars.fill('\u0000'); busy.value = false }
         }
     }
@@ -74,14 +77,25 @@ internal fun BackupSettings(vm: BackupViewModel = hiltViewModel()) {
     var repeated by remember { mutableStateOf("") }
     var includeSecrets by remember { mutableStateOf(false) }
     var restoreSettings by remember { mutableStateOf(false) }
-    var pickerPassword by remember { mutableStateOf("") }
+    val feedback = rememberFeedback()
+    var handled by remember { mutableStateOf(result) }
+    androidx.compose.runtime.LaunchedEffect(result) {
+        val outcome = result ?: return@LaunchedEffect
+        if (outcome === handled) return@LaunchedEffect
+        handled = outcome
+        if (!outcome.failed) { password = ""; repeated = "" }
+        val message = when {
+            outcome.failed -> label("操作失败，请检查备份详情", "Operation failed. Check backup details.", "Ошибка. Проверьте сведения о копии.")
+            lastExport -> label("已创建备份", "Backup created", "Копия создана")
+            else -> label("已恢复备份", "Backup restored", "Копия восстановлена")
+        }
+        feedback.show(message, error = outcome.failed)
+    }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) { lastExport = true; vm.run(uri, pickerPassword, true, includeSecrets, false) }
-        pickerPassword = ""; password = ""; repeated = ""
+        if (uri != null) { lastExport = true; vm.run(uri, password, true, includeSecrets, false) }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { lastExport = false; vm.run(uri, pickerPassword, false, false, restoreSettings) }
-        pickerPassword = ""; password = ""; repeated = ""
+        if (uri != null) { lastExport = false; vm.run(uri, password, false, false, restoreSettings) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ChoiceStrip(listOf(label("创建备份", "Back up", "Создать копию"), label("恢复备份", "Restore", "Восстановить")), if (exporting) 0 else 1, Modifier.fillMaxWidth(), enabled = { !busy }) {
@@ -130,13 +144,12 @@ internal fun BackupSettings(vm: BackupViewModel = hiltViewModel()) {
             else -> label("选择备份并恢复", "Choose backup and restore", "Выбрать копию и восстановить")
         }
         DButton(action, {
-            pickerPassword = password
             if (exporting) create.launch("SugarDot-${System.currentTimeMillis()}.sugarbackup")
             else open.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
         }, Modifier.fillMaxWidth(), enabled = !busy && password.length >= 8 && (!exporting || password == repeated))
         if (lastExport == exporting) result?.let {
-            Text(it, Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                style = DshType.s14, color = Dsh.colors.labelPrimary)
+            Text(it.message, Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = DshType.s14, color = if (it.failed) Dsh.colors.error else Dsh.colors.labelPrimary)
         }
     }
 }

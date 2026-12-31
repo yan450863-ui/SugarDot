@@ -131,6 +131,7 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
             var failed by remember { mutableStateOf(false) }
             val valid = draft.isBlank() || draft.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true
             DDialog({ if (!saving) editing = false }, "月预算提醒", buttons = {
+                val dialogFeedback = rememberFeedback()
                 DButton(stringResource(R.string.cancel), { editing = false }, variant = BtnVariant.Ghost, enabled = !saving)
                 DButton(stringResource(R.string.save), {
                     val value = draft.trim()
@@ -142,7 +143,10 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
                             limit = value
                             editing = false
                             feedback.show(saved, request = request)
-                        } else failed = true
+                        } else {
+                            failed = true
+                            dialogFeedback.show(context.getString(R.string.sugar_settings_save_failed), error = true)
+                        }
                         saving = false
                     }
                 }, enabled = valid && !saving && draft.trim() != limit)

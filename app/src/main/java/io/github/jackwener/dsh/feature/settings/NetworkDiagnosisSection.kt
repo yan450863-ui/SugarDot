@@ -28,6 +28,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.network.NetworkDiagnosis
@@ -37,6 +38,7 @@ import kotlinx.coroutines.launch
 internal fun NetworkDiagnosisSection() {
     val app = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    val feedback = rememberFeedback()
     var snapshot by remember(app) { mutableStateOf(NetworkDiagnosis.snapshot(app)) }
     var result by remember { mutableStateOf<NetworkDiagnosis.Result?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -87,7 +89,11 @@ internal fun NetworkDiagnosisSection() {
                 snapshot = NetworkDiagnosis.snapshot(app)
                 val requested = mode
                 scope.launch {
-                    try { result = NetworkDiagnosis.checkAndroid(app, requested) } finally { checking = false }
+                    try {
+                        val outcome = NetworkDiagnosis.checkAndroid(app, requested)
+                        result = outcome
+                        outcome.error?.let { feedback.show(app.getString(errorLabel(it)), error = true) }
+                    } finally { checking = false }
                 }
             }, Modifier.fillMaxWidth(), enabled = !checking)
             if (resultLabel != null) {

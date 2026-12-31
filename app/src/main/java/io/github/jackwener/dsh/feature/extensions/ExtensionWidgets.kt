@@ -247,7 +247,11 @@ internal fun ExtensionActions(vm: ExtensionsViewModel = hiltViewModel()) {
                 DInput(description, { description = it }, Modifier.fillMaxWidth(), enabled = !saving, placeholder = stringResource(R.string.ext_draft_description))
                 DInput(body, { if (plugin) reply = it else instructions = it }, Modifier.fillMaxWidth(), enabled = !saving, singleLine = false, minLines = 3, maxLines = 8,
                     placeholder = stringResource(if (plugin) R.string.ext_tool_reply else R.string.ext_instructions))
-                failed?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
+                failed?.let { message ->
+                    val sheetFeedback = rememberFeedback()
+                    LaunchedEffect(message) { sheetFeedback.show(message, error = true) }
+                    Text(message, style = DshType.xs13, color = Dsh.colors.error)
+                }
                 DButton(stringResource(R.string.ext_export_zip), { save.launch(draft.name + ".zip") }, Modifier.fillMaxWidth(), enabled = draft.valid && !saving)
             }
         }

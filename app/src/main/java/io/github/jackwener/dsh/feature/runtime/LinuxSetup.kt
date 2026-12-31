@@ -60,7 +60,7 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                 if (state.busy) failure = null
                 state.notice?.let { notice ->
                     failure = notice.text.takeIf { notice.failure }
-                    if (!notice.failure) feedback.show(notice.text)
+                    feedback.show(notice.text, error = notice.failure)
                     viewModel.consume(notice)
                 }
             }

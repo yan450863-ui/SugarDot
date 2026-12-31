@@ -51,9 +51,15 @@ internal fun BuiltinSearchCard(initiallyExpanded: Boolean = true) {
     val app by main.settings.collectAsStateWithLifecycle()
     val web = LocalContext.current.getSharedPreferences("visual-web", 0)
     var failed by remember { mutableStateOf(false) }
+    val feedback = rememberFeedback()
+    val failureMessage = stringResource(R.string.public_search_failed)
+    fun failure() {
+        failed = true
+        feedback.show(failureMessage, error = true)
+    }
     fun save(action: suspend () -> Unit) {
         failed = false
-        vm.save(action) { failed = true }
+        vm.save(action, ::failure)
     }
     val images = app.visuals.images && app.visuals.mode != VisualMode.Simple
     val title = stringResource(R.string.search_settings_title)
@@ -65,7 +71,7 @@ internal fun BuiltinSearchCard(initiallyExpanded: Boolean = true) {
             if (settings.enabled) Chevron(open = detail)
             NamedSwitch(title, settings.enabled, enabled = !vm.busy) { next ->
                 failed = false
-                vm.setEnabled(next) { failed = true }
+                vm.setEnabled(next, ::failure)
             }
         }
         if (failed) Text(stringResource(R.string.public_search_failed), Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
@@ -86,7 +92,7 @@ internal fun BuiltinSearchCard(initiallyExpanded: Boolean = true) {
                     labels, modes.indexOf(mode).coerceAtLeast(0)) { index ->
                     save {
                         if (withContext(Dispatchers.IO) { web.edit().putString("mode", modes[index]).commit() }) mode = modes[index]
-                        else failed = true
+                        else failure()
                     }
                 }
             }
@@ -97,7 +103,7 @@ internal fun BuiltinSearchCard(initiallyExpanded: Boolean = true) {
                     NamedSwitch(name, enabled, !vm.busy) { next ->
                         save {
                             if (withContext(Dispatchers.IO) { web.edit().putBoolean(key, next).commit() }) enabled = next
-                            else failed = true
+                            else failure()
                         }
                     }
                 }

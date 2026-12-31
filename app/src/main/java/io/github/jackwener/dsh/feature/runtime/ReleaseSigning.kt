@@ -49,6 +49,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
+import io.github.jackwener.dsh.core.designsystem.FeedbackHost
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.DRadioButton
 import io.github.jackwener.dsh.core.designsystem.choiceTile
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
@@ -143,7 +145,11 @@ internal fun ReleaseSigningEntry() {
     var working by remember { mutableStateOf(false) }
     if (open) Dialog(onDismissRequest = { if (!working) open = false }, properties = DialogProperties(
         dismissOnBackPress = !working, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn,
-    )) { ReleaseSigningDialog(working, { working = it }) { open = false } }
+    )) {
+        FeedbackHost(newWindow = true) {
+            ReleaseSigningDialog(working, { working = it }) { open = false }
+        }
+    }
 }
 
 private class Unsigned(val uri: Uri, val name: String, val file: File, val info: ReleaseInfo, val hash: ByteArray)
@@ -180,6 +186,7 @@ private fun ReleaseSigningDialog(busy: Boolean, setBusy: (Boolean) -> Unit, clos
         }
     }
 
+    val feedback = rememberFeedback()
     fun perform(failure: String, action: suspend () -> Unit) {
         if (busy) return
         setBusy(true)
@@ -192,6 +199,8 @@ private fun ReleaseSigningDialog(busy: Boolean, setBusy: (Boolean) -> Unit, clos
             catch (_: LinkageError) { status = "当前系统不支持所需的签名组件。" }
             catch (_: Exception) { status = failure }
             finally { setBusy(false) }
+            if (saved) feedback.show(context.getString(R.string.saved))
+            else if (status.isNotEmpty()) feedback.show(status, error = true)
         }
     }
 

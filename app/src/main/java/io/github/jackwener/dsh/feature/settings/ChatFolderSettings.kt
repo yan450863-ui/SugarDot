@@ -29,6 +29,7 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DRadioButton
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.workspace.SharedDirectoryState
 import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
@@ -103,6 +104,7 @@ private fun FolderOptions(repository: WorkspaceRepository, initiallyExternal: Bo
             }
             error?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
             val failed = stringResource(R.string.sugar_settings_save_failed)
+            val feedback = rememberFeedback()
             SettingsCard(Modifier.selectableGroup()) {
                 val choices = listOf(null to stringResource(R.string.agent_default_dir)) + projects.map { it.id to it.name }
                 for ((id, label) in choices) {
@@ -115,7 +117,10 @@ private fun FolderOptions(repository: WorkspaceRepository, initiallyExternal: Bo
                             scope.launch {
                                 try { repository.setSelectedProject(id) }
                                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                catch (failure: Exception) { error = failure.localizedMessage ?: failed }
+                                catch (failure: Exception) {
+                                    error = failure.localizedMessage ?: failed
+                                    feedback.show(failed, error = true)
+                                }
                                 finally { saving = false }
                             }
                         }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

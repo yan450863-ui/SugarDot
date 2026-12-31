@@ -232,6 +232,11 @@ private fun RuleCard(r: RuleRow, zh: Boolean, onClick: () -> Unit, onToggle: (Bo
 private fun TaskEditor(original: RuleSpec?, vm: AutomationViewModel, close: () -> Unit, saved: (Long) -> Unit, chat: (() -> Unit)? = null) {
     val zh = isZh()
     val colors = Dsh.colors
+    val feedback = rememberFeedback()
+    val failure = stringResource(R.string.sugar_settings_save_failed)
+    androidx.compose.runtime.LaunchedEffect(vm.saveFailed) {
+        if (vm.saveFailed) feedback.show(failure, error = true)
+    }
     val schedule = original?.trigger as? Trigger.Time
     val editableTime = original == null || schedule?.at != null || schedule?.everyMinutes != null
     val agent = original?.action as? RuleAction.Agent

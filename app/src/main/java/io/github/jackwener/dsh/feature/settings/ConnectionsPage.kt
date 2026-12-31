@@ -54,10 +54,14 @@ internal fun RepositoryAccessSettings(
         if (login == null && returnToChat != null && account.first in setOf(RepositoryAccess.State.Saved,
                 RepositoryAccess.State.Temporary, RepositoryAccess.State.Connected)) returnAction?.invoke()
     }
+    fun connectionFailed() {
+        report = R.string.conn_error
+        feedback.show(context.getString(R.string.conn_error), error = true)
+    }
     fun run(block: suspend () -> Unit): Job = scope.launch {
         report = 0
         removing = false
-        try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { report = R.string.conn_error }
+        try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { connectionFailed() }
     }
     fun visit(url: String) = Browser.openSignIn(context, url, colors.isDark, colors.bgBase.toArgb())
     val activityWindow = activity?.window
@@ -95,7 +99,7 @@ internal fun RepositoryAccessSettings(
         if (login != null) {
             deviceCode?.let { code ->
                 SettingsRow(code, stringResource(R.string.conn_device), onClick = {
-                    report = if (visit(GitHubFeedbackApi.DEVICE_PAGE)) 0 else R.string.conn_error
+                    if (visit(GitHubFeedbackApi.DEVICE_PAGE)) report = 0 else connectionFailed()
                 }, titleColor = colors.actionInk)
             }
             SettingsRow(stringResource(R.string.cancel), onClick = { login?.cancel(); report = 0 })
@@ -125,7 +129,7 @@ internal fun RepositoryAccessSettings(
                                 when (checked.first) {
                                     RepositoryAccess.State.Connected, RepositoryAccess.State.Temporary ->
                                         feedback.show(context.getString(R.string.conn_connected))
-                                    RepositoryAccess.State.Unknown -> report = R.string.conn_error
+                                    RepositoryAccess.State.Unknown -> connectionFailed()
                                     else -> Unit
                                 }
                             }
@@ -134,7 +138,10 @@ internal fun RepositoryAccessSettings(
                 }))
                 SettingsRow(stringResource(R.string.conn_forget), stringResource(R.string.conn_local),
                     titleColor = colors.error, onClick = if (checking) null else ({
-                        if (removing) run { vm.github.disconnect() } else removing = true
+                        if (removing) run {
+                            vm.github.disconnect()
+                            feedback.show(context.getString(R.string.conn_disconnected))
+                        } else removing = true
                     }), trailing = {
                         if (removing) Text(stringResource(R.string.conn_confirm), Modifier.widthIn(max = 112.dp),
                             style = DshType.xs13, color = colors.error)

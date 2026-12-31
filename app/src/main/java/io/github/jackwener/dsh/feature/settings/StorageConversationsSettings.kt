@@ -168,10 +168,15 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                         clearing = true
                         val request = feedback.begin()
                         scope.launch {
-                            val freed = withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
-                            feedback.show(context.getString(R.string.storage_released, size(freed)), request = request)
-                            cleanupId++
-                            clearing = false
+                            try {
+                                val freed = withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
+                                feedback.show(context.getString(R.string.storage_released, size(freed)), request = request)
+                                cleanupId++
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                feedback.show(context.getString(R.string.module_failed), error = true, request = request)
+                            } finally { clearing = false }
                         }
                     }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !clearing && !reading && available > 0L)
                 }

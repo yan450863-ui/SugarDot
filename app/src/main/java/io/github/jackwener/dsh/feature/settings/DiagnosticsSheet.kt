@@ -76,6 +76,9 @@ fun DiagnosticsSheet(generate: suspend () -> String, onDismiss: () -> Unit) {
         shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
         scrimColor = c.scrim) {
         val feedback = rememberFeedback()
+        androidx.compose.runtime.LaunchedEffect(failed) {
+            if (failed) feedback.show(context.getString(R.string.diag_generation_error), error = true)
+        }
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp)
             .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -116,6 +119,8 @@ fun DiagnosticsSheet(generate: suspend () -> String, onDismiss: () -> Unit) {
                             runCatching { DiagnosticsExport.export(context, text) }
                         }
                         exporting = false
+                        val failure = exported?.isFailure == true
+                        feedback.show(context.getString(if (failure) R.string.module_failed else R.string.saved), error = failure)
                     }
                 }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !exporting)
                 DButton(stringResource(R.string.share), {

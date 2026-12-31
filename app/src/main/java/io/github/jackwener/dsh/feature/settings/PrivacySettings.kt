@@ -46,6 +46,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
@@ -302,6 +303,8 @@ private fun PrivacySwitchRow(
 
 @Composable
 private fun PrivacyError(message: String) {
+    val feedback = rememberFeedback()
+    LaunchedEffect(message) { feedback.show(message, error = true) }
     Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.xs13, color = Dsh.colors.error)
 }
 

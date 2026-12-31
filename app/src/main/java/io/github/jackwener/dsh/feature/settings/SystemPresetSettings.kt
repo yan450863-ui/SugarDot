@@ -111,6 +111,7 @@ private fun PresetEditor(kind: String, title: String, expanded: Boolean) {
                 throw cancelled
             } catch (_: Exception) {
                 error = R.string.sugar_settings_save_failed
+                feedback.show(context.getString(R.string.sugar_settings_save_failed), error = true, request = request)
             } finally {
                 saving = false
             }
