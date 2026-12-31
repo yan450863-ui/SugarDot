@@ -190,7 +190,7 @@ export function deviceFailure(result) {
     if (text && text !== message) lines.add(text)
   }
   if (chatPreflight.has(code)) {
-    lines.add('Correct only the reported issue within the original request, then re-read the app, chat title, exact draft and native Send button. Never repeat an unchanged tap or bypass a check.')
+    lines.add('Correct only the reported issue within the original request, then re-read the app, chat title, exact draft and native or OCR Send button. Never repeat an unchanged tap or bypass a check.')
   } else if (code === 'chat_request_unclear') {
     lines.add('Stop and ask the user for the missing details. Do not infer them from the screen.')
   } else if (code === 'chat_sensitive' || code === 'chat_protected') {

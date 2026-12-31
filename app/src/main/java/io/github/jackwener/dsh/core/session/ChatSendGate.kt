@@ -15,7 +15,7 @@ internal class ChatSendGate {
         if (content is JsonArray && content.size != 1) return null
         val text = textOf(content)
         if (text.isBlank() || text.startsWith(APP_PROMPT_PREFIX)) return null
-        // Looking at the wrong chat must not consume the request. Reserve only at the native click.
+        // Looking at the wrong chat must not consume the request. Reserve only at the verified click.
         return Request(text) {
             synchronized(this) {
                 if (request.seq <= consumed || current()?.let(::active) !== request) false

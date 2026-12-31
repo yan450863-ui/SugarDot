@@ -74,8 +74,8 @@ class DshAccessibilityService : AccessibilityService() {
     }
 
     internal fun backgroundOwner(info: EditorInfo): BackgroundIme.Owner? {
-        if (Build.VERSION.SDK_INT < 34 || !::agentScreen.isInitialized || agentScreen.displays.value.isEmpty()) return null
-        return runCatching { BackgroundIme.owner(this, info) }.getOrNull()?.takeIf { it.display in agentScreen.displays.value.values }
+        if (Build.VERSION.SDK_INT < 34 || !::agentScreen.isInitialized) return null
+        return runCatching { BackgroundIme.owner(this, info) }.getOrNull()?.takeIf { it.display == Display.DEFAULT_DISPLAY || it.display in agentScreen.displays.value.values }
     }
     private var controlOverlay: ScreenControlOverlay? = null
     internal val showsControlOverlay: Boolean get() = controlOverlay != null

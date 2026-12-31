@@ -14,7 +14,7 @@ internal sealed interface InputTarget {
     data object WindowChanged : InputTarget
 }
 
-private val voiceLabels = setOf("按住说话", "按住转文字", "可按住转文字")
+internal val voiceLabels = setOf("按住说话", "按住转文字", "可按住转文字")
 private val keyboardLabels = setOf("键盘", "切换键盘", "切换到键盘", "切换到键盘输入", "切换至键盘输入")
 private fun AccessibilityNodeInfo.bounds() = Rect().also(::getBoundsInScreen)
 private fun AccessibilityNodeInfo.matches(labels: Set<String>) = listOfNotNull(text, contentDescription)
@@ -42,7 +42,7 @@ internal fun ScreenSnapshot.inputTarget(ownPackage: String, native: Accessibilit
             else -> InputTarget.Ambiguous
         }
     }
-    if (packageName != "com.tencent.mm") return InputTarget.Missing
+    // Both the voice strip and an aligned keyboard switch must belong to this window.
     val voice = usable.singleOrNull { it.matches(voiceLabels) } ?: return InputTarget.Missing
     val bar = voice.bounds()
     val key = usable.singleOrNull {

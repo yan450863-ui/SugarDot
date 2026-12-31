@@ -1,0 +1,27 @@
+package io.github.jackwener.dsh.core.capability
+
+import kotlin.math.abs
+
+/** Require both a live draft and its visible row. Message bubbles cannot authorize a send. */
+internal object VisualChat {
+    fun voice(lines: List<OcrLine>, width: Int, height: Int) = lines.singleOrNull {
+        it.text.filterNot(Char::isWhitespace) in voiceLabels && it.x in width / 4..width * 3 / 4 && it.y > height / 2
+    }
+
+    fun keyboard(lines: List<OcrLine>, width: Int, height: Int): OcrLine? {
+        val voice = voice(lines, width, height) ?: return null
+        return lines.singleOrNull { it.text.trim() in setOf("键盘", "切换键盘") && it.x < voice.x && abs(it.y - voice.y) <= width / 22 }
+    }
+
+    fun check(lines: List<OcrLine>, width: Int, height: Int, x: Int, y: Int, body: String,
+              app: String, request: String): DirectMessage.Issue? {
+        val send = lines.singleOrNull { ScreenDecision.plainSend(it.text) && it.x > width * 3 / 4 && it.y > height / 3 }
+            ?: return DirectMessage.Issue.BUTTON
+        if (!send.bounds.contains(x, y)) return DirectMessage.Issue.BUTTON_POSITION
+        val row = lines.filter { it !== send && abs(it.y - send.y) <= width / 22 && it.x < send.x && it.x > width / 12 && it.text !in setOf("语音", "切换语音") }
+        if (row.singleOrNull()?.text != body) return DirectMessage.Issue.DRAFT
+        val title = lines.singleOrNull { it.x in width / 12..width * 3 / 4 && it.y in height / 27..height / 7 && it.text !in setOf("返回", "Back") }
+            ?: return DirectMessage.Issue.TITLE
+        return DirectMessage.checkMessage(request, app, title.text, body)
+    }
+}

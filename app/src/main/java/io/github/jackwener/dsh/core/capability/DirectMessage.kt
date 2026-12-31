@@ -1,9 +1,9 @@
 package io.github.jackwener.dsh.core.capability
 
-/** Only an explicit text message in a native chat. An OCR hit, share dialog or message bubble is not a recipient. */
+/** Only an explicit text message in a verified chat. An OCR hit, share dialog or message bubble is not a recipient. */
 internal object DirectMessage {
     private val titleControls = setOf("聊天信息", "聊天详情", "聊天设置", "Chat Info", "Chat info", "返回", "Back")
-    private val filler = Regex("""^(?:嗯|你|请|帮我|麻烦|还是|再|直接|打开|去|在|用|通过|进入|给|向|到|的|上|里|[，, ])+""")
+    private val filler = Regex("""^(?:嗯|你|请|帮我|麻烦|还是|再|前台屏幕|后台屏幕|前台|后台|主屏|直接|打开|去|在|用|通过|进入|给|向|到|的|上|里|[，, ])+""")
     private val verb = Regex("""^(?:给我|帮我)?(?:发送|发)(?:一条消息|一条信息|一句话|一条|一句|一个|个|条|消息)?[：:，, ]*""")
 
     enum class Issue(val code: String, val guidance: String) {
@@ -13,7 +13,7 @@ internal object DirectMessage {
         FIELD("chat_input_unavailable", "找不到唯一可读的正文输入框。关闭弹窗或搜索面板，重新定位聊天输入框。"),
         DRAFT("chat_draft_mismatch", "草稿与原文不一致。核对标题和完整输入框，只修正本轮自己输入的内容，已有草稿先询问。"),
         BUTTON("chat_button_unavailable", "无法核对原生发送控件。请重新读屏，使用输入框旁的控件编号。"),
-        BUTTON_SOURCE("chat_button_unavailable", "目标是坐标或识别文字。请读取控件列表，使用原生发送按钮的 e 编号。"),
+        BUTTON_SOURCE("chat_button_unavailable", "请重新读取输入框旁唯一的发送按钮，使用当前控件或文字编号。"),
         BUTTON_WINDOW("chat_button_unavailable", "发送控件与当前聊天窗口不一致。重新核对应用和聊天页。"),
         BUTTON_INACTIVE("chat_button_unavailable", "发送控件仍不可见或未启用。请检查输入框状态，保留草稿。"),
         BUTTON_ACTION("chat_button_unavailable", "目标及其父控件都未提供原生点击动作。请核对输入框旁可点击的发送控件。"),
@@ -39,6 +39,10 @@ internal object DirectMessage {
             el.readable && el !in controls && el.x in width / 7..width * 3 / 4 && el.y < draft.y &&
                 controls.any { kotlin.math.abs(it.y - el.y) <= width / 24 }
         }?.label ?: return Issue.TITLE
+        return checkMessage(request, app, title, body)
+    }
+
+    fun checkMessage(request: String, app: String, title: String, body: String): Issue? {
         if (!ScreenDecision.ordinaryText(body)) return Issue.SENSITIVE
         if (request.length !in 3..256) return Issue.REQUEST
         return requested(request.trim(), app, title, body)

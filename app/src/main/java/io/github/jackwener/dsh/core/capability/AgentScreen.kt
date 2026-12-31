@@ -431,6 +431,20 @@ class AgentScreen @Inject constructor(
 
     fun userTookOver(sessionId: String) = slots[key(sessionId)]?.userTookOver == true
 
+    /** Dispatch only through the service owning this conversation's display. Never retry an uncertain tap. */
+    internal suspend fun gesture(sessionId: String, displayId: Int, x: Int, y: Int,
+                                 endX: Int = x, endY: Int = y, duration: Int = 0, manual: Boolean = false): Boolean {
+        val slot = slots[key(sessionId)] ?: return false
+        val command = gestureCommand(displayId, x, y, endX, endY, duration) ?: return false
+        return withContext(Dispatchers.IO) {
+            if (slots[key(sessionId)] !== slot || !slot.valid() || slot.displayId != displayId ||
+                slot.userTookOver != manual || slot.handedOver != null || displayOff(state(displayId))) return@withContext false
+            touch(sessionId)
+            slot.service.exec(command, 3000L + duration).substringBefore('
+') == "0"
+        }
+    }
+
     internal suspend fun canSwitchKeyboard(sessionId: String, displayId: Int): Boolean {
         val slot = slots[key(sessionId)] ?: return false
         if (slot.userTookOver || !slot.valid() || slot.displayId != displayId || slot.flags?.let(DisplayTiers::ownFocus) != true) return false
@@ -523,6 +537,11 @@ class AgentScreen @Inject constructor(
         const val SYSTEM_UI = "com.android.systemui"
 
         /** The reason for the app (Doctor, diagnostics, logs): the service's own, else the call's exception. */
+        internal fun gestureCommand(display: Int, x: Int, y: Int, endX: Int, endY: Int, ms: Int): String? {
+            if (display <= 0 || minOf(x, y, endX, endY) < 0 || ms !in 0..5000) return null
+            return if (ms == 0) "input -d $display tap $x $y" else "input -d $display swipe $x $y $endX $endY $ms"
+        }
+
         fun createFailure(serviceReason: String?, callError: Throwable?): String = when {
             !serviceReason.isNullOrBlank() -> serviceReason
             callError != null -> io.github.jackwener.dsh.core.platform.ShellIdentity.describe(callError)

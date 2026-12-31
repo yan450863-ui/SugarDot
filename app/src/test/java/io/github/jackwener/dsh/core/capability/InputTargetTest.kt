@@ -79,6 +79,20 @@ class InputTargetTest {
         assertTrue((page(a).inputTarget(app.packageName) as InputTarget.Editor).node.isPassword)
     }
 
+    @Test fun visualComposerRequiresTheRightRowAndExactMessage() {
+        fun line(text: String, x: Int, y: Int) = OcrLine(text, x, y, Rect(x-25,y-14,x+25,y+14))
+        val lines = listOf(line("文件传输助手", 360, 92), line("678", 185, 930), line("发送", 650, 930))
+        fun check(sample: List<OcrLine> = lines, body: String = "678", y: Int = 930) =
+            VisualChat.check(sample, 720, 1560, 650, y, body, "微信", "在后台打开微信，给文件传输助手发送678")
+        assertNull(check())
+        assertEquals(DirectMessage.Issue.DRAFT, check(body = "679"))
+        assertEquals(DirectMessage.Issue.BUTTON_POSITION, check(y = 331))
+        assertEquals(DirectMessage.Issue.BUTTON, check(lines + lines.last()))
+        assertEquals(DirectMessage.Issue.RECIPIENT, check(listOf(line("其他联系人", 300, 91)) + lines.drop(1)))
+        assertNull(AgentScreen.gestureCommand(0, 1, 2, 1, 2, 0))
+        assertEquals("input -d 7 swipe 5 10 30 41 300", AgentScreen.gestureCommand(7,5,10,30,41,300))
+    }
+
     @Test fun wechatRequiresVoiceAndOneAlignedKeyboardButton() {
         val voice = node("可按住转文字")
         val key = node("键盘", 0)

@@ -48,7 +48,7 @@ class DshInputMethodService : InputMethodService() {
         super.onStartInput(attribute, restarting)
         backgroundIme = null
         editor = attribute
-        if (Build.VERSION.SDK_INT < 34 || attribute == null || display?.displayId == 0) return
+        if (Build.VERSION.SDK_INT < 34 || attribute == null) return
         val owner = DshAccessibilityService.instance?.backgroundOwner(attribute) ?: return
         if (owner.display != display?.displayId) return
         val ic = currentInputConnection ?: return

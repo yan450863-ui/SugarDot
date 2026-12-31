@@ -74,6 +74,13 @@ internal class BackgroundIme(
         fun sensitive(label: CharSequence?) = label != null &&
             (ScreenDecision.takeover(label.toString()) in listOf("login", "payment") || sensitiveField.containsMatchIn(label))
 
+        fun verifiedDraft(svc: DshAccessibilityService, target: Owner): String? {
+            val ime = current(svc) ?: return null
+            if (ime.owner != target || !ime.active() || owner(svc, ime.info) != target) return null
+            val draft = ime.read(512) ?: return null
+            return draft.text.toString().takeIf { draft.offset == 0 && it.length < 512 && ime.active() && current(svc) === ime }
+        }
+
         fun current(svc: DshAccessibilityService): BackgroundIme? =
             DshInputMethodService.instance?.backgroundIme ?: svc.backgroundIme
 
@@ -97,7 +104,7 @@ internal class BackgroundIme(
                     if (app == null && w.isFocused) return null
                     if (display == Display.DEFAULT_DISPLAY && w.isFocused && app != null) mainKnown = true
                     if (app != pkg) continue
-                    if (display == Display.DEFAULT_DISPLAY || !w.isFocused || match != null) return null
+                    if (!w.isFocused || match != null) return null
                     match = Owner(display, w.id, pkg)
                 }
             }

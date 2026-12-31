@@ -101,7 +101,7 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             if (text.all { it.code in 0x20..0x7e }) {
                 if (!append && !before.isNullOrEmpty() && !clear(target)) return null
                 if (!valid(true)) return null
-                val command = "input text " + shellQuote(text.replace(" ", "%s"))
+                val command = "input -d 0 text " + shellQuote(text.replace(" ", "%s"))
                 val sent = shizuku.exec(command).code == 0
                 if (sent || !valid(true)) result("shell_input")?.let { return it }
             } else if (viaImeSwitch(text, !append) { valid(true) }) result("shell_ime")?.let { return it }

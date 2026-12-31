@@ -37,7 +37,7 @@ test('Android chat failures retain one message and distinct evidence', () => {
     const error = deviceFailure({ error: { code, message }, content })
     assert.equal(error.code, code)
     assert.deepEqual(error.message.split('\n').slice(0, -1), ['[' + code + '] ' + message, '窗口已切换'])
-    assert.match(error.message, /re-read the app, chat title, exact draft and native Send button/)
+    assert.match(error.message, /re-read the app, chat title, exact draft and native or OCR Send button/)
   }
 })
 
