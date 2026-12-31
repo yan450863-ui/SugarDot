@@ -31,6 +31,7 @@ import io.github.jackwener.dsh.core.capability.optionalDiveHint
 import io.github.jackwener.dsh.core.capability.ActionGuard
 import io.github.jackwener.dsh.core.capability.ActionOutcome
 import io.github.jackwener.dsh.core.capability.AgentScreen
+import io.github.jackwener.dsh.core.capability.BackgroundIme
 import io.github.jackwener.dsh.core.capability.AppKnowledge
 import io.github.jackwener.dsh.core.capability.CallContext
 import io.github.jackwener.dsh.core.capability.DiveWait
@@ -762,7 +763,7 @@ class ScreenTools @Inject constructor(
         object : ScreenTool("screen_type", Risk.write, true,
             "Replace or append draft text. Never send chat by Enter. Search requires verified field and exact readback.", {
                 string("text", "", required = true)
-                string("node", "Editor ID or OCR ID inside one editor. Defaults to focused or sole editor.")
+                string("node", "Editor ID or OCR ID inside one editor. Omit for a focused background IME draft without native nodes.")
                 bool("append", "")
                 bool("submit", "Search only, default false")
             }) {
@@ -775,11 +776,18 @@ class ScreenTools @Inject constructor(
                 val append = args.bool("append") == true
                 val point = hit?.takeIf { it.node == null }?.let { Point(it.x, it.y) }
                 var choice = r.snap.inputTarget(context.packageName, hit?.node, point)
+                val switched = choice is InputTarget.Keyboard
+                val previousIme = if (switched && t.agent && Build.VERSION.SDK_INT >= 34) BackgroundIme.current(service) else null
+                suspend fun allowIme(): Boolean {
+                    if (!t.agent || !agent.canSwitchKeyboard(call.sessionId, d) || agent.showsProtected(d)) return false
+                    EngineCalls.ensureCallActive()
+                    return !agent.userTookOver(call.sessionId) && agent.current(call.sessionId) == d
+                }
                 fun voiceMode() = ToolResult.error("voice_mode", "Cannot safely switch WeChat to text input. Ask the user to select keyboard mode. Do not tap by coordinates.")
                 fun changed() = ToolResult.error("input_window_changed", "Target window not confirmed. Read the intended app again before typing.")
                 if (choice is InputTarget.Keyboard) {
                     // Switching modes can summon the user's keyboard on a shared-focus display.
-                    if (t.agent && !agent.canSwitchKeyboard(call.sessionId, d)) return voiceMode()
+                    if (t.agent && !allowIme()) return voiceMode()
                     val original = r.snap
                     val fresh = service.snapshot(d).inputTarget(context.packageName, hit?.node, point)
                     EngineCalls.ensureCallActive()
@@ -787,13 +795,37 @@ class ScreenTools @Inject constructor(
                     if (fresh !is InputTarget.Keyboard || fresh.node != choice.node || service !== DshAccessibilityService.instance ||
                         !fresh.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return voiceMode()
                     val next = DiveWait(service.diveSignals).until(450, 150, { service.snapshot(d) }) {
-                        it.windowId != original.windowId || it.packageName != original.packageName || it.nodes.any { node -> node.isEditable }
+                        it.windowId != original.windowId || it.packageName != original.packageName || it.nodes.any { node -> node.isEditable } ||
+                            t.agent && Build.VERSION.SDK_INT >= 34 && it.inputTarget(context.packageName) == InputTarget.Missing &&
+                            BackgroundIme.current(service)?.let { ime -> ime !== previousIme && ime.owner.display == d } == true
                     }
                     if (next.windowId != original.windowId || next.packageName != original.packageName ||
                         service !== DshAccessibilityService.instance || t.agent && agent.userTookOver(call.sessionId)) return changed()
                     r = observed(call, next)
                     choice = next.inputTarget(context.packageName)
-                    if (choice is InputTarget.Missing) return voiceMode()
+                    if (choice is InputTarget.Missing && !t.agent) return voiceMode()
+                }
+                if (choice is InputTarget.Missing && t.agent && Build.VERSION.SDK_INT >= 34 &&
+                    (switched || hit?.node == null) && r.snap.nodes.none { it.isEditable || it.isPassword }) {
+                    val pkg = r.snap.packageName ?: return changed()
+                    val window = r.snap.windowId ?: return changed()
+                    val hint = if (switched) null else hit?.label
+                    val lines = view(call, d).ocr
+                    if (hint != null && (hint.isBlank() || lines.count { it.text == hint } != 1)) return changed()
+                    if (lines.any { BackgroundIme.sensitive(it.text) } || r.snap.elements.any { BackgroundIme.sensitive(it.label) })
+                        return ToolResult.error("needs_user", "Sensitive page. Leave input to the user.")
+                    // After a mode switch the cached OCR still describes the old voice bar.
+                    if (!switched && lines.any { it.text.trim() in setOf("按住说话", "按住转文字", "可按住转文字") }) return voiceMode()
+                    if (!allowIme()) return ToolResult.error("isolated_input_unavailable", "No independent local keyboard. Do not switch screens or use the clipboard.")
+                    val ime = BackgroundIme.current(service)?.takeUnless { it === previousIme } ?: return ToolResult.error("ime_unavailable",
+                        "No verified background input connection. Check focus and text mode. Do not type blindly.")
+                    val watch = agent.watch(call.sessionId)
+                    val out = ime.write(service, BackgroundIme.Owner(d, window, pkg), text, append, null, hint) {
+                        allowIme() && service.snapshot(d).let { page -> page.windowId == window && page.packageName == pkg &&
+                            page.nodes.none { it.isEditable || it.isPassword } && page.inputTarget(context.packageName) == InputTarget.Missing }
+                    } ?: return ToolResult.error("ime_target_unconfirmed", "Could not confirm the isolated editor or existing draft. Nothing typed. Check the field with the user.")
+                    if (out.fieldText == null) return ToolResult.error("input_unconfirmed", "Draft could not be verified. Nothing submitted. Do not repeat.")
+                    return after(call, t, r.frame, "Verified draft via ${out.method}. No native editor. Do not send, press Enter or repeat.", watch)
                 }
                 val target = when (choice) {
                     is InputTarget.Editor -> choice.node
@@ -803,13 +835,16 @@ class ScreenTools @Inject constructor(
                     else -> return voiceMode()
                 }
                 if (target.isPassword) return takeover(call, t, name, "请亲自填写密码", "login")
+                if (t.agent && Build.VERSION.SDK_INT >= 34 &&
+                    listOf(target.hintText, target.contentDescription, target.viewIdResourceName).any(BackgroundIme::sensitive))
+                    return ToolResult.error("needs_user", "Sensitive field. Leave input to the user.")
                 val submit = args.bool("submit") == true
                 // Capture the original field metadata before TextInput refreshes or changes the node.
                 val search = target.takeIf { submit && r.allowsKeyboard(it, searchOnly = true) }
                 val before = TextInput.shownText(target)
                 EngineCalls.ensureCallActive()
                 if (t.agent && (agent.userTookOver(call.sessionId) || agent.current(call.sessionId) != d)) return changed()
-                val out = textInput.type(service, target, text, append, d)
+                val out = textInput.type(service, target, text, append, d, ::allowIme)
                     ?: return if (t.agent) ToolResult.error("isolated_input_unavailable", "Cannot confirm isolated node input. Check the draft. Do not use shell keys, clipboard or the main screen.")
                     else ToolResult.error("input_failed", "Could not confirm the intended editor. Read the current draft before any further input.")
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
