@@ -23,14 +23,11 @@ import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.overscroll.rememberMochiOverscrollEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -87,7 +84,8 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
             val collapse = with(LocalDensity.current) { 52.dp.toPx() }
             val compact by remember(collapse) { derivedStateOf { scroll.value >= collapse } }
             val overscroll = rememberMochiOverscrollEffect()
-            Column(Modifier.fillMaxSize().background(c.bgBase)
+            Column(Modifier.fillMaxSize().background(c.bgBase).background(Brush.verticalGradient(
+                0f to c.kindMessages.copy(if (c.isDark) .055f else .11f), .38f to Color.Transparent))
                 .statusBarsPadding().imePadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val surface by animateFloatAsState(if (compact || searching) 1f else 0f,
                     tween(if (motion) 170 else 0), label = "overviewBar")
@@ -218,7 +216,9 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
     val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
         status == R.string.overview_starting -> c.info; else -> c.labelSecondary }
     val engineTitle = stringResource(R.string.engine)
-    Column(Modifier.fillMaxWidth().background(c.bgLayer1, homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().shadow(2.dp, homeShape, ambientColor = c.info.copy(.13f), spotColor = c.info.copy(.1f))
+        .clip(homeShape).crystalSurface(c, CrystalGlyph.Modules.accent, startTone = CrystalGlyph.Layers.accent)
+        .border(1.dp, c.kindMessages.copy(.24f), homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(SectionRoute(SettingsSection.Remote)) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -231,7 +231,7 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
             Box(Modifier.heightIn(min = 48.dp).widthIn(max = 138.dp).homeClick(.94f, engineTitle) {
                 open(if (remote) SectionRoute(SettingsSection.Remote) else SectionRoute(SettingsSection.About, target = engineTitle, panel = engineTitle))
             }, contentAlignment = Alignment.Center) {
-                Row(Modifier.padding(horizontal = 4.dp),
+                Row(Modifier.background(tone.copy(.12f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     when {
                         ready -> DIcon(R.drawable.dsw_check_outline, size = 17.dp, tint = c.positiveInk)
@@ -272,17 +272,17 @@ internal fun DshColors.categoryInk(tone: Color): Color = if (isDark) lerp(tone, 
     else -> labelSecondary
 }
 
-private data class Tile(val section: SettingsSection, val tone: Color, val glyph: ShortcutGlyph, val status: String)
+private data class Tile(val section: SettingsSection, val tone: Color, val glyph: CrystalGlyph, val status: String)
 
 @Composable
 internal fun CoreTiles(provider: String = "—", usage: String = "—", extensions: String = "—", permissions: String = "—",
                        open: (SettingsSection) -> Unit) {
     val c = Dsh.colors
     val tiles = listOf(
-        Tile(SettingsSection.Model, c.kindMessages, ShortcutGlyph.Layers, provider),
-        Tile(SettingsSection.Usage, c.success, ShortcutGlyph.Usage, usage),
-        Tile(SettingsSection.Extensions, c.kindTools, ShortcutGlyph.Modules, extensions),
-        Tile(SettingsSection.Phone, c.amber, ShortcutGlyph.Shield, permissions),
+        Tile(SettingsSection.Model, c.kindMessages, CrystalGlyph.Layers, provider),
+        Tile(SettingsSection.Usage, c.success, CrystalGlyph.Usage, usage),
+        Tile(SettingsSection.Extensions, c.kindTools, CrystalGlyph.Modules, extensions),
+        Tile(SettingsSection.Phone, c.amber, CrystalGlyph.Shield, permissions),
     )
     val single = LocalConfiguration.current.screenWidthDp < 320 || LocalDensity.current.fontScale > 1.35f
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -290,11 +290,12 @@ internal fun CoreTiles(provider: String = "—", usage: String = "—", extensio
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((section, tone, glyph, status) in pair) {
                     Column(Modifier.weight(1f).fillMaxHeight().homeClick(.96f) { open(section) }
-                        .background(c.bgLayer1, card).padding(horizontal = 15.dp, vertical = 13.dp)) {
+                        .clip(card).crystalSurface(c, glyph.accent).border(1.dp, glyph.accent.copy(.36f), card)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
-                            ShortcutIcon(glyph, c.categoryInk(tone), Modifier.size(26.dp))
-                            DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = c.labelTertiary)
+                            CrystalIcon(glyph, Modifier.size(32.dp))
+                            DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.categoryInk(tone))
                         }
                         Spacer(Modifier.height(9.dp))
                         Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
@@ -320,9 +321,8 @@ private fun overviewIcon(icon: Int) = when (icon) {
 
 @Composable
 internal fun OverviewGroup(content: @Composable ColumnScope.() -> Unit) {
-    val surface = if (LocalOverview.current) Modifier.clip(homeShape).background(Dsh.colors.bgLayer1) else
-        Modifier.clip(card).background(Dsh.colors.bgLayer1).border(1.dp, Dsh.colors.borderL2, card)
-    Column(Modifier.fillMaxWidth().then(surface), content = content)
+    Column(Modifier.fillMaxWidth().clip(card).background(Dsh.colors.bgLayer1)
+        .border(1.dp, Dsh.colors.borderL2, card), content = content)
 }
 
 @Composable
@@ -346,7 +346,7 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
         .padding(horizontal = 12.dp, vertical = if (click == null) 2.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
-            DIcon(overviewIcon(icon), size = 22.dp, tint = if (home) c.labelSecondary else c.categoryInk(tone))
+            DIcon(overviewIcon(icon), size = 22.dp, tint = c.categoryInk(tone))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = if (home) DshType.base16m else DshType.s14m, color = c.labelPrimary)
@@ -414,60 +414,18 @@ internal fun rememberSettingHint(): (String) -> Unit {
 
 @Composable
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
-    val c = Dsh.colors
-    val motion = LocalMotion.current
-    val edges = jellyEdges(if (steer) 1 else 0, motion)
-    val start by edges.start
-    val end by edges.end
-    val fraction = ((start + end) * .5f).coerceIn(0f, 1f)
-    val fontScale = LocalDensity.current.fontScale
-    val large = fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
+    val large = LocalDensity.current.fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
     @Composable fun Control(modifier: Modifier) {
-        Box(modifier.heightIn(min = 48.dp).selectableGroup(), contentAlignment = Alignment.CenterStart) {
-            Canvas(Modifier.matchParentSize()) {
-                val stroke = 1.dp.toPx()
-                val outerHeight = size.height - 8.dp.toPx()
-                val half = size.width / 2f
-                // The fill and outline meet on the same arc, including at either resting edge.
-                val left = (half * start).coerceAtLeast(0f) + stroke / 2
-                val right = (half * (1f + end)).coerceAtMost(size.width) - stroke / 2
-                val tint = lerp(c.kindMessages, c.kindTools, fraction)
-                drawRoundRect(lerp(c.bgLayer1, tint, if (c.isDark) .29f else .19f),
-                    topLeft = Offset(if (layoutDirection == LayoutDirection.Ltr) left else size.width - right, (size.height - outerHeight) / 2f),
-                    size = androidx.compose.ui.geometry.Size(right - left, outerHeight),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(outerHeight / 2))
-                drawRoundRect(c.labelPrimary.copy(alpha = if (c.isDark) .31f else .21f),
-                    topLeft = Offset(stroke / 2, (size.height - outerHeight) / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, outerHeight),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(outerHeight / 2), style = Stroke(stroke))
-            }
-            Row(Modifier.fillMaxWidth()) {
-                for (i in 0..1) {
-                    val chosen = steer == (i == 1)
-                    val category = if (i == 1) c.kindTools else c.kindMessages
-                    val active = if (c.isDark) lerp(category, c.labelPrimary, .4f) else c.categoryInk(category)
-                    val ink = lerp(c.labelSecondary, active, if (i == 1) fraction else 1f - fraction)
-                    val option = stringResource(if (i == 0) R.string.busy_queue_short else R.string.busy_steer_short)
-                    val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
-                    Row(Modifier.weight(1f).heightIn(min = 48.dp)
-                        .selectable(selected = chosen, interactionSource = remember { MutableInteractionSource() },
-                            indication = null, role = Role.RadioButton) {
-                                if (!chosen) change(i == 1)
-                            }
-                        .semantics { contentDescription = hint }.padding(vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                        DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
-                            size = 14.dp, tint = ink)
-                        Text(option,
-                            style = DshType.xxs12m, color = ink)
-                    }
-                }
-            }
-
-        }
+        ChoiceStrip(listOf(stringResource(R.string.busy_queue_short), stringResource(R.string.busy_steer_short)),
+            if (steer) 1 else 0, modifier, compact = true, motion = LocalMotion.current, showLabels = true,
+            icon = { i, ink ->
+                val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
+                DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
+                    size = 14.dp, tint = ink, contentDescription = hint)
+            }) { if (steer != (it == 1)) change(it == 1) }
     }
     OverviewRow(stringResource(R.string.busy_send_short), R.drawable.dsw_send_outline, null, arrow = false) {
-        if (!large) Control(Modifier.width(136.dp))
+        if (!large) Control(Modifier.width(152.dp))
     }
-    if (large) Control(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+    if (large) Control(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
 }

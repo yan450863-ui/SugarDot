@@ -243,10 +243,12 @@ internal fun DRadioButton(selected: Boolean, onClick: (() -> Unit)?, enabled: Bo
 
 @Composable
 internal fun DSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier,
-    valueRange: ClosedFloatingPointRange<Float> = 0f..1f) {
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f, enabled: Boolean = true, steps: Int = 0,
+    accent: Color = Dsh.colors.selectionAccent, onValueChangeFinished: (() -> Unit)? = null) {
     val c = Dsh.colors
-    MochiSlider(value, onValueChange, modifier, valueRange = valueRange,
-        colors = MochiSliderDefaults.colors(activeTrack = c.selectionAccent, inactiveTrack = c.borderL3, thumb = Color.White))
+    MochiSlider(value, onValueChange, modifier, enabled = enabled, valueRange = valueRange, steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = MochiSliderDefaults.colors(activeTrack = accent, inactiveTrack = c.borderL3, thumb = Color.White))
 }
 
 enum class DotKind { Done, Warn, Error, Idle, Info }

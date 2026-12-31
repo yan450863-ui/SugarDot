@@ -7,11 +7,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
@@ -233,24 +231,9 @@ private fun PlaceList(places: List<WidgetPlace>) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReplySlider(value: Float, count: Int, change: (Float) -> Unit, modifier: Modifier, accent: Color = Dsh.colors.selectionAccent, finished: (() -> Unit)? = null) {
-    val c = Dsh.colors
-    Slider(value, change, modifier.height(40.dp), onValueChangeFinished = finished,
-        valueRange = 0f..count.toFloat(), steps = if (count <= 20) count - 1 else 0,
-        thumb = { Box(Modifier.size(26.dp).background(androidx.compose.ui.graphics.Color.White, CircleShape)
-            .border(1.dp, c.borderL2, CircleShape)) },
-        track = { state ->
-            Canvas(Modifier.fillMaxWidth().height(18.dp)) {
-                fun point(f: Float) = Offset(size.width * (if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f-f else f), center.y)
-                val fraction = (state.value / count).coerceIn(0f, 1f)
-                drawLine(accent.copy(alpha = .15f), point(0f), point(1f), size.height, StrokeCap.Round)
-                if (fraction > 0) drawLine(accent, point(0f), point(fraction), size.height, StrokeCap.Round)
-                if (count <= 10) for (i in 0..count) {
-                    val f = i.toFloat() / count
-                    drawCircle(if (f <= fraction) androidx.compose.ui.graphics.Color.White.copy(alpha=.65f) else c.labelTertiary, 2.dp.toPx(), point(f))
-                }
-            }
-        })
+internal fun ReplySlider(value: Float, count: Int, change: (Float) -> Unit, modifier: Modifier,
+    accent: Color = Dsh.colors.selectionAccent, finished: (() -> Unit)? = null) {
+    DSlider(value, change, modifier.height(40.dp), valueRange = 0f..count.toFloat(),
+        steps = if (count <= 20) count - 1 else 0, accent = accent, onValueChangeFinished = finished)
 }

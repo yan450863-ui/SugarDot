@@ -571,7 +571,7 @@ private fun BoardStyleDialog(item: CanvasElement, dismiss: () -> Unit, apply: (C
                 Segmented(listOf("小字", "正文", "标题", "等宽", "斜体"), fonts.indexOf(draft.font), { draft = draft.copy(font = fonts[it]) })
             }
             Text("不透明度 ${draft.opacity}%")
-            Slider(draft.opacity.toFloat(), { draft = draft.copy(opacity = it.toInt()) }, valueRange = 10f..100f)
+            DSlider(draft.opacity.toFloat(), { draft = draft.copy(opacity = it.toInt()) }, valueRange = 10f..100f)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("图层 ${draft.layer}", Modifier.weight(1f))
                 TextButton({ draft = draft.copy(layer = draft.layer - 1) }, enabled = draft.layer > -1000) { Text("下移") }
