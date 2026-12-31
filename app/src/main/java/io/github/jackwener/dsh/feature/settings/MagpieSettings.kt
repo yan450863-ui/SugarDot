@@ -238,12 +238,12 @@ internal class MagpieSettingsViewModel @Inject constructor(
     }
 
     fun saveFunction(kind: String, plan: JSONObject, done: () -> Unit) = run(done) { gateway.saveFunction(kind, plan) }
-    fun saveProvider(body: JSONObject, done: () -> Unit) = run(done) { gateway.saveProvider(body).also { serviceFeedback.remove(body.optString("id")); serviceIcons.remove(body.optString("id")) } }
+    fun saveProvider(body: JSONObject, failed: (String) -> Unit, done: () -> Unit) = run(done, failed = failed) { gateway.saveProvider(body).also { serviceFeedback.remove(body.optString("id")); serviceIcons.remove(body.optString("id")) } }
     fun setProviderEnabled(id: String, enabled: Boolean) = run { gateway.setProviderEnabled(id, enabled) }
     fun setProvidersEnabled(ids: List<String>, enabled: Boolean) = run {
         ids.map { id -> gateway.setProviderEnabled(id, enabled).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }.lastOrNull() ?: gateway.settings()
     }
-    fun removeProvider(id: String, done: () -> Unit) = run(done) { gateway.removeProvider(id).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }
+    fun removeProvider(id: String, failed: (String) -> Unit, done: () -> Unit) = run(done, failed = failed) { gateway.removeProvider(id).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }
     suspend fun probe(body: JSONObject) = gateway.probe(body)
     suspend fun listModels(body: JSONObject) = gateway.listModels(body)
     suspend fun balance(body: JSONObject) = gateway.balance(body)
@@ -262,7 +262,8 @@ internal class MagpieSettingsViewModel @Inject constructor(
         else -> R.string.magpie_failed
     }
 
-    private fun run(done: () -> Unit = {}, target: MutableStateFlow<MagpieUiState> = mutable, action: suspend () -> JSONObject) {
+    private fun run(done: () -> Unit = {}, target: MutableStateFlow<MagpieUiState> = mutable,
+                    failed: ((String) -> Unit)? = null, action: suspend () -> JSONObject) {
         if (target.value.working) return
         if (target === mutable) refreshJob?.cancel()
         target.value = target.value.copy(working = true, loading = false, error = null)
@@ -273,6 +274,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
                 throw cancelled
             } catch (failure: Exception) {
                 target.value = target.value.copy(working = false, error = errorMessage(failure))
+                failed?.invoke(io.github.jackwener.dsh.core.diagnostics.Redactor.redact(failure.message.orEmpty()).take(400))
                 return@launch
             }
             target.value = MagpieUiState(snapshot = snapshot)
@@ -433,26 +435,43 @@ internal fun MagpiePage(
             }
             var draftVersion by remember { mutableStateOf(0) }
             var deleting by remember(route.providerId) { mutableStateOf(false) }
+            var saveDetail by remember { mutableStateOf<String?>(null) }
+            val saveFailed = stringResource(R.string.sugar_settings_save_failed)
             if (deleting && vendor != null) {
+                var removeDetail by remember { mutableStateOf<String?>(null) }
                 val cancel = { if (!state.working) deleting = false }
                 DDialog(cancel, stringResource(R.string.magpie_remove), buttons = {
                     DButton(stringResource(R.string.cancel), cancel, variant = BtnVariant.Ghost, enabled = !state.working)
+                    val dialogFeedback = rememberFeedback()
+                    val warning = stringResource(R.string.magpie_failed)
                     DButton(stringResource(R.string.magpie_remove), {
-                        vm.removeProvider(vendor.getString("id")) { deleting = false; onProviderRemoved() }
+                        removeDetail = null
+                        vm.removeProvider(vendor.getString("id"), failed = {
+                            removeDetail = it.ifBlank { warning }
+                            dialogFeedback.show(warning, error = true)
+                        }) { deleting = false; onProviderRemoved() }
                     }, variant = BtnVariant.Danger, enabled = !state.working)
                 }) {
                     Text(vendor.optString("name").ifBlank { vendor.getString("id") }, style = DshType.base16m)
-                    state.error?.let { Text(stringResource(it), color = Dsh.colors.error) }
+                    removeDetail?.let { Text(it, color = Dsh.colors.error) }
                 }
             }
             key(draftVersion) {
                 MagpieProviderForm(initial, stringResource(title), back, onTop,
-                    { body -> vm.saveProvider(body) { back(); feedback.show(saved) } },
+                    { body ->
+                        saveDetail = null
+                        vm.saveProvider(body, failed = {
+                            saveDetail = it.ifBlank { saveFailed }
+                            feedback.show(saveFailed, error = true)
+                        }) { back(); feedback.show(saved) }
+                    },
                     vm::probe, vm::listModels, vm::balance, state.working,
                     route.providerId?.let { { deleting = true } },
                     resetDraft = { draftVersion++ }, status = {
-                        if (!deleting) state.error?.let { Text(stringResource(it),
-                            Modifier.padding(horizontal = 20.dp), style = DshType.xs13, color = Dsh.colors.error) }
+                        if (!deleting) saveDetail?.let { detail ->
+                            Text(detail,
+                                Modifier.padding(horizontal = 20.dp), style = DshType.xs13, color = Dsh.colors.error)
+                        }
                     },
                     fetchIcon = vm::providerIcon,
                     snapshot = snapshot)
@@ -739,13 +758,17 @@ internal fun MagpieProviderForm(
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf(false) }
     fun fetch() = query(R.string.magpie_fetching_models, { detail ->
-        listingError = context.getString(listingHint(detail))
+        val warning = context.getString(listingHint(detail))
+        listingError = listOf(warning, detail).filter(String::isNotBlank).joinToString(" · ")
+        feedback.show(warning, error = true)
     }) {
         listingError = null
         val reply = listModels(request())
         val ids = reply.strings("models").filter(String::isNotBlank).distinct()
         if (ids.isEmpty()) {
-            listingError = context.getString(R.string.magpie_listing_failed)
+            val warning = context.getString(R.string.magpie_listing_failed)
+            listingError = warning
+            feedback.show(warning, error = true)
             return@query
         }
         if (scannedEndpoint.isNotEmpty() && base == scannedEndpoint && models.isEmpty()) selectedModels = ids.toSet()
@@ -780,6 +803,7 @@ internal fun MagpieProviderForm(
     }
     fun detect(ids: List<String>, codex: Boolean) = query(R.string.magpie_probe_running, {
         probeError = it.ifBlank { context.getString(R.string.magpie_probe_failed) }
+        feedback.show(context.getString(R.string.magpie_probe_failed), error = true)
         if (ids.isEmpty() && unchanged) serviceFeedback[savedId] = (serviceFeedback[savedId] ?: ServiceFeedback()).copy(connected = false)
     }) {
         probeError = null
@@ -799,7 +823,8 @@ internal fun MagpieProviderForm(
             val connected = results.any { it.optBoolean("ok") }
             if (results.isEmpty()) probeError = context.getString(R.string.magpie_probe_failed)
             if (unchanged) serviceFeedback[savedId] = (serviceFeedback[savedId] ?: ServiceFeedback()).copy(connected = connected)
-            if (connected) feedback.show(context.getString(R.string.conn_connected))
+            feedback.show(context.getString(if (connected) R.string.conn_connected else R.string.magpie_detect_no_reply),
+                error = !connected)
         } else {
             if (codex) body.put("testAs", "codex")
             eachModel = emptyList()
@@ -809,6 +834,9 @@ internal fun MagpieProviderForm(
                 if (rows.isEmpty()) { probeError = context.getString(R.string.magpie_probe_failed); break }
                 if (codex) rows.forEach { model -> model.rows("results").forEach { it.put("testAs", "codex") } }
                 eachModel = eachModel + rows
+            }
+            if (probeError != null || eachModel.any { model -> model.rows("results").none { it.optBoolean("ok") } }) {
+                feedback.show(context.getString(if (eachModel.isEmpty()) R.string.magpie_probe_failed else R.string.ms_issues), error = true)
             }
         }
     }
