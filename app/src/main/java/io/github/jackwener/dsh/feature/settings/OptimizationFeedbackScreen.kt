@@ -71,13 +71,14 @@ internal fun OptimizationFeedbackSection(
     var discarding by remember { mutableStateOf(false) }
     var publish by remember { mutableStateOf<OptimizationDraft?>(null) }
     var track by remember { mutableStateOf(false) }
+    var receiptOpenError by remember { mutableStateOf(false) }
     var issueInput by rememberSaveable { mutableStateOf("") }
     var unlock by remember { mutableStateOf(false) }
     val feedback = rememberFeedback()
     val warning = when {
         storeError -> R.string.optimization_draft_error
         copyError -> R.string.optimization_copy_error
-        openError -> R.string.optimization_open_error
+        openError || receiptOpenError -> R.string.optimization_open_error
         else -> vm.errorText.takeUnless { track }
     }
     LaunchedEffect(warning) { warning?.let { feedback.show(context.getString(it), error = true) } }
@@ -218,12 +219,13 @@ internal fun OptimizationFeedbackSection(
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.s14m)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         DButton(stringResource(R.string.optimization_github_view), {
-                            openError = !Browser.openExternal(context, receipt.url)
+                            receiptOpenError = !Browser.openExternal(context, receipt.url)
                         }, size = BtnSize.Sm, variant = BtnVariant.Outline)
                         DButton(stringResource(R.string.privacy_reload), vm::refreshReceipt, size = BtnSize.Sm,
                             variant = BtnVariant.Outline, enabled = !vm.githubBusy)
                     }
                 }
+                if (receiptOpenError) Text(stringResource(R.string.optimization_open_error), style = DshType.xs13, color = colors.error)
                 DButton(stringResource(R.string.optimization_github_track), {
                     track = true
                 }, Modifier.fillMaxWidth(), size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !vm.githubBusy)
@@ -243,21 +245,21 @@ internal fun OptimizationFeedbackSection(
             Text(toSend.body, style = DshType.xs13)
         }
     }
-    if (track) {
-        var tracking by remember { mutableStateOf(false) }
-        var trackError by remember { mutableStateOf<Int?>(null) }
-        val number = GitHubFeedback.parseIssue(issueInput)
-        LaunchedEffect(tracking, vm.githubBusy) {
-            if (tracking && !vm.githubBusy) {
-                tracking = false
-                trackError = vm.errorText
-                if (trackError == null && number != null && github?.receipt?.number == number) {
-                    track = false
-                    issueInput = ""
-                    feedback.show(context.getString(R.string.saved))
-                }
+    var tracking by remember { mutableStateOf(false) }
+    var trackError by remember { mutableStateOf<Int?>(null) }
+    val number = GitHubFeedback.parseIssue(issueInput)
+    LaunchedEffect(tracking, vm.githubBusy) {
+        if (tracking && !vm.githubBusy) {
+            tracking = false
+            trackError = vm.errorText
+            if (trackError == null && number != null && github?.receipt?.number == number) {
+                track = false
+                issueInput = ""
+                feedback.show(context.getString(R.string.saved))
             }
         }
+    }
+    if (track) {
         DDialog({ track = false }, stringResource(R.string.optimization_github_track), buttons = {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {

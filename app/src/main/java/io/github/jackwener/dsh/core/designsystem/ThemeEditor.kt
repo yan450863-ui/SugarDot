@@ -162,7 +162,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                     SettingsCard {
                         sections.forEachIndexed { index, item ->
                             val value = when (item) {
-                                R.string.skin_wall -> if (skin.wall == "photo") null else stringResource(walls[themeWalls.indexOf(skin.wall)])
+                                R.string.skin_wall -> if (skin.wall == "photo") stringResource(R.string.skin_custom_photo) else stringResource(walls[themeWalls.indexOf(skin.wall)])
                                 R.string.skin_accent -> skin.accent
                                 R.string.skin_bubble -> stringResource(if (skin.boxed) R.string.skin_boxed else R.string.skin_single) + " · " + skin.radius
                                 R.string.skin_corner -> skin.corner.toString()
