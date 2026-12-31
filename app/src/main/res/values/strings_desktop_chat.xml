@@ -2,7 +2,7 @@
     <string name="desktop_chats">电脑对话</string>
     <string name="desktop_refresh">刷新</string>
     <string name="desktop_untitled">未命名对话</string>
-    <string name="desktop_locked">在电脑配对窗口点「一键开启远程工作」后刷新。</string>
+    <string name="desktop_locked">这台手机没有对话访问权限。请在电脑连接助手的「高级设置」中核对配对授权。</string>
     <string name="desktop_upgrade">电脑对话需要 DSH NEXT 连接插件 1.3.0 或更高版本。关闭此页仍可使用手机发起的聊天。</string>
     <string name="desktop_hidden">对话已归档、移出共享目录或不可用。请返回刷新列表。</string>
     <string name="desktop_busy">对话正在运行或有待处理的消息，请稍后刷新。</string>

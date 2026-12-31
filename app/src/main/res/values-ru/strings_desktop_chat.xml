@@ -2,7 +2,7 @@
     <string name="desktop_chats">Диалоги на ПК</string>
     <string name="desktop_refresh">Обновить</string>
     <string name="desktop_untitled">Без названия</string>
-    <string name="desktop_locked">Соединение есть, но нет доступа. Разрешите доступ этому телефону на компьютере и обновите список.</string>
+    <string name="desktop_locked">На этом телефоне нет доступа к диалогам. Проверьте разрешения в дополнительных настройках на компьютере.</string>
     <string name="desktop_upgrade">Обновите модуль DSH NEXT на компьютере до версии 1.3.0 или новее.</string>
     <string name="desktop_hidden">Диалог архивирован или больше недоступен. Вернитесь к списку.</string>
     <string name="desktop_busy">Диалог занят. Обновите его позже.</string>

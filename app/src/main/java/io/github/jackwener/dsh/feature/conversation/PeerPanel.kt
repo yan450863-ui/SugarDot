@@ -127,7 +127,7 @@ internal fun PeerPanel(vm: HomeViewModel, id: String) {
                         visualTransformation = PasswordVisualTransformation())
                 }
                 Text(if (mcp) "仅绑定可信电脑。对话前台空闲时可查手机电量、存储和应用版本，按本对话权限在辅助屏打开应用、滚动页面。不会读取主屏。" else "在电脑新建专用会话，任务在电脑授权范围内执行。")
-                if (host?.coopOnly != true) Text("电脑配对窗口需为本设备开启「允许协作」。")
+                if (host?.coopOnly != true) Text("在电脑连接助手的「高级设置」中选择这台手机，点「授权」开启协作。")
                 Text("有效期最多 1 小时。发送和取消任务跟随当前对话权限，不自动同步聊天记录。")
             }
             if (status.isNotEmpty()) Text(status)
