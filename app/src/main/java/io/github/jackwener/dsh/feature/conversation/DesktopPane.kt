@@ -44,6 +44,7 @@ internal class DesktopBrowse {
     var row by mutableStateOf<DesktopRow?>(null)
     var verifiedGeneration by mutableStateOf<Int?>(null)
     var refresh by mutableIntStateOf(0)
+    var phoneChat by mutableStateOf(false)
     var navigated = false
         private set
     var session by mutableStateOf<DesktopSummary?>(null)
@@ -60,6 +61,7 @@ internal class DesktopBrowse {
     }
 
     fun select(item: DesktopRow?) {
+        phoneChat = false
         navigated = true
         if (id != item?.id) {
             verifiedGeneration = null
@@ -80,12 +82,12 @@ internal fun String.desktopFolder(): String = trimEnd('/', '\\').substringAfterL
 
 @Composable
 internal fun DesktopPane(vm: HomeViewModel, host: RemoteHost, state: RemoteState, browser: DesktopBrowse,
-                         onMenu: () -> Unit, onPanel: () -> Unit, drawerOpen: Boolean, webFeed: DesktopDrawer? = null) {
+                         onMenu: () -> Unit, onPanel: () -> Unit, drawerOpen: Boolean, feed: DesktopDrawer? = null) {
     val id = browser.id
     val row = browser.row.takeIf { state is RemoteState.Connected && state.generation == browser.verifiedGeneration }
     val title = when {
         !row?.title.isNullOrBlank() -> row.title
-        host.webHost -> host.displayName
+        id == null || host.webHost -> host.displayName
         else -> stringResource(R.string.desktop_chats)
     }
     val session = browser.session.takeIf { state is RemoteState.Connected && state.generation == browser.verifiedGeneration }
@@ -112,13 +114,31 @@ internal fun DesktopPane(vm: HomeViewModel, host: RemoteHost, state: RemoteState
                     }, variant = if (connecting) BtnVariant.Outline else BtnVariant.Primary)
                 }
                 !state.desktop -> DesktopEmpty(stringResource(R.string.desktop_upgrade), Modifier.weight(1f))
-                id == null && webFeed != null -> DesktopEmpty(stringResource(R.string.remote_web_choose), Modifier.weight(1f)) {
-                    if (webFeed.loading) Spinner(18.dp)
-                    webFeed.error?.let { DesktopWarning(it) }
+                id == null && feed != null && !feed.web -> {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DButton(stringResource(R.string.sugar_new_conversation), { feed.assistants.singleOrNull()?.let(feed.create) },
+                            enabled = !feed.loading && feed.assistants.size == 1)
+                        Spacer(Modifier.weight(1f))
+                        if (feed.loading) Spinner(18.dp) else IconBtn(R.drawable.dsw_refresh_outline, feed.refresh,
+                            size = 48.dp, iconSize = 18.dp, contentDescription = stringResource(R.string.desktop_refresh))
+                    }
+                    feed.error?.let { DesktopWarning(it) }
+                    var query by remember { mutableStateOf("") }
+                    DInput(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        placeholder = stringResource(R.string.search_sessions))
+                    val (folded, toggleFolder) = rememberSessionFolders(host.id)
+                    val now = remember(feed.rows) { System.currentTimeMillis() }
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)) {
+                        agentSessions(feed, query.trim(), now, folded, toggleFolder)
+                    }
+                }
+                id == null && feed != null -> DesktopEmpty(stringResource(R.string.remote_web_choose), Modifier.weight(1f)) {
+                    if (feed.loading) Spinner(18.dp)
+                    feed.error?.let { DesktopWarning(it) }
                     DButton(stringResource(R.string.sessions), onMenu, variant = BtnVariant.Outline)
-                    DButton(stringResource(R.string.sugar_new_conversation), { webFeed.create("dsh") },
-                        enabled = !webFeed.loading && "dsh" in webFeed.assistants)
-                    if (webFeed.error != null) DButton(stringResource(R.string.desktop_refresh), webFeed.refresh, variant = BtnVariant.Ghost)
+                    DButton(stringResource(R.string.sugar_new_conversation), { feed.create("dsh") },
+                        enabled = !feed.loading && "dsh" in feed.assistants)
+                    if (feed.error != null) DButton(stringResource(R.string.desktop_refresh), feed.refresh, variant = BtnVariant.Ghost)
                 }
                 id != null -> key(state.generation) {
                     val chat = remember { vm.desktopChat(host.id, state) }

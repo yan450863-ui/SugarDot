@@ -11,25 +11,24 @@ class Channel extends EventEmitter {
   close() { this.closed = true; this.emit('close') }
 }
 
-test('one chat grant covers files and session permissions; revoking it drops both', async () => {
-  const root = await realpath('.')
-  const record = { devices: [{ username: 'one' }, { username: 'two' }] }
-  const manager = pairingManager({ root, record, disconnect: () => {}, save: async devices => { record.devices = devices } })
-  const choose = (kind, enable) => manager.handle(kind + ':' + JSON.stringify({ username: 'one', directory: root, enable }))
-  await choose('desktop', true)
-  assert.equal(manager.canPreview('one'), true)
-  assert.equal(manager.canControl('one'), true)
-  assert.equal(manager.canPreview('two'), false)
-  assert.equal(manager.canControl('two'), false)
-  await choose('desktop', false)
-  assert.equal(manager.canPreview('one'), false)
-  assert.equal(manager.canControl('one'), false)
-  await choose('desktop', true)
-  assert.equal(manager.canPreview('one'), true)
-  assert.equal(manager.canControl('one'), true)
+test('only active DSH grants carry over, without restoring disabled files or controls',async()=>{
+  const root = process.cwd()
+  const record = {devices:[{username:'one',desktopRoot:root,desktopScope:'root',fileSharing:false,controlRoot:null,hash:'private'},
+    {username:'two',desktopScope:null,desktopRoot:null},{username:'three',desktopRoot:'unrelated'}]}
+  const m = pairingManager({root,record,save:async()=>{}})
+  assert.ok(m.canUseDesktopAll('one'))
+  assert.equal(m.canPreview('one'),false)
+  assert.equal(m.canControl('one'),false)
+  assert.equal(m.canUseDesktopAll('two'),false)
+  assert.equal(m.canUseDesktopAll('three'),false)
+  assert.ok(!JSON.stringify(m.permissions()).includes('private'))
+  await assert.rejects(m.change({username:'one',permission:'unknown',enable:true}))
+  await m.change({username:'one',permission:'control',enable:true})
+  assert.ok(m.canControl('one'))
+  assert.equal(m.canPreview('one'),false)
 })
 
-test('scanning the PC QR grants one selected phone the configured root chat, preview and policy controls', async () => {
+test('scanning the PC QR grants one selected phone all chats, preview and policy controls', async () => {
   const root = await realpath('.')
   const manager = pairingManager({ host: '192.168.1.2', port: 2222, user: 'dsh', key: 'fixture', root,
     record: { devices: [] }, save: async () => {} })
@@ -40,8 +39,7 @@ test('scanning the PC QR grants one selected phone the configured root chat, pre
   let returned
   await manager.issue(identityCheck.ticket, { writableEnded: false, end: value => { if (value) returned = JSON.parse(value) } })
   assert.match(returned.username, /^sd-[a-f0-9]{16}$/)
-  assert.equal(manager.canUseDesktop(returned.username), true)
-  assert.equal(manager.canUseDesktopAll(returned.username), false)
+  assert.equal(manager.canUseDesktopAll(returned.username), true)
   assert.equal(manager.canPreview(returned.username), true)
   assert.equal(manager.canControl(returned.username), true)
   assert.equal(manager.authenticate('dsh', identity.token), undefined)
@@ -126,7 +124,10 @@ test('reconnect retains grants, revalidates original chat and never expands fold
   const header = id => ({ id, cwd: items.find(item => item.sessionId === id).cwd })
   const ctx = { agents: new Map(), get: key => ({
     sessionController: { list: async () => ({ items }) },
-    workspaceRegistry: { archivedSessionIds: ['gone'] },
+    workspaceRegistry: { archivedSessionIds: ['gone'], state: { defaultWorkspaceId: 'default' }, list: () => [
+      {id:'default',path:root,title:'已改名',sessionIds:['here']},
+      {id:'work',path:other,title:'工作间',sessionIds:['elsewhere']}
+    ] },
     sessionQuery: {
       readTitleSnapshots: async ids => ids.map(id => ({ value: { session: header(id) } })),
       observeSession: async id => ({ header: header(id), events: [], [Symbol.dispose]() {} }),
@@ -134,12 +135,8 @@ test('reconnect retains grants, revalidates original chat and never expands fold
   })[key] }
   const phone = m => assistants(ctx, root, m, 'one', new AbortController().signal)
   const m = manager()
-  const limited = phone(m)
-  assert.equal((await limited('read', { id: 'elsewhere' })).error, 'hidden')
-  assert.deepEqual((await limited('list')).sessions.map(row => row.id), ['here'])
-  await m.handle('desktop:' + JSON.stringify({ username: 'one', directory: root, scope: 'all', enable: true }))
-  await m.handle('disconnect:one')
-  assert.deepEqual(disconnected, ['one'])
+  assert.deepEqual((await phone(m)('list')).sessions.map(row=>[row.id,row.project,row.projectId]),
+    [['here','DSH · ',undefined],['elsewhere','DSH · 工作间','work']])
   const restored = manager()
   const remote = phone(restored)
   assert.deepEqual(await remote('capabilities'), { dsh: true, codex: false, version: 2, metrics: 1, dshScope: 'all' })
@@ -147,10 +144,8 @@ test('reconnect retains grants, revalidates original chat and never expands fold
   assert.deepEqual((await remote('read', { id: 'elsewhere' })).messages, [])
   assert.equal((await remote('read', { id: 'gone' })).error, 'hidden')
   assert.deepEqual((await remote('list')).sessions.map(row => row.id), ['here', 'elsewhere'])
-  await restored.handle('desktop:' + JSON.stringify({ username: 'one', directory: root, scope: 'root', enable: true }))
-  assert.deepEqual(disconnected, ['one', 'one'])
-  assert.equal((await phone(restored)('read', { id: 'elsewhere' })).error, 'hidden')
-  await restored.handle('remove:one')
+  await restored.change({username:'one',permission:'remove'})
+  assert.deepEqual(disconnected,['one'])
   assert.equal((await remote('list')).error, 'locked')
 })
 

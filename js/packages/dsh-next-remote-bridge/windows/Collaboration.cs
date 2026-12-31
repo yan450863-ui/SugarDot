@@ -51,7 +51,7 @@ partial class Bridge {
             var status=new Label{ForeColor=ink};status.SetBounds(18,106,565,80);f.Controls.Add(status);
             var help=new Label{Text="① 已配对 DSH / Codex 可复用，否则点“仅协作配对”。\n② 生成一次码，在手机本机对话 → 子代理 → 跨设备协作中绑定。\n③ 将 MCP 配置交给可信客户端，重载后可派工、查看手机状态和操作辅助屏。\n手机仅在绑定对话前台接收请求，跟随当前对话权限。退出助手结束协作。"};help.SetBounds(18,349,570,141);f.Controls.Add(help);
             Func<string> agent=()=>list.Text.Replace(" ","");
-            Action refresh=()=>{status.Text=grants.ContainsKey(agent())?"协作名称："+agent()+"   一次码："+grants[agent()]["pin"]+"（绑定后失效）":"选择目标后生成接入配置。原生派工请在配对窗口点允许协作。";};
+            Action refresh=()=>{status.Text=grants.ContainsKey(agent())?"协作名称："+agent()+"   一次码："+grants[agent()]["pin"]+"（绑定后失效）":"选择目标后生成接入配置。原生派工请在高级设置开启协作。";};
             list.SelectedIndexChanged+=(s,e)=>refresh();refresh();
             bool working=false;
             f.FormClosing+=(s,e)=>{if(working&&!exiting)e.Cancel=true;};
@@ -61,12 +61,18 @@ partial class Bridge {
                     if(working)return;working=true;f.Enabled=false;
                     try{
                         string name=agent(),target=list.Text;
-                        if(op=="plugin"){var dir=Path.Combine(Runtime,"plugin");Clipboard.SetText(dir);Process.Start("explorer.exe",dir);status.Text="已复制插件目录。在 DSH NEXT 的插件管理中添加本地目录并启用，升级后重新选择新版目录。";return;}
                         if(op=="pair"){
                             if(relay!=null&&relay.HasExited)StopService(ref relay);
                             if(relay==null){if(Listening(2223)){status.Text="已有服务使用 2223，请复用已有 Codex 配对。";return;}
-                                relay=NodeService("codex-host.js","--coop");relay.BeginOutputReadLine();}
-                            relay.StandardInput.WriteLine("show");relay.StandardInput.Flush();status.Text="仅协作通道复用配对窗口，不授予电脑会话或文件访问。";return;
+                                relay=NodeService("codex-host.js","--coop");relay.OutputDataReceived+=(o,line)=>{if(line.Data!=null&&!exiting)panel.BeginInvoke((Action)(()=>ReceiveInvite(line.Data)));};
+                                relay.BeginOutputReadLine();}
+                            var code=await Invite(relay);
+                            if(!code.StartsWith("SugarDot/1 ")){status.Text="协作服务尚未就绪，请重试。";return;}
+                            using(var qr=Sheet("仅协作扫码",390))using(var image=RenderCode(code)){
+                                var view=new PictureBox{Image=image,SizeMode=PictureBoxSizeMode.Zoom};view.SetBounds(85,14,292,292);qr.Controls.Add(view);
+                                Hint(qr,"仅授权协作，不授予电脑对话或文件访问。",320,55);qr.ShowDialog(f);
+                            }
+                            return;
                         }
                         if(op=="stop"){StopService(ref relay);StopService(ref broker);grants.Clear();refresh();return;}
                         if(op=="stdio"||op=="http"){if(!grants.ContainsKey(name)){status.Text="请先生成接入配置。";return;}Clipboard.SetText((string)grants[name][op]);status.Text="配置已复制，含接入凭据，仅粘贴到可信 MCP 客户端。";return;}
@@ -88,7 +94,6 @@ partial class Bridge {
             add("生成接入配置",249,57,"grant");add("检查接入",18,187,"list");add("复制 stdio",207,187,"stdio");add("复制 HTTP",396,187,"http");
             add("安装 / 修复 MCP",18,239,"install");add("移除配置",207,239,"remove");add("还原上次配置",396,239,"restore");
             add("仅协作配对",18,291,"pair");add("撤销当前授权",207,291,"revoke");add("停止协作服务",396,291,"stop");
-            add("内置插件目录",396,104,"plugin");f.Controls[f.Controls.Count-1].BringToFront();status.Width=371;
             f.ShowDialog(panel);
         }
     }

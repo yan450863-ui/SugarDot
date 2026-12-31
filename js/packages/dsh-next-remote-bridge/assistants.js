@@ -39,18 +39,16 @@ export function phoneModels(ctx, desktop, signal) {
 
 export function assistants(ctx, cwd, manager, username, signal) {
   const root = manager.root
-  const dshAllAllowed = () => !signal.aborted && manager.root === root && manager.canUseDesktopAll(username)
-  const dshAllowed = () => !signal.aborted && manager.root === root &&
-    (manager.canUseDesktop(username) || manager.canUseDesktopAll(username))
+  const dshAllowed = () => !signal.aborted && manager.root === root && manager.canUseDesktopAll(username)
   const codexAllowed = () => !signal.aborted && manager.root === root && manager.canUseCodex(username)
   const allFolders = () => manager.allFolders?.(username) === true
   const dsh = desktopChannel(ctx, cwd, dshAllowed, signal, {
     allFolders,
-    allSessions: dshAllAllowed, uploads: () => dshAllowed() && manager.canUpload?.(username), files: () => dshAllowed() && manager.canPreview?.(username),
+    allSessions: dshAllowed, uploads: () => dshAllowed() && manager.canUpload?.(username), files: () => dshAllowed() && manager.canPreview?.(username),
     controls: () => dshAllowed() && manager.canControl?.(username),
   })
   const phone = desktopChannel(ctx, cwd, () => manager.root === root, signal)
-  const codex = codexChannel(cwd, codexAllowed, signal, manager.codexStart, () => manager.canControl?.(username), () => manager.canFull?.(username), () => manager.canUpload?.(username), manager.extraRoots, () => codexAllowed() && manager.canPreview?.(username), allFolders)
+  const codex = codexChannel(cwd, codexAllowed, signal, manager.codexStart, () => manager.canControl?.(username), () => manager.canFull?.(username), () => manager.canUpload?.(username), manager.extraRoots, () => codexAllowed() && manager.canPreview?.(username), allFolders, () => manager.canUseCodexAll?.(username))
   let selected
   let generation = 0
   const pages = new Map()
@@ -99,13 +97,14 @@ export function assistants(ctx, cwd, manager, username, signal) {
     allowed:mode=> !signal.aborted && manager.root===root && manager.canCooperate?.(username)===true &&
       (mode==='mcp' || (!manager.coopOnly && (ctx ? dshAllowed() : codexAllowed()) && manager.canControl?.(username)===true)),
     dispatch:(action,params)=>route(action,params)})
+  route.busy = () => codex.busy()
   return route
   async function route(action, params = {}) {
     if (action === 'coop') return cooperate(params)
     if (!params || typeof params !== 'object') return { error: 'unsupported' }
     if (action === 'capabilities') return {
       dsh: dshAllowed(), codex: codexAllowed(), version: 2, metrics: 1,
-      dshScope: dshAllAllowed() ? 'all' : dshAllowed() ? 'root' : 'none',
+      dshScope: dshAllowed() ? 'all' : 'none',
     }
     if (action === 'phoneModels') return phone('models')
     if (params.id != null && typeof params.id !== 'string') return { error: 'hidden' }

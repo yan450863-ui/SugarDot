@@ -2,7 +2,7 @@
     <string name="desktop_chats">Диалоги на ПК</string>
     <string name="desktop_refresh">Обновить</string>
     <string name="desktop_untitled">Без названия</string>
-    <string name="desktop_locked">Соединение есть, но нет доступа. Разрешите доступ этому телефону на компьютере и обновите список.</string>
+    <string name="desktop_locked">На этом телефоне нет доступа к диалогам. Проверьте разрешения в дополнительных настройках на компьютере.</string>
     <string name="desktop_upgrade">Обновите модуль DSH NEXT на компьютере до версии 1.3.0 или новее.</string>
     <string name="desktop_hidden">Диалог архивирован или больше недоступен. Вернитесь к списку.</string>
     <string name="desktop_busy">Диалог занят. Обновите его позже.</string>
@@ -49,7 +49,7 @@
     <string name="desktop_review_session">Разрешить похожие действия в этом сеансе</string>
     <string name="desktop_review_root">Доступ к папке %1$s</string>
     <string name="desktop_request_expired">Запрос устарел или обработан. Обновите данные.</string>
-    <string name="desktop_writer">Диалог занят другим подключением Codex. Черновик сохранён. Освободите диалог и отправьте снова.</string>
+    <string name="desktop_writer">Диалог занят другим подключением Codex. Черновик сохранён. Если помощник просит перезапуск, нажмите «Перезапустить подключение» и выйдите из Codex по подсказке. Иначе освободите диалог и повторите отправку.</string>
     <string name="desktop_turn_failed">Ошибка выполнения. Проверьте Codex на компьютере.</string>
     <string name="desktop_cancel_wait">Отмена</string>
     <string name="desktop_stop_own">Остановить</string>

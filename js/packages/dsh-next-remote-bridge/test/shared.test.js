@@ -123,11 +123,8 @@ for(const fixedRoot of [false,true]) test((fixedRoot?'Codex':'DSH')+' per-device
   let saved
   const device={username:'phone',desktopRoot:root,allFolders:false,terminal:true}
   const m=pairingManager({root,fixedRoot,record:{devices:[device]},save:async d=>{saved=d[0]},disconnect(){}})
-  const change=(action,enable)=>m.handle(action+':'+JSON.stringify({username:'phone',directory:root,enable,scope:'all'}))
-  if(!fixedRoot){
-    await change('desktop',true)
-    assert.equal(m.canUpload('phone'),false)
-  }
+  const change=(permission,enable)=>m.change({username:'phone',permission,enable})
+  if(!fixedRoot)assert.equal(m.canUpload('phone'),false)
   for(const on of [false,true]){
     await change('files',on)
     assert.equal(m.canPreview('phone'),on)
@@ -136,14 +133,6 @@ for(const fixedRoot of [false,true]) test((fixedRoot?'Codex':'DSH')+' per-device
     assert.equal(saved.terminal,true)
     assert.equal(saved.allFolders,false)
   }
-})
-
-test('legacy DSH device may receive attachments without gaining all folders or control',async()=>{
-  const manager=pairingManager({root:'demo',record:{devices:[{username:'a',desktopRoot:'demo'}]},save:async()=>{},disconnect(){}})
-  const change=enable=>manager.handle('attachment:'+JSON.stringify({username:'a',directory:'demo',enable}))
-  assert.equal(manager.canUpload('a'),false);await change(true);assert.equal(manager.canUpload('a'),true)
-  assert.equal(manager.canPreview('a'),true);assert.equal(manager.allFolders('a'),false);assert.equal(manager.canControl('a'),false)
-  await change(false);assert.equal(manager.canUpload('a'),false)
 })
 
 for (const source of ['codex','dsh']) test(source+' opens shared project files, downloads, cancels and honors revocation',async t=>{

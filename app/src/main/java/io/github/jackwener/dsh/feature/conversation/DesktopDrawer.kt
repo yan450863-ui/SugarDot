@@ -23,7 +23,8 @@ import kotlinx.serialization.json.put
 internal data class DesktopDrawer(
     val rows: List<DesktopRow>, val selected: String?, val loading: Boolean,
     val connection: RemoteState, val error: String?, val assistants: List<String>,
-    val chooseFolder: (() -> Unit)? = null, val web: Boolean = false, val refresh: () -> Unit, val create: (String) -> Unit, val open: (DesktopRow) -> Unit,
+    val web: Boolean = false,
+    val refresh: () -> Unit, val create: (String) -> Unit, val open: (DesktopRow) -> Unit,
 )
 
 /** List, never create or send, when the user opens or refreshes the sidebar. */
@@ -43,7 +44,7 @@ internal suspend fun readDesktopRows(assistants: Boolean, find: String? = null, 
         }
         offset = page.next ?: break
     } while (true)
-    return rows.values.toList()
+    return rows.values.sortedByDescending { it.updated }
 }
 
 @Composable
@@ -75,6 +76,13 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
                 val selected = rows.firstOrNull { it.id == browser.id }
                 if (selected != null) browser.row = selected
                 else if (browser.row != null && browser.verifiedGeneration == connection?.generation) browser.refresh++
+                loading = false
+                while (!host.webHost) {
+                    kotlinx.coroutines.delay(15_000)
+                    rows = browser.rows(chat)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 error = desktopError(e)
                 rows = emptyList()
@@ -84,13 +92,7 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
         }
     }
     val busy = loading || creating || state is RemoteState.Connecting
-    var choosing by remember { mutableStateOf(false) }
-    if (choosing && chat != null && assistants.isNotEmpty()) ProjectPicker(chat, assistants, { choosing = false }) { id, label, assistant ->
-        choosing = false
-        open(DesktopRow(id, "", label, false, System.currentTimeMillis(), assistant))
-    }
     DesktopDrawer(rows, browser.id, busy, state, error, assistants,
-        chooseFolder = if (!host.webHost && chat != null) ({ choosing = true }) else null,
         web = host.webHost, refresh = {
         if (!busy) {
             if (chat == null) vm.connectRemote(host.id) else revision++
@@ -110,13 +112,14 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
     }, open = open)
 }
 
+private fun DesktopRow.projectLabel() = if (assistant == "codex") project.removePrefix("Codex · ") else project
+
 internal fun desktopProjects(rows: List<DesktopRow>, query: String): Map<Pair<String, String>, List<DesktopRow>> =
     rows.asSequence().filter { it.title.contains(query, true) || it.project.contains(query, true) }
-        .sortedByDescending { it.updated }
-        .groupBy { it.assistant to if (it.assistant == "codex") it.project.removePrefix("Codex · ") else it.project }
+        .sortedWith(compareBy<DesktopRow> { it.project.isNotBlank() }.thenByDescending { it.updated })
+        .groupBy { it.assistant to it.projectId.ifBlank { it.projectLabel() } }
 
 internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, now: Long, folded: Set<String>, toggle: (String) -> Unit) {
-    val projects = desktopProjects(feed.rows, query)
     item("desktop:source") {
         val c = Dsh.colors
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -124,120 +127,40 @@ internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, n
             DIcon(R.drawable.sugar_desktop, size = 18.dp, tint = c.labelSecondary)
             Text(if (feed.web) "DSH Web" else stringResource(R.string.desktop_chats), Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
             if (feed.connection !is RemoteState.Connected) Text(remoteStateText(feed.connection), style = DshType.xxs12, color = c.labelSecondary)
-            else if (!feed.web && feed.error == null && feed.assistants.isNotEmpty()) {
-                feed.chooseFolder?.let { choose ->
-                    IconBtn(R.drawable.dsw_folder_open_outline, choose, size = 40.dp, iconSize = 18.dp,
-                        enabled = !feed.loading, contentDescription = stringResource(R.string.pc_choose))
-                }
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    IconBtn(R.drawable.dsw_new_chat_outline, {
-                        if (feed.assistants.size > 1) menu = true else feed.create(feed.assistants.single())
-                    }, size = 40.dp, iconSize = 17.dp, enabled = !feed.loading,
-                        contentDescription = stringResource(R.string.desktop_create))
-                    DMenu(menu, { menu = false }) {
-                        feed.assistants.forEach { name ->
-                            MenuItem(if (name == "codex") "Codex" else "DSH NEXT", { menu = false; feed.create(name) })
-                        }
-                    }
-                }
-            }
         }
         if (feed.error != null) DesktopWarning(feed.error)
-        else if (!feed.loading && projects.isEmpty() && feed.connection is RemoteState.Connected) {
-            Text(stringResource(if (query.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match),
-                Modifier.padding(10.dp), style = DshType.xs13, color = c.labelSecondary)
-        }
+    }
+    agentSessions(feed, query, now, folded, toggle)
+}
+
+internal fun LazyListScope.agentSessions(feed: DesktopDrawer, query: String, now: Long, folded: Set<String>, toggle: (String) -> Unit) {
+    val projects = desktopProjects(feed.rows, query)
+    if (feed.error == null && !feed.loading && projects.isEmpty() && feed.connection is RemoteState.Connected) item {
+        Text(stringResource(if (query.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match),
+            Modifier.padding(10.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
     }
     val mixed = projects.keys.map { it.first }.distinct().size > 1
-    val duplicates = projects.keys.groupingBy { it.second.desktopFolder() }.eachCount()
+    val duplicates = projects.values.groupingBy { it.first().projectLabel().desktopFolder() }.eachCount()
     for ((source, entries) in projects) {
         val (assistant, path) = source
         val group = "$assistant:$path"
-        val leaf = path.desktopFolder()
-        val label = if ((duplicates[leaf] ?: 0) > 1) path else leaf
+        val project = entries.first().projectLabel()
+        val leaf = project.desktopFolder()
+        val label = if ((duplicates[leaf] ?: 0) > 1 || entries.first().projectId.isNotEmpty()) project else leaf
         val expanded = query.isNotEmpty() || group !in folded
         item("desktop:project:$group") {
-            val title = label.ifBlank { stringResource(R.string.remote_workspace) }
+            val title = label.ifBlank { stringResource(R.string.sugar_drawer_default_group) }
             val name = if (!mixed) title else (if (assistant == "codex") "Codex · " else "DSH · ") + title
-            if (query.isEmpty()) DrawerGroupHeader(name, expanded, { toggle(group) }) {
+            if (query.isEmpty()) DrawerGroupHeader(name, expanded, { toggle(group) }, branded = label.isBlank()) {
                 Text(entries.size.toString(), style = DshType.xxs12m, color = Dsh.colors.labelSecondary)
             } else Text("$name · "+entries.size, Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 style = DshType.xs13m, color = Dsh.colors.labelSecondary)
         }
         if (expanded) items(entries, key = { "desktop:session:" + it.id }) { row ->
             Box(Modifier.padding(start = 16.dp)) {
-                SessionLine(row.title, row.updated, if (row.running) RowStatus.Running else RowStatus.Idle,
+                SessionLine(row.title.ifBlank { stringResource(R.string.desktop_untitled) }, row.updated, if (row.running) RowStatus.Running else RowStatus.Idle,
                     row.id == feed.selected, now, { feed.open(row) },
                     marker = if (row.running) Dsh.colors.info to R.string.desktop_active else null)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProjectPicker(chat: DesktopChat, sources: List<String>, close: () -> Unit,
-                          open: (String, String, String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    var source by remember { mutableStateOf(sources.first()) }
-    var root by remember(source) { mutableStateOf<DesktopFile?>(null) }
-    var path by remember(source) { mutableStateOf("") }
-    var creating by remember { mutableStateOf(false) }
-    val label = listOfNotNull(root?.name, path.takeIf { it.isNotBlank() }).joinToString("/")
-    fun back() {
-        when {
-            creating -> Unit
-            path.isNotEmpty() -> path = path.substringBeforeLast('/', "")
-            root != null -> root = null
-            else -> close()
-        }
-    }
-    key(source, root, path) {
-        var items by remember { mutableStateOf(emptyList<DesktopFile>()) }
-        var offset by remember { mutableIntStateOf(0) }
-        var next by remember { mutableStateOf<Int?>(null) }
-        var loading by remember { mutableStateOf(true) }
-        var error by remember { mutableStateOf<String?>(null) }
-        suspend fun request(action: String) = chat.request(action) {
-            put("assistant", source)
-            root?.let { put("project", checkNotNull(it.path).toInt()) }
-            put("path", path)
-            put("offset", offset)
-        }
-        LaunchedEffect(offset) {
-            loading = true
-            try {
-                val result = request("projectFolders")
-                items = items + result.files
-                next = result.next
-            } catch (e: Exception) { error = desktopError(e) }
-            finally { loading = false }
-        }
-        DDialog(::back, stringResource(R.string.pc_choose), buttons = {
-            DButton(stringResource(R.string.cancel), close, variant = BtnVariant.Outline, enabled = !creating)
-            DButton(stringResource(R.string.desktop_create), {
-                creating = true
-                scope.launch {
-                    try { open(checkNotNull(request("createInFolder").id), label, source) }
-                    catch (e: Exception) { error = desktopError(e, writing = true) }
-                    finally { creating = false }
-                }
-            }, enabled = root != null && !loading && !creating && error == null)
-        }) {
-            if (sources.size > 1) Row {
-                sources.forEach { name -> DButton(if (name == "codex") "Codex" else "DSH NEXT", { source = name },
-                    variant = if (source == name) BtnVariant.Primary else BtnVariant.Ghost, enabled = !creating) }
-            }
-            if (root != null) SettingsRow(label, onClick = { if (!creating) back() },
-                leading = { SettingsRowIcon(R.drawable.dsw_chevron_left_outline) })
-            if (creating || loading) Spinner(18.dp)
-            if (error != null) Text(stringResource(R.string.pc_folder_error), color = Dsh.colors.error)
-            else if (!creating) {
-                if (items.isEmpty() && !loading) Text(stringResource(R.string.pc_no_children))
-                for (item in items) SettingsRow(item.name, onClick = {
-                    if (root == null) root = item else path = if (path.isEmpty()) item.name else "$path/${item.name}"
-                }, leading = { SettingsRowIcon(R.drawable.dsw_folder_open_outline) })
-                next?.let { more -> DButton(stringResource(R.string.pc_more), { offset = more }, enabled = !loading, variant = BtnVariant.Ghost) }
             }
         }
     }

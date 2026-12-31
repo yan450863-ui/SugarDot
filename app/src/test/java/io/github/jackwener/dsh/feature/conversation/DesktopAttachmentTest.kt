@@ -103,11 +103,17 @@ class DesktopAttachmentTest {
         val rows = buildList<ConversationRow> { appendProcessRows(turn, turn.blocks, false, emptyMap()) }
         assertTrue(rows.single { it is ConversationRow.Header }.let { (it as ConversationRow.Header).expanded })
         val group = rows.filterIsInstance<ConversationRow.Group>().single()
+        assertFalse(group.expanded)
         assertEquals(listOf("view_image", "view_image"), group.tools.map { it.name })
-        val steps = rows.filterIsInstance<ConversationRow.Step>()
-        assertEquals(listOf("read", "view_image"), steps.map { (it.block as Block.Tool).name })
+        val visible = rows.filterIsInstance<ConversationRow.Step>()
+        assertEquals(listOf("read", "view_image"), visible.map { (it.block as Block.Tool).name })
+        assertEquals(2, visible.size)
+        assertTrue(visible.last().live)
+        val steps = buildList<ConversationRow> {
+            appendProcessRows(turn, turn.blocks, false, mapOf(group.expansionKey to true))
+        }.filterIsInstance<ConversationRow.Step>()
+        assertEquals(listOf("read", "view_image", "view_image", "view_image"), steps.map { (it.block as Block.Tool).name })
         assertTrue(steps.last().live)
-        assertEquals(2, steps.size)
         assertEquals(mapOf(ProcessKind.File to 1, ProcessKind.Image to 3), processCounts(turn.blocks))
     }
 

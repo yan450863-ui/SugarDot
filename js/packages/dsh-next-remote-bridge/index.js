@@ -1,7 +1,8 @@
 import { createConnection } from 'node:net'
 import { createHash } from 'node:crypto'
-import { pairingManager, consumeTrayRequest } from './pairing.js'
+import { pairingManager } from './pairing.js'
 import { assistants, phoneModels } from './assistants.js'
+import { relayListener } from './relay.js'
 import { channelRegistry, lanListener } from './connections.js'
 import { promises as fs, watch } from 'node:fs'
 import os from 'node:os'
@@ -93,7 +94,7 @@ async function installSdkChannel(ctx, channel, variables, bufferedData, registry
         params = { ...params, ...ctx.get('agentDefaultModel')?.currentSelection(), cwd, approvalRequests: true }
         const result = await sdk.handleRequest(method, params)
         initialized = true
-        return { ...result, sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1, sugarDotMetrics: 1 }
+        return { ...result, sugarDotRelay: manager.remoteGrant(username) ?? '', sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1, sugarDotMetrics: 1 }
       }
       if (initialized && method === 'phone/models') return desktop('phoneModels')
       if (initialized && method === 'phone/select') {
@@ -123,6 +124,7 @@ async function installSdkChannel(ctx, channel, variables, bufferedData, registry
 }
 
 export async function apply(ctx, config) {
+  const { version } = JSON.parse(await fs.readFile(new URL('./package.json', import.meta.url), 'utf8'))
   if (config.username === 'sugardot-codex' || !/^[A-Za-z0-9._-]{1,32}$/.test(config.username)) throw new Error('Username contains unsupported characters')
 
   const preferred = config.listenAddress.trim()
@@ -131,7 +133,7 @@ export async function apply(ctx, config) {
   const clients = new Map()
 
   await ctx.effect(async () => {
-    let trayWatcher, controls=Promise.resolve()
+    let stopRelay, trayWatcher, controls=Promise.resolve()
     let listener
     let manager
     const registry = channelRegistry((username, active) => manager.connected(username, active))
@@ -151,19 +153,15 @@ export async function apply(ctx, config) {
       const canonicalRoot = await fs.realpath(allowedRoot)
       const rootStat = await fs.stat(canonicalRoot)
       if (!rootStat.isDirectory()) throw new Error('The allowed workspace path is not a directory')
-      const save = async (devices, root, initial = false) => {
+      const save = async (devices, root) => {
         await ctx.credentials.modifyRecord(secretKey, async current => {
           if (current?.payload?.fingerprint !== record.fingerprint) throw new Error('Host key changed')
-          if (initial) {
-            if (config.allowedRoot || current.payload.root || current.payload.devices?.length) throw new Error('Workspace already configured')
-            return { ...current, payload: { ...current.payload, root } }
-          }
           return { kind: 'grant', payload: { privateKey: record.privateKey, fingerprint: record.fingerprint, devices, root } }
         })
       }
       const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
       manager = pairingManager({ record, host: null, port: FIXED_PORT, user: config.username,
-        key, root: canonicalRoot, save, disconnect, configuredRoot: !!config.allowedRoot })
+        key, root: canonicalRoot, save, disconnect })
       listener = lanListener({
         preferred, addresses: privateAddresses,
         changed: manager.endpoint,
@@ -193,13 +191,14 @@ export async function apply(ctx, config) {
       })
       const home = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,'SugarDot','Bridge')
       const paused = home && path.join(home,'dsh-paused.flag')
-      await listener.start(Boolean(paused && await fs.stat(paused).catch(()=>false)))
-      // A local first-run request may suggest one project. It never carries a grant.
+      const startRelay = () => { stopRelay ??= relayListener(manager, record.privateKey, installSdkChannel.bind(null, ctx), clients, registry) }
+      const disabled = Boolean(paused && await fs.stat(paused).catch(()=>false))
+      await listener.start(disabled)
+      if (!disabled) startRelay()
       if (process.env.LOCALAPPDATA && !process.env.NODE_TEST_CONTEXT) {
         try {
           const tray = path.join(process.env.LOCALAPPDATA, 'SugarDot', 'Bridge')
           await fs.mkdir(tray, { recursive: true })
-          const request = path.join(tray, 'show-dsh')
           trayWatcher = watch(tray, { persistent: false }, async (_, file) => {
             // The request file contains no pairing data. Return a ticket only over the user's private pipe.
             if (/^ctl-[0-9a-f]{32}$/.test(file)) {
@@ -215,19 +214,28 @@ export async function apply(ctx, config) {
                 await new Promise((resolve,reject)=>pipe.once('connect',resolve).once('error',reject))
                 try {
                   if (payload.action==='stop') {
-                    await fs.writeFile(paused,'1'); await listener.pause()
+                    await fs.writeFile(paused,'1'); stopRelay?.(); stopRelay = null; await listener.pause()
                   } else if (payload.action==='start') {
-                    if (payload.folder) await manager.showIfNew(payload.folder,true)
-                    await fs.rm(paused,{force:true}); await listener.resume()
+                    await fs.rm(paused,{force:true}); await listener.resume(); startRelay()
                   }
-                  const code=payload.action==='invite' && listener.active ? manager.refresh() : ''
+                  if (payload.action === 'version') return pipe.end(version + '\n')
+                  if (payload.action === 'reload') {
+                    const hmr = ctx.get('hmr')
+                    pipe.end(hmr ? 'reloading\n' : 'unsupported\n')
+                    if (hmr) await hmr.runExclusive(() => hmr.reconcileProfile())
+                    return
+                  }
+                  if (payload.action === 'directory') return pipe.end(import.meta.dirname + '\n')
+                  if (payload.action === 'permissions') {
+                    const rows = payload.permission ? await manager.change(payload) : manager.permissions()
+                    return pipe.end(JSON.stringify(rows) + '\n')
+                  }
+                  const code = listener.active && (payload.action === 'chat' || payload.action === 'invite') ? manager.refresh(payload.action) : ''
                   pipe.end((code || (listener.active?'active':'inactive'))+'\n')
                 } catch { pipe.end('failed\n') }
               }).catch(()=>{})
               return
             }
-            if (file !== 'show-dsh') return
-            try { await consumeTrayRequest(request, manager) } catch { console.warn('SugarDot pairing panel unavailable') }
           })
           trayWatcher.on('error', () => trayWatcher.close())
         } catch { console.warn('SugarDot tray integration unavailable') }
@@ -236,6 +244,7 @@ export async function apply(ctx, config) {
     const stop = async () => {
       trayWatcher?.close()
       await controls
+      stopRelay?.()
       await listener?.stop()
       await registry.stop()
       await manager?.close()

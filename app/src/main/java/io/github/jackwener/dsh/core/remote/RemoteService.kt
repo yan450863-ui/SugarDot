@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -31,15 +33,50 @@ class RemoteService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        scope.launch { monitorDesktop() }
         runCatching { startForeground(Notifications.ID_REMOTE, notification(""), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
             .onFailure { Log.w(TAG, "startForeground refused", it) }
         scope.launch {
             combine(remotes.states, hosts.hosts) { states, all ->
-                all.filter { states[it.id]?.let(::keepsService) == true }.map { it.displayName }
+                all.filter { host ->
+                    val state = states[host.id] ?: return@filter false
+                    if (host.canRestoreDsh()) host.keepAlive && (keepsService(state) || state is RemoteState.Failed && state.mayReconnect())
+                    else keepsService(state)
+                }.map { it.displayName }
             }.collect { names ->
                 if (names.isEmpty()) { stopSelf(); return@collect }
                 runCatching { getSystemService(android.app.NotificationManager::class.java).notify(Notifications.ID_REMOTE, notification(names.joinToString("、"))) }
             }
+        }
+    }
+
+    private suspend fun monitorDesktop() {
+        var lastSession: String? = null
+        var running = false
+        var approval: String? = null
+        while (scope.isActive) {
+            delay(5_000)
+            val host = hosts.restoreId()?.let { hosts.get(it) }?.takeIf { it.keepAlive } ?: continue
+            val id = hosts.desktopSession(host) ?: continue
+            val engine = remotes.existing(host.id) ?: continue
+            val state = engine.state.value as? RemoteState.Connected ?: continue
+            if (!state.desktop) continue
+            val session = host.id + "/" + id
+            if (lastSession != session) {
+                lastSession = session
+                running = false
+                approval = null
+            }
+            val status = runCatching { DesktopChat(engine, state).request("status", id) }.getOrNull() ?: continue
+            val key = status.approval?.key
+            val attention = key != null && key != approval
+            if (!remotes.inForeground && (attention || running && !status.running) && hosts.desktopSession(host) == id) {
+                Notifications.post(this, if (attention) Notifications.CHANNEL_ATTENTION else Notifications.CHANNEL_TASKS,
+                    session.hashCode(), host.displayName, getString(if (attention) R.string.remote_pending else R.string.remote_finished),
+                    null, Notifications.openRunning(this))
+            }
+            running = status.running
+            approval = key
         }
     }
 

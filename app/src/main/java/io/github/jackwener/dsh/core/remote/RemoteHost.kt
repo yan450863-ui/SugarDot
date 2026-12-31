@@ -39,6 +39,7 @@ data class RemoteHost(
     val filesOnly: Boolean = false,
     val workspaceTools: Boolean = false,
     val webRoot: String = "",
+    val keepAlive: Boolean = false,
 ) {
     val webHost: Boolean get() = kind == RemoteKind.DshWeb
     val displayKind: RemoteKind get() = when {
@@ -61,7 +62,7 @@ data class RemoteHost(
 
     fun secretName(kind: Secret) = "remote-$id-${kind.slot}"
 
-    enum class Secret(val slot: String) { Password("password"), Key("key"), Passphrase("passphrase"), Env("env"), Web("web-login") }
+    enum class Secret(val slot: String) { Password("password"), Key("key"), Passphrase("passphrase"), Env("env"), Web("web-login"), Relay("relay") }
 
     companion object {
         private val pairedUser = Regex("sd-[a-f0-9]{16}")

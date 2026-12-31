@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.15")]
+[assembly: AssemblyVersion("1.13.0.21")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -29,14 +29,10 @@ partial class Bridge : ApplicationContext {
     readonly Form panel = new Form();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer {Interval=1200};
     readonly Color ink = Color.FromArgb(34,44,68), gray = Color.FromArgb(86,100,126), blue = Color.FromArgb(45,93,194);
-    Label dsh, codex, project;
-    Button dshDevices;
-    Label cloudStatus;
-    readonly ContextMenuStrip devices=new ContextMenuStrip();
-    ToolStripMenuItem codexDevices,dshMenu,lanMenu;
-    bool firstRequest,dshTimeout;
-    Button desktop;
-    Label desktopHint;
+    Label dsh, codex;
+    Button dshSwitch;
+    bool dshTimeout;
+    Button desktop, desktopLink;
     bool afterExit, writerConflict;
     DateTime lastReminder;
     string opening;
@@ -49,9 +45,7 @@ partial class Bridge : ApplicationContext {
     int terminalPort;
     string root = "", status = "", failure = "";
     int online;
-    bool exiting, waiting, pendingShow;
-    DateTime dshSent;
-    string request = Path.Combine(Home,"show-dsh");
+    bool exiting, pendingShow;
     const string title = "SugarDot Bridge";
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
@@ -122,11 +116,6 @@ partial class Bridge : ApplicationContext {
         panel.FormBorderStyle=FormBorderStyle.FixedSingle;panel.MaximizeBox=false;
         panel.AutoScaleDimensions=new SizeF(96,96);panel.AutoScaleMode=AutoScaleMode.Dpi;
         panel.Icon=Icon.ExtractAssociatedIcon(Exe);
-        devices.Font=panel.Font;
-        codexDevices=(ToolStripMenuItem)devices.Items.Add("Codex",null,(s,e)=>ShowCode());
-        dshMenu=(ToolStripMenuItem)devices.Items.Add("DSH NEXT",null,(s,e)=>ShowDsh());
-        lanMenu=(ToolStripMenuItem)devices.Items.Add("局域网共享",null,(s,e)=>ShareFiles(true));
-        if(Directory.Exists(Path.Combine(Home,"..","LanFiles")))devices.Items.Add("旧版文件互传设备",null,(s,e)=>{if(fileSharing)ShareFiles(false);else MessageBox.Show(panel,"请先开启文件共享。",title);});
         BuildHome();
         RenderFiles();
         auto=new CheckBox {Text="登录 Windows 后启动助手",AutoSize=true,ForeColor=ink};
@@ -140,20 +129,25 @@ partial class Bridge : ApplicationContext {
         panel.FormClosing+=(s,e)=>{if(!exiting && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;panel.Hide();}};
         menu.Font=panel.Font;
         menu.Items.Add("打开连接助手",null,(s,e)=>Show());menu.Items.Add(new ToolStripSeparator());
-        dshItem=(ToolStripMenuItem)menu.Items.Add("DSH NEXT",null,(s,e)=>{Show();dshDevices.PerformClick();});
+        dshItem=(ToolStripMenuItem)menu.Items.Add("DSH NEXT",null,(s,e)=>{Show();dshSwitch.PerformClick();});
         codexItem=(ToolStripMenuItem)menu.Items.Add("Codex",null,(s,e)=>{Show();desktop.PerformClick();});
         menu.Items.Add("局域网共享详情",null,(s,e)=>{Show();FileDetails();});
-        menu.Items.Add("打开 DSH 插件目录",null,(s,e)=>Process.Start("explorer.exe",Path.Combine(Runtime,"plugin")));
         menu.Items.Add("设置…",null,(s,e)=>General());menu.Items.Add("关于…",null,(s,e)=>About());menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出连接助手",null,(s,e)=>ExitThread());
         tray.Text="糖点连接助手";tray.Icon=panel.Icon;tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left) Show();};
         var handle=panel.Handle;
-        // A saved folder is not a request to start an Agent connection.
+        panel.VisibleChanged+=(s,e)=>{
+            if(!panel.Visible){ClearScan();return;}
+            if(SharingEnabled && fileService==null)ShareFiles();
+            if(useCodex && child==null && !File.Exists(Paused) && !Listening(2223) && !afterExit && opening==null)Launch(false);
+            Update();
+        };
         timer.Tick+=(s,e)=>{if(wake.WaitOne(0)) Show(); Update();};timer.Start();Update();
         if(!quiet) Show();
         panel.BeginInvoke(new Action(async ()=>await CheckUpdates(true)));
-        if(File.Exists(Reconnect) && !File.Exists(Paused) && Directory.Exists(root) && !Listening(2223))Launch(false);
+        if(quiet && SharingEnabled)ShareFiles();
+        if(quiet && useCodex && File.Exists(Reconnect) && !File.Exists(Paused) && Directory.Exists(root) && !Listening(2223))Launch(false);
     }
     Process fileService;
     Label fileHint;
@@ -209,14 +203,12 @@ partial class Bridge : ApplicationContext {
         }
     }
     void FileDetails(){
-        MessageBox.Show(panel,"文件共享控制远程浏览、预览和文件收发，访问范围以设备授权为准。电脑工具可单独用于打包、处理视频和本机问答。\n\n在「设备管理」中选择「局域网共享」配对。文件传入 SugarDot-Inbox，处理结果存入 SugarDot-Output。","文件共享与电脑工具");
+        MessageBox.Show(panel,"文件共享控制远程浏览、预览和文件收发，访问范围以设备授权为准。电脑工具可单独用于打包、处理视频和本机问答。\n\n在首页扫码配对。文件传入 SugarDot-Inbox，处理结果存入 SugarDot-Output。","文件共享与电脑工具");
     }
-    bool workProfile;
-    string SharingName(){return !workProfile?"旧版文件共享":fileSharing?(fileTools?"文件共享和电脑工具":"文件共享"):"电脑工具";}
+    bool SharingEnabled {get{return fileSharing || fileTools;}}
+    string SharingName(){return fileSharing?(fileTools?"文件共享和电脑工具":"文件共享"):"电脑工具";}
     void RenderFiles(){
-        lanMenu.Enabled=fileSharing || fileTools;
-        lanMenu.Text=fileService!=null?"局域网共享 · 管理设备":"局域网共享 · 扫码连接";
-        fileHint.Text=fileService!=null?"正在启动共享…":lanMenu.Enabled?"通过设备管理连接局域网共享":"文件共享和电脑工具已关闭";
+        fileHint.Text=fileService!=null?"正在启动共享…":SharingEnabled?"等待共享服务启动":"文件共享和电脑工具已关闭";
         filesOnlyButton.AccessibleName=(fileSharing?"关闭":"开启")+"文件共享";
         fileButton.AccessibleName=(fileTools?"关闭":"开启")+"电脑工具";
         SetToggle(filesOnlyButton,fileSharing);
@@ -230,31 +222,27 @@ partial class Bridge : ApplicationContext {
         }catch{MessageBox.Show(panel,"无法保存共享设置。",title);return;}
         if(tools)fileTools=!wasOn;else fileSharing=!wasOn;
         RenderFiles();
-        if(fileService==null)return;
-        if(!lanMenu.Enabled || (!workProfile && !fileSharing)){StopFiles();return;}
-        if(tools && workProfile){
+        if(fileService==null){if(SharingEnabled)ShareFiles();return;}
+        if(!SharingEnabled){StopFiles();return;}
+        if(tools){
             StopFiles();
-            ShareFiles(true,false);
+            ShareFiles();
         }else fileHint.Text=SharingName()+"已开启 · "+Path.GetFileName(shareFolder);
     }
-    void StopFiles(){StopService(ref fileService);RenderFiles();}
-    void ShareFiles(bool useWork,bool show=true){
-        if(fileService!=null && workProfile!=useWork)StopFiles();
-        if(fileService!=null){
-            try {fileService.StandardInput.WriteLine("show");} catch {StopFiles();}
-            return;
-        }
+    void StopFiles(){workStarting=workReady=false;StopService(ref fileService);RenderFiles();}
+    void ShareFiles(){
+        if(fileService!=null)return;
         {
             string dir=shareFolder;
-            if(!Directory.Exists(dir)){ChooseShare();dir=shareFolder;if(!Directory.Exists(dir))return;}
+            if(!Directory.Exists(dir)){fileHint.Text="共享位置暂不可用";return;}
             if(dir.StartsWith(@"\\") || dir==Path.GetPathRoot(dir) || String.Equals(dir,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase)){
-                MessageBox.Show(panel,"请选择本地子文件夹。",title);return;
+                fileHint.Text="请选择本地子文件夹。";return;
             }
-            var info=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),"\""+Path.Combine(Runtime,"plugin","codex-host.js")+(useWork?"\" --lan-work":"\" --lan-files")){
+            var info=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),"\""+Path.Combine(Runtime,"plugin","codex-host.js")+"\" --lan-work"){
                 UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Home,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
             foreach(var key in new[]{"NODE_OPTIONS","NODE_PATH","SUGARDOT_LOCAL_SESSION","SUGARDOT_EXTRA_PROJECTS"})info.EnvironmentVariables.Remove(key);
             info.EnvironmentVariables["SUGARDOT_FILE_ROOT"]=dir;
-            if(useWork && fileTools){
+            if(fileTools){
                 var options=LocalTools();
                 var names=new[]{"SUGARDOT_FFMPEG","SUGARDOT_MODEL_URL","SUGARDOT_MODEL_ID"};
                 for(int i=0;i<3;i++)if(options[i]!="")info.EnvironmentVariables[names[i]]=options[i];
@@ -266,63 +254,20 @@ partial class Bridge : ApplicationContext {
                 if(exiting || e.Data==null)return;
                 panel.BeginInvoke((Action)(()=>{
                     if(proc!=fileService)return;
+                    if(ReceiveInvite(e.Data))return;
                     string state=e.Data.Split(':')[0];
-                    if(state!="ready" && state!="offline" && state!="busy" && state!="panel-error")return;
-                    fileHint.Text=state=="ready"?SharingName()+"已开启 · "+Path.GetFileName(dir):state=="busy"?"端口 2224 已占用，正在重试":state=="panel-error"?"设备管理打不开，请检查 PowerShell":"等待局域网连接";
-                    if(show && state=="ready"){show=false;try{proc.StandardInput.WriteLine("show");}catch{StopFiles();}}
+                    if(state!="ready" && state!="offline" && state!="busy")return;
+                    workStarting=false;workReady= state=="ready";
+                    fileHint.Text=state=="ready"?SharingName()+"已开启 · "+Path.GetFileName(dir):state=="busy"?"端口 2224 已占用，正在重试":"等待局域网连接";
                 }));
             };
             proc.Exited+=(s,e)=>{if(!exiting)panel.BeginInvoke((Action)(()=>{
                 if(fileService!=proc)return; StopFiles();fileHint.Text="共享已退出，请检查文件夹或本机配对存储";
             }));};
             try{
-                workProfile=useWork;fileService=proc;proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();
+                workStarting=true;fileService=proc;proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();
                 RenderFiles();
-            }catch{StopFiles();MessageBox.Show(panel,"无法启动文件共享。",title);}
-        }
-    }
-    public sealed class CloudInfo {
-        public string binary {get;set;}
-        public string version {get;set;}
-        public bool browse {get;set;}
-        public bool follow {get;set;}
-        public bool signedIn {get;set;}
-    }
-    internal static CloudInfo DetectCloud(string runtime) {
-        var info=new ProcessStartInfo(Path.Combine(runtime,"node.exe"),"\""+Path.Combine(runtime,"plugin","official-cloud.js")+"\"") {
-            WorkingDirectory=runtime,UseShellExecute=false,CreateNoWindow=true,
-            RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8
-        };
-        using(var p=Process.Start(info)) {
-            var output=p.StandardOutput.ReadToEndAsync();
-            if(!p.WaitForExit(18000) || p.ExitCode!=0 || !output.Wait(1000))return null;
-            return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<CloudInfo>(output.Result);
-        }
-    }
-    Button cloudButton;
-    async void OfficialCloud(){
-        cloudButton.Enabled=false;
-        cloudButton.Text="检查中…";
-        CloudInfo found=null;
-        try{found=await System.Threading.Tasks.Task.Run(()=>DetectCloud(Runtime));}catch{}
-        if(exiting || panel.IsDisposed || cloudButton.IsDisposed)return;
-        cloudButton.Enabled=true;
-        cloudButton.Text="检查并打开";
-        cloudStatus.Text=found==null?"未检测到 Codex CLI":found.signedIn?"CLI 已登录 · 仅官方界面":"请先登录 Codex CLI";
-        if(!panel.Visible)return;
-        bool canBrowse=found!=null && found.browse && found.signedIn;
-        string detail=found==null?"未检测到兼容的 Codex CLI。":"CLI "+found.version+(found.signedIn?"  ·  已登录 ChatGPT":"  ·  未确认 ChatGPT 登录")+"\r\n"+
-            (found.browse?"支持云端浏览":"未检测到云端浏览")+(found.follow?"  ·  支持续聊参数":"");
-        using(var f=new Form {Text="Codex Cloud",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(480,240),BackColor=Color.White,Font=panel.Font,
-            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi}){
-            var state=new Label {Text=detail,ForeColor=ink};state.SetBounds(24,22,432,60);
-            var note=new Label {Text="云端会话在官方界面打开，不会同步到糖点手机列表。DSH NEXT 仍通过本机插件连接。",ForeColor=gray};note.SetBounds(24,92,432,74);
-            var web=new SoftButton {Text="打开官方网页",Tag="card"};web.SetBounds(24,176,206,42);StyleButton(web,false);
-            var cli=new SoftButton {Text="在终端浏览",Enabled=canBrowse,Tag="card"};cli.SetBounds(248,176,208,42);StyleButton(cli,true);
-            f.Controls.AddRange(new Control[]{state,note,web,cli});
-            web.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo("https://chatgpt.com/codex"){UseShellExecute=true});}catch{MessageBox.Show(f,"请在浏览器访问 https://chatgpt.com/codex",title);}};
-            cli.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo(found.binary,"agents --cloud"){UseShellExecute=true,WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)});}catch{MessageBox.Show(f,"无法打开 Codex 终端，请重新检查安装。",title);}};
-            f.ShowDialog(panel);
+            }catch{StopFiles();fileHint.Text="无法启动共享，请检查共享目录。";}
         }
     }
     static string StartupCommand(){return "\""+Exe+"\" --quiet";}
@@ -331,7 +276,7 @@ partial class Bridge : ApplicationContext {
     void Update(){
         if(joining && DateTime.UtcNow>deadline){joining=false;failure="桌面接入超时，请重试";}
         if(afterExit){
-            if(DateTime.UtcNow>deadline){afterExit=false;Show();}
+            if(DateTime.UtcNow>deadline){afterExit=false;failure="等待退出超时，请重试";Show();}
             else if(!DesktopRunning()){afterExit=false;StartDesktop();return;}
         }
         if(opening!=null){
@@ -342,167 +287,35 @@ partial class Bridge : ApplicationContext {
         }
         bool ready=DshActive();
         if(models!=null && models.HasExited)StopModels();
-        if(waiting && !File.Exists(request)){waiting=false;dshTimeout=false;}
-        if(waiting && (DateTime.UtcNow-dshSent).TotalSeconds>4){
-            waiting=false;dshTimeout=true;
-            try{File.Delete(request);}catch(IOException){}catch(UnauthorizedAccessException){}
-            if(!firstRequest)DshHelp();
-        }
-        dsh.Text=controlling?"正在更新…":waiting?"等待插件响应…":dshTimeout?"请更新或重载插件":ready?"正在监听":"未连接";
+        dsh.Text=controlling?"正在更新…":dshTimeout?"请更新或重载插件":ready?"已就绪":"未连接";
         dsh.ForeColor=ready && !dshTimeout?Color.SeaGreen:gray;
-        dshDevices.Text=ready?"关闭连接":"启动连接"; SetToggle(dshDevices,ready);
-        dshDevices.Enabled=dshItem.Enabled=!waiting && !controlling;dshMenu.Enabled=!waiting && ready;
-        dshMenu.Text=ready?"DSH NEXT":"DSH NEXT · 连接说明";
-        dshItem.Text="DSH NEXT   ·   "+dshDevices.Text;
+        dshSwitch.Text=ready?"关闭连接":"启动连接"; SetToggle(dshSwitch,ready);
+        dshSwitch.Enabled=dshItem.Enabled=!controlling;
+        dshItem.Text="DSH NEXT   ·   "+dshSwitch.Text;
         bool external=child==null && Listening(2223);
         bool pending=opening!=null || joining;
         bool running=child!=null;
         bool connected=running && status=="ready";
-        codex.Text=afterExit?"等待退出":pending?"连接中…":external?"端口被占用":connected?"已连接 · "+online+" 台在线":running?"服务已开启":"未连接";
-        codex.ForeColor=connected?Color.SeaGreen:gray;
+        bool needsRestart=connected && !linked && terminalPort==0 && !pending && !afterExit && DesktopRunning();
+        bool problem=external || failure!="" || writerConflict || status=="busy" || status=="offline";
+        codex.Text=afterExit?"请完全退出 Codex，随后自动重开":pending?"正在接入 Codex 桌面…":
+            external?"端口 2223 被占用，请关闭旧服务":failure!=""?failure:!running?"未连接":
+            status=="busy"?"端口被占用，正在重试":status=="offline"?"等待局域网连接":
+            writerConflict?(needsRestart?"对话被占用，需重启 Codex":"对话被占用，请先释放 · 草稿已保留"):
+            needsRestart?"桌面未接入，需重启 Codex · "+online+" 台在线":
+            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"手机服务已就绪")+" · "+online+" 台在线":"正在启动服务…";
+        codex.ForeColor=afterExit || pending?blue:problem?Color.Firebrick:needsRestart?Color.FromArgb(165,84,0):connected?Color.SeaGreen:gray;
+        desktopLink.Visible=afterExit || (connected && !linked && terminalPort==0 && !pending);
+        desktopLink.Text=afterExit?"取消等待":needsRestart?"重启接入":"接入桌面";
         desktop.Enabled=afterExit || (!pending && !external);
         desktop.Text=afterExit?"取消等待":pending?"正在连接…":running?"关闭连接":"启动连接";
         SetToggle(desktop,running || afterExit || pending);
         codexItem.Text="Codex   ·   "+desktop.Text;
         codexItem.Enabled=desktop.Enabled;
-        codexDevices.Enabled=!pending && running && status=="ready";
-        codexDevices.Text=codexDevices.Enabled?"Codex":"Codex · 请先连接";
         if(connected && pendingShow)pendingShow=false;
-        desktopHint.Text=afterExit?"完全退出 Codex 后会自动重新打开":pending?"正在接入 Codex 桌面":external?"请先关闭占用 2223 端口的旧服务":
-            failure!=""?failure:!running?"无需插件，扫码即可启动并配对":writerConflict?"对话正在使用，草稿已保留":
-            status=="busy"?"端口被占用，正在重试":status=="offline"?"等待局域网连接":
-            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"独立连接 · 在连接选项中可切换到桌面同步"):status=="ready"?"桌面未接入，请断开后重连":"正在启动服务…";
-        project.Text=root.Length>0?(extra.Length==0?"默认项目  ·  ":"多项目 · 默认 ")+root:"原目录不可用，请在设置中选择项目";
-    }
-    void DshHelp(){Show();MessageBox.Show(panel,"请在 DSH NEXT 中启用「SugarDot 局域网连接」，更新后重新加载插件。\n回到糖点连接助手，打开 DSH NEXT 开关，点击「扫码连接」或「设备管理」。",title);}
-    void ShowDsh(){
-        if(!DshActive()){DshHelp();return;}
-        RequestDsh(false);
-    }
-    void RequestDsh(bool first){
-        if(waiting)return;
-        // Publish the complete request in one rename so the plugin's watcher never reads a partial path.
-        var pendingFile=request+"."+Guid.NewGuid().ToString("N");
-        try{
-            string payload=first?(extra.Length==0 && Directory.Exists(root)?json.Serialize(new {first=true,folder=root}):"first"):"";
-            File.WriteAllText(pendingFile,payload,new UTF8Encoding(false));
-            File.Move(pendingFile,request);
-            firstRequest=first;dshSent=DateTime.UtcNow;waiting=true;dshTimeout=false;
-        }catch(IOException){dshTimeout=true;}catch(UnauthorizedAccessException){dshTimeout=true;}
-        finally{try{if(File.Exists(pendingFile))File.Delete(pendingFile);}catch(IOException){}catch(UnauthorizedAccessException){}}
-        if(dshTimeout && !first)DshHelp();
-    }
-    void Pick(){
-        if(opening!=null || joining || afterExit)return;
-        using(var form=new Form{Text="默认项目文件夹",Font=panel.Font,ClientSize=new Size(690,608),BackColor=paper,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
-            var titleLabel=new Label{Text="选择默认工作目录",Left=24,Top=18,Width=400,Height=38,Font=new Font(panel.Font.FontFamily,16,FontStyle.Bold),ForeColor=ink};
-            var search=new TextBox{Left=80,Top=79,Width=402,BorderStyle=BorderStyle.None,AccessibleName="搜索文件夹名称或路径"};
-            var add=new SoftButton{Text="浏览文件夹",Left=508,Top=66,Width=158,Height=44};StyleButton(add,false);
-            var list=new ListBox{Left=30,Top=131,Width=630,Height=384,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=64,BorderStyle=BorderStyle.None,IntegralHeight=false,SelectionMode=SelectionMode.One,AccessibleName="项目默认工作文件夹，单选"};
-            var ok=new SoftButton{Left=492,Top=540,Width=174,Height=44,DialogResult=DialogResult.OK};StyleButton(ok,true);
-            var note=new Label{Left=24,Top=532,Width=460,Height=74,ForeColor=gray,Text="模型从此目录开始工作。访问其他位置遵循会话权限，权限不足时需申请。\n保留配对和共享选项，已授权的手机将改用新目录。"};
-            var empty=new Label{Text="正在查找最近使用的文件夹…",TextAlign=ContentAlignment.MiddleCenter,ForeColor=gray,BackColor=Color.White,Left=55,Top=278,Width=580,Height=50};
-            form.Controls.AddRange(new Control[]{titleLabel,search,add,list,note,ok,empty});empty.BringToFront();
-            form.Paint+=(sender,e)=>{var g=e.Graphics;g.ScaleTransform(form.ClientSize.Width/690f,form.ClientSize.Height/608f);
-                Tile(g,new Rectangle(24,66,472,44),Color.White,14);Tile(g,new Rectangle(24,124,642,398),Color.White,16);
-                using(var pen=new Pen(gray,2)){g.DrawEllipse(pen,43,78,14,14);g.DrawLine(pen,55,90,61,96);}
-            };
-            // Changing the default does not revoke separately granted projects.
-            var priorRoots=Roots();
-            if(priorRoots.Length==0 && File.Exists(Settings))priorRoots=File.ReadAllLines(Settings);
-            string selected=root;
-            var paths=new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            foreach(var dir in priorRoots)if(Directory.Exists(dir))paths[dir]=Path.GetFileName(dir);
-            var shown=new System.Collections.Generic.List<string>();
-            bool loading=true,rebuilding=false;
-            ok.Text="设为默认目录";
-            Action render=()=>{
-                rebuilding=true;list.BeginUpdate();list.Items.Clear();shown.Clear();
-                foreach(var dir in paths.Keys){
-                    string itemLabel=Path.GetFileName(dir)+"    "+dir+"    "+paths[dir];
-                    if(itemLabel.IndexOf(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)<0)continue;
-                    shown.Add(dir);int i=list.Items.Add(itemLabel);
-                    if(String.Equals(dir,selected,StringComparison.OrdinalIgnoreCase))list.SelectedIndex=i;
-                }
-                empty.Visible=shown.Count==0;empty.Text=loading?"正在查找最近使用的文件夹…":"没有匹配的项目，可手动选择文件夹";
-                list.EndUpdate();rebuilding=false;ok.Enabled=list.SelectedIndex>=0;
-            };
-            list.DrawItem+=(sender,e)=>{
-                if(e.Index<0 || e.Index>=shown.Count)return;
-                var dir=shown[e.Index];bool chosen=list.GetSelected(e.Index);
-                var g=e.Graphics;var save=g.Save();g.TranslateTransform(e.Bounds.X,e.Bounds.Y);float k=e.Bounds.Height/64f;g.ScaleTransform(k,k);int w=(int)(e.Bounds.Width/k);
-                g.FillRectangle(Brushes.White,0,0,w,64);
-                if(chosen)Tile(g,new Rectangle(2,2,w-4,60),Color.FromArgb(236,243,255),13);
-                Tile(g,new Rectangle(18,20,16,14),Color.FromArgb(224,153,52),3);
-                Tile(g,new Rectangle(18,24,31,21),Color.FromArgb(250,191,85),4);
-                using(var pen=new Pen(chosen?blue:Color.FromArgb(192,202,222),2))g.DrawEllipse(pen,w-40,22,20,20);
-                if(chosen)using(var dot=new SolidBrush(blue))g.FillEllipse(dot,w-35,27,10,10);
-                var format=TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter;
-                using(var bold=new Font(panel.Font,FontStyle.Bold))using(var small=new Font(panel.Font.FontFamily,9)){
-                    TextRenderer.DrawText(g,Path.GetFileName(dir),bold,new Rectangle(64,7,w-133,25),ink,format|TextFormatFlags.EndEllipsis|TextFormatFlags.PreserveGraphicsTranslateTransform);
-                    TextRenderer.DrawText(g,dir,small,new Rectangle(64,31,w-133,24),gray,format|TextFormatFlags.PathEllipsis|TextFormatFlags.PreserveGraphicsTranslateTransform);
-                }
-                g.Restore(save);if((e.State&DrawItemState.Focus)!=0)e.DrawFocusRectangle();
-            };
-            list.SelectedIndexChanged+=(sender,e)=>{
-                if(rebuilding)return;
-                selected=list.SelectedIndex<0?null:shown[list.SelectedIndex];ok.Enabled=selected!=null;
-            };
-            search.TextChanged+=(sender,e)=>render();
-            add.Click+=(sender,e)=>{using(var dialog=new FolderBrowserDialog{SelectedPath=root,ShowNewFolderButton=false}){
-                if(dialog.ShowDialog(form)!=DialogResult.OK)return;
-                var dir=dialog.SelectedPath;
-                if(dir==Path.GetPathRoot(dir)||dir.StartsWith(@"\\")||String.Equals(dir,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase)){MessageBox.Show(form,"请选择本地项目子目录。");return;}
-                paths[dir]=Path.GetFileName(dir);selected=dir;
-                search.Clear();render();
-            }};
-            form.Shown+=async (sender,e)=>{
-                var info=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),"\""+Path.Combine(Runtime,"plugin","projects.js")+"\""){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8};
-                info.EnvironmentVariables.Remove("NODE_OPTIONS");info.EnvironmentVariables.Remove("NODE_PATH");
-                try{using(var proc=Process.Start(info)){
-                    var output=await proc.StandardOutput.ReadToEndAsync();if(form.IsDisposed)return;loading=false;
-                    foreach(var line in output.Split('\n')){var fields=line.TrimEnd('\r').Split('\t');if(fields.Length==2)paths[fields[0]]=fields[1];}
-                    render();
-                }}catch(Exception){if(!form.IsDisposed){loading=false;form.Text="自动搜索不可用，请添加文件夹";render();}}
-            };
-            form.Shown+=(sender,e)=>search.Focus();render();
-            if(form.ShowDialog(panel)!=DialogResult.OK || list.SelectedIndex<0 || String.IsNullOrEmpty(selected))return;
-            if(String.Equals(selected,root,StringComparison.OrdinalIgnoreCase))return;
-            if(!AllowedFolder(selected) || !Directory.Exists(selected) || !Path.IsPathRooted(selected) || selected.StartsWith(@"\\") ||
-               String.Equals(selected,Path.GetPathRoot(selected),StringComparison.OrdinalIgnoreCase) ||
-               String.Equals(selected.TrimEnd('\\','/'),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase)){
-                MessageBox.Show(panel,"请选择有效的本地项目子目录。");return;
-            }
-            if(priorRoots.Length>0){
-                var change=(extra.Length>0?"将更换默认目录，保留其他已授权项目。":"将更换默认工作目录。")+"\n"+selected+
-                    (child!=null?"\nCodex 连接将重启。":"")+"\n保留配对和共享选项，已授权的手机将改用新目录。继续吗？";
-                if(MessageBox.Show(panel,change,title,MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
-            }
-            var keep=extra.Contains(selected,StringComparer.OrdinalIgnoreCase)?priorRoots:extra;
-            SaveProjects(selected,keep.Where(dir=>!String.Equals(dir,selected,StringComparison.OrdinalIgnoreCase)).ToArray());
-        }
-    }
-    bool SaveProjects(string primary,string[] others){
-        var temp=Settings+"."+Guid.NewGuid().ToString("N");
-        try{
-            // The first action after upgrading may be a change of default folder.
-            if(!File.Exists(PairingOrigin) && File.Exists(Settings))File.Copy(Settings,PairingOrigin);
-            File.WriteAllLines(temp,new[]{primary}.Concat(others));
-            if(File.Exists(Settings))File.Replace(temp,Settings,null);else File.Move(temp,Settings);
-        }catch{MessageBox.Show(panel,"无法保存项目，原设置未更改。",title);return false;}
-        finally{try{if(File.Exists(temp))File.Delete(temp);}catch(IOException){}}
-        bool restart=child!=null;
-        if(restart)Stop();
-        root=primary;extra=others;Update();
-        if(restart)Launch(false);
-        return true;
+        if(panel.Visible && !exiting)UpdateScan(connected && useCodex,ready && useDsh);
     }
     string[] extra=new string[0];
-    string[] Roots(){return new[]{root}.Concat(extra).Where(x=>x.Length>0).ToArray();}
-    void ShowCode(){
-        if(opening!=null || joining || afterExit)return;
-        if(child!=null && status=="ready")Send("show");
-    }
     void Toggle(){
         if(child==null)return;
         if(online>0 && MessageBox.Show(panel,"仍有手机在线，断开 Codex 连接？",title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
@@ -520,11 +333,10 @@ partial class Bridge : ApplicationContext {
     void OpenDesktop(){
         if(afterExit){afterExit=false;Update();return;}
         if(!desktop.Enabled){Show();return;}
-        if(child!=null){Toggle();return;}
-        failure="";if(!Directory.Exists(root)){Pick();if(!Directory.Exists(root))return;}
+        if(linked || child==null || status!="ready")return;
+        failure="";if(!Directory.Exists(root)){root="";InitFolders();if(!Directory.Exists(root))return;}
         if(DesktopRunning()){
-            string pluginNote="";
-            if(MessageBox.Show(panel,"请先保存工作，并在 10 分钟内完全退出 Codex。助手将自动重新打开并连接。"+pluginNote,title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+            if(MessageBox.Show(panel,"请保存工作，点击确定后在 10 分钟内完全退出 Codex。助手会自动重开 Codex 并接入桌面。",title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
             afterExit=true;deadline=DateTime.UtcNow.AddMinutes(10);Show();Update();return;
         }
         StartDesktop();
@@ -535,13 +347,13 @@ partial class Bridge : ApplicationContext {
         var info=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),"\""+Path.Combine(Runtime,"plugin","codex-host.js")+"\" --open-desktop "+opening){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Home};
         info.EnvironmentVariables.Remove("NODE_OPTIONS");info.EnvironmentVariables.Remove("NODE_PATH");
         info.EnvironmentVariables["SUGARDOT_INBOX"]=inbox;
-        try{Process.Start(info).Dispose();}catch(Exception e){opening=null;MessageBox.Show(panel,e.Message,title);}
+        try{Process.Start(info).Dispose();}catch(Exception e){opening=null;failure="启动 Codex 失败，请重试";MessageBox.Show(panel,e.Message,title);}
         Show();Update();
     }
     void OpenTerminal(){
         if(opening!=null || joining || afterExit)return;
         if(child!=null && session!=null){if(terminalPort>0)StartTerminal();return;}
-        if(!Directory.Exists(root)){MessageBox.Show(panel,"请先选择默认工作目录。",title);return;}
+        if(!Directory.Exists(root)){MessageBox.Show(panel,"工作目录不可用，请检查磁盘。",title);return;}
         if(MessageBox.Show(panel,"将在单独的 Codex 终端中选择对话，手机可接入同一条对话。桌面应用仍持有的对话暂时无法接入。\n\n切换会断开助手的现有连接，请确认手机任务已结束。退出助手将停止共享终端服务。继续吗？",title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
         Stop();Launch(false,true);
     }
@@ -552,8 +364,8 @@ partial class Bridge : ApplicationContext {
         try{Process.Start(info).Dispose();}catch(Exception e){MessageBox.Show(panel,e.Message,title);}
     }
     void Launch(bool show,bool shared=false,string desktopId=null){
-        if(Listening(2223)){if(show){Show();MessageBox.Show(panel,"请先关闭旧版「SugarDot · Codex 手机连接」窗口，再选择文件夹启动共享。如果端口仍被占用，请检查其他连接助手。",title);}return;}
-        if(!Directory.Exists(root)){if(show)Pick();else failure="项目文件夹不可用";return;}
+        if(Listening(2223)){if(show){Show();MessageBox.Show(panel,"请先关闭旧版「SugarDot · Codex 手机连接」窗口，再启动连接。如果端口仍被占用，请检查其他连接助手。",title);}return;}
+        if(!Directory.Exists(root)){root="";InitFolders();}
         File.Delete(Paused);failure="";status="";online=0;pendingShow=desktopId!=null;
         var p=new Process();
         linked=false;joining=desktopId!=null;writerConflict=false;
@@ -575,32 +387,33 @@ partial class Bridge : ApplicationContext {
             if(ReceiveInvite(e.Data))return;
             var parts=e.Data.Split(':');if(parts.Length!=2)return;
             if(parts[0]=="linked" || parts[0]=="link-error"){
-                joining=false;linked=parts[0]=="linked";failure=linked?"":"桌面连接失败，可重试";Update();return;
+                joining=false;linked=parts[0]=="linked";if(linked)writerConflict=false;failure=linked?"":"桌面接入失败，请重试";Update();return;
             }
             if(parts[0]=="writer"){
                 writerConflict=parts[1]=="1";
                 if(writerConflict && !afterExit && (DateTime.UtcNow-lastReminder).TotalSeconds>60){
                     lastReminder=DateTime.UtcNow;
-                    tray.ShowBalloonTip(5000,"手机未接入对话",linked?"其他 Codex 进程仍在使用此对话。":"请在糖点连接助手中断开后重新连接 Codex。",ToolTipIcon.Warning);
+                    tray.ShowBalloonTip(5000,"手机未接入对话",linked?"其他 Codex 进程仍在使用此对话。":"请在糖点连接助手的 Codex 行接入桌面。",ToolTipIcon.Warning);
                 }
                 Update();return;
             }
             if(parts[0]=="terminal" && session!=null && int.TryParse(parts[1],out terminalPort)){StartTerminal();return;}
+            if(parts[0]=="access"){
+                tray.ShowBalloonTip(5000,"手机申请切换权限","请在高级设置核对 Codex 手机尾号 "+parts[1]+" 的授权。",ToolTipIcon.Info);return;
+            }
             if(parts[0]=="missing"){failure="未检测到 Codex，请先安装并登录";if(pendingShow)Show();return;}
-            if(parts[0]=="panel-error"){MessageBox.Show("配对窗口打开失败，请检查 Windows PowerShell。",title);return;}
             if(parts[0]!="ready" && parts[0]!="busy" && parts[0]!="offline" && parts[0]!="starting")return;
             status=parts[0];int.TryParse(parts[1],out online);Update();
         }));};
         p.ErrorDataReceived+=(s,e)=>{};
-        p.Exited+=(s,e)=>{if(!exiting)panel.BeginInvoke((Action)(()=>{if(child==p){joining=false;linked=false;child=null;if(failure=="")failure="服务已退出，请检查项目与配对存储";p.Dispose();Update();}}));};
-        try{child=p;p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();}catch(Exception e){child=null;p.Dispose();MessageBox.Show(e.Message,title);}
+        p.Exited+=(s,e)=>{if(!exiting)panel.BeginInvoke((Action)(()=>{if(child==p){if(failure=="")failure=linked?"桌面连接中断，请重新开启连接":joining?"桌面接入失败，请重新开启连接":"服务已退出，请检查项目与配对存储";joining=false;linked=false;child=null;p.Dispose();Update();}}));};
+        try{child=p;p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();}catch(Exception e){child=null;joining=false;failure="服务启动失败，请重试";p.Dispose();MessageBox.Show(e.Message,title);}
         Update();
     }
-    void Stop(){joining=false;linked=false;session=null;terminalPort=0;var p=child;if(p==null)return;Send("stop");child=null;try{p.StandardInput.Close();p.WaitForExit(3000);}catch(InvalidOperationException){}p.Dispose();}
+    void Stop(){writerConflict=false;status="";joining=false;linked=false;session=null;terminalPort=0;var p=child;if(p==null)return;Send("stop");child=null;try{p.StandardInput.Close();p.WaitForExit(3000);}catch(InvalidOperationException){}p.Dispose();}
     protected override void ExitThreadCore(){
         exiting=true;timer.Stop();
-        if(waiting)try{File.Delete(request);}catch(IOException){}catch(UnauthorizedAccessException){}
         StopModels();StopService(ref fileService);StopService(ref relay);StopService(ref broker);Stop();
-        tray.Visible=false;tray.Dispose();devices.Dispose();panel.Dispose();base.ExitThreadCore();
+        tray.Visible=false;tray.Dispose();panel.Dispose();base.ExitThreadCore();
     }
 }

@@ -78,7 +78,7 @@ internal class LanFiles(private val context: Context, private val target: suspen
 
     suspend fun select(id: String, host: RemoteHost) = use(id, host, null) { transfer, check ->
         val (folder, tools) = transfer.info()
-        if (host.workspaceTools != (tools != null)) throw LanFailure("电脑工具与原配对类型不同，请重新扫码。")
+        if (!host.workspaceTools && tools != null) throw LanFailure("电脑工具与原配对类型不同，请重新扫码。")
         val link = Link(host,folder,tools)
         if (target(host) == null) throw LanFailure("配对已变化，请重新选择。")
         check()

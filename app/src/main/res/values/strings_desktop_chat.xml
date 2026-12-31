@@ -2,7 +2,7 @@
     <string name="desktop_chats">电脑对话</string>
     <string name="desktop_refresh">刷新</string>
     <string name="desktop_untitled">未命名对话</string>
-    <string name="desktop_locked">在电脑配对窗口点「一键开启远程工作」后刷新。</string>
+    <string name="desktop_locked">这台手机没有对话访问权限。请在电脑连接助手的「高级设置」中核对配对授权。</string>
     <string name="desktop_upgrade">电脑对话需要 DSH NEXT 连接插件 1.3.0 或更高版本。关闭此页仍可使用手机发起的聊天。</string>
     <string name="desktop_hidden">对话已归档、移出共享目录或不可用。请返回刷新列表。</string>
     <string name="desktop_busy">对话正在运行或有待处理的消息，请稍后刷新。</string>
@@ -49,7 +49,7 @@
     <string name="desktop_review_session">本次会话允许同类操作</string>
     <string name="desktop_review_root">请求授权目录 %1$s</string>
     <string name="desktop_request_expired">请求已失效或已处理，请刷新。</string>
-    <string name="desktop_writer">接入失败。电脑仍占用原对话，请先在电脑端释放。草稿已保留。</string>
+    <string name="desktop_writer">其他 Codex 连接正在使用此对话，草稿已保留。若电脑连接助手提示需重启，点「重启接入」并按提示退出 Codex。否则请先释放占用再发送。</string>
     <string name="desktop_turn_failed">Codex 本轮执行失败，请在电脑上查看原因。</string>
     <string name="desktop_cancel_wait">取消等待</string>
     <string name="desktop_stop_own">停止生成</string>

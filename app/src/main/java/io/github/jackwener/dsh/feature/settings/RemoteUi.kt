@@ -139,6 +139,10 @@ class RemoteViewModel @Inject constructor(
     }
     fun reconnectWeb(id: String) { remotes.engine(id).connect() }
     fun disconnect(id: String) { remotes.disconnect(id) }
+    fun keepAlive(host: RemoteHost, enabled: Boolean) = viewModelScope.launch {
+        store.setKeepAlive(host.id, enabled)
+        remotes.existing(host.id)?.backgroundMode(enabled)
+    }
     fun pairedTarget(host: RemoteHost) = store.target(host)
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
@@ -199,7 +203,7 @@ class RemoteViewModel @Inject constructor(
     fun save(id: String, d: RemoteDraft, existing: RemoteHost?, done: (Boolean) -> Unit) = updateHost(done) {
         val draftHost = host(id, d)
         val sameTarget = existing != null && existing.host == draftHost.host && existing.port == draftHost.port && existing.user == draftHost.user
-        val h = if (sameTarget && existing != null) draftHost.copy(kind = existing.displayKind,
+        val h = if (sameTarget && existing != null) draftHost.copy(kind = existing.displayKind, keepAlive = existing.keepAlive,
             lastProject = existing.lastProject.takeIf { existing.workdir == draftHost.workdir }.orEmpty()) else draftHost
         store.save(h, RemoteSecrets(
             password = if (d.auth == RemoteAuth.Password) d.password.ifEmpty { null } else "",
@@ -306,6 +310,37 @@ private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, webHost: Remot
     var error by remember { mutableStateOf<String?>(null) }
     var pairing by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var pending by remember { mutableStateOf<WebInvite?>(null) }
+    var choices by remember { mutableStateOf(emptyList<RemotePairing>()) }
+    fun pair(code: RemotePairing, tools: RemotePairing? = null) {
+        choices = emptyList()
+        pairing = scope.launch {
+            try {
+                val pairedId = vm.pair(code)
+                val shared = if (tools == null) true else try {
+                    vm.pair(tools)
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { false }
+                if (!code.coopOnly && !code.filesOnly) onSwitch(pairedId)
+                feedback.show(when {
+                    !shared -> context.getString(R.string.remote_tools_retry)
+                    code.coopOnly -> context.getString(R.string.remote_tool_coop)
+                    code.workspaceTools -> context.getString(R.string.remote_tool_work)
+                    code.filesOnly -> context.getString(R.string.remote_tool_files)
+                    else -> context.getString(R.string.remote_paired, code.label)
+                })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: RemoteException) {
+                error = if (failure.kind == RemoteException.Kind.Auth) context.getString(R.string.remote_scan_expired) else RemoteErrors.message(context, failure)
+            } catch (_: Exception) {
+                error = context.getString(R.string.remote_scan_failed)
+            } finally {
+                pairing = null
+            }
+        }
+    }
     fun connect(text: String) {
         if (pairing != null || pending != null) return
         error = null
@@ -323,37 +358,21 @@ private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, webHost: Remot
             error = context.getString(R.string.remote_scan_prompt)
             return
         }
-        pairing = scope.launch {
-            try {
-                val code = codes.first()
-                val pairedId = vm.pair(code)
-                if (codes.size == 2) {
-                    // Keep the first receipt if the second host goes offline. Never retry a consumed ticket.
-                    try {
-                        vm.pair(codes.last())
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        error = context.getString(R.string.remote_paired, code.label) + " · DSH NEXT · " +
-                            context.getString(R.string.remote_scan_failed)
-                        return@launch
-                    }
-                }
-                if (!code.coopOnly && !code.filesOnly) onSwitch(pairedId)
-                feedback.show(when {
-                    code.coopOnly -> context.getString(R.string.remote_tool_coop)
-                    code.workspaceTools -> context.getString(R.string.remote_tool_work)
-                    code.filesOnly -> context.getString(R.string.remote_tool_files)
-                    else -> context.getString(R.string.remote_paired, codes.joinToString(" + ") { it.label })
-                })
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: RemoteException) {
-                error = if (failure.kind == RemoteException.Kind.Auth) context.getString(R.string.remote_scan_expired) else RemoteErrors.message(context, failure)
-            } catch (_: Exception) {
-                error = context.getString(R.string.remote_scan_failed)
-            } finally {
-                pairing = null
+        when {
+            codes.size == 1 -> pair(codes.single())
+            codes.size == 2 && codes.last().workspaceTools -> pair(codes.first(), codes.last())
+            else -> choices = codes
+        }
+    }
+    if (choices.isNotEmpty()) DDialog({ choices = emptyList() }, stringResource(R.string.remote_choose_agent), buttons = {
+        DButton(stringResource(R.string.cancel), { choices = emptyList() }, variant = BtnVariant.Ghost)
+    }) {
+        SettingsCard {
+            val tools = choices.lastOrNull { it.workspaceTools }
+            choices.filterNot { it.workspaceTools }.forEachIndexed { index, code ->
+                SettingsRow(code.label, divider = index > 0, onClick = { pair(code, tools) },
+                    leading = { SettingsRowIcon(R.drawable.sugar_desktop) },
+                    trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary) })
             }
         }
     }
@@ -490,7 +509,7 @@ internal fun RemoteHost.remoteSummary(state: RemoteState): String {
         state is RemoteState.Failed && state.error.kind == RemoteException.Kind.Initialize -> stringResource(R.string.remote_web_pair_failed)
         else -> listOf(remoteStateText(state), webRoot.substringBefore(":").uppercase()).joinToString(" · ")
     }
-    val project = if (state is RemoteState.Connected) state.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') else lastProject
+    val project = if (desktopBridge) "" else if (state is RemoteState.Connected) state.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') else lastProject
     val hint = when (state) {
         RemoteState.Idle -> stringResource(R.string.remote_tap_connect)
         is RemoteState.Failed -> when (state.error.kind) {
@@ -579,7 +598,16 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         var terminal by remember(existing) { mutableStateOf(false) }
         SettingsGroupTitle(existing.displayName)
         SettingsCard {
-            SettingsRow("PowerShell", stringResource(R.string.pc_ps_saved), divider = false,
+            val states by vm.states.collectAsStateWithLifecycle()
+            val relayed = (states[existing.id] as? RemoteState.Connected)?.relayed == true
+            SettingsRow(stringResource(R.string.remote_keep_alive), stringResource(R.string.remote_keep_detail), divider = false,
+                trailing = { DSwitch(existing.keepAlive, { vm.keepAlive(existing, it) }) })
+            SettingsRow(stringResource(R.string.remote_access), stringResource(when {
+                relayed -> R.string.remote_relayed
+                vm.hasSecret(existing, RemoteHost.Secret.Relay) -> R.string.remote_registered
+                else -> R.string.remote_registration
+            }))
+            SettingsRow("PowerShell", stringResource(R.string.pc_ps_saved),
                 onClick = { terminal = true }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         }
         if (terminal) PcTerminal(remember(existing) { vm.pairedTarget(existing) }, { terminal = false })

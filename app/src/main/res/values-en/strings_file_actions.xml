@@ -1,0 +1,19 @@
+<resources>
+    <string name="file_other">Open with another app</string>
+    <string name="file_card">File actions</string>
+    <string name="file_apk">Android package</string>
+    <string name="file_open_default">Open by default</string>
+    <string name="file_auto">Automatic by file type</string>
+    <string name="file_export">Export</string>
+    <string name="file_move">Move to phone</string>
+    <string name="file_confirm_move">Move to %1$s and remove the workspace original?</string>
+    <string name="file_copy_as">Copy to…</string>
+    <string name="file_no_app">No app can open this file</string>
+    <string name="file_access_error">Cannot provide the file to another app. Check read access.</string>
+    <string name="file_preview_once">Preview</string>
+    <string name="file_copy_path">Copy path</string>
+    <string name="file_all">Select all</string>
+    <string name="file_selected">%1$d selected</string>
+    <string name="file_exported">Exported %1$d files to %2$s</string>
+    <string name="file_partial">Exported %1$d/%2$d. %3$s</string>
+</resources>

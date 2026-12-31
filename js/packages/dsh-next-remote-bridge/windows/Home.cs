@@ -52,44 +52,6 @@ partial class Bridge {
     static bool AllowedFolder(string dir){
         return !(dir.StartsWith(@"\\") || dir==Path.GetPathRoot(dir) || dir.Equals(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase) || (Home+"\\").StartsWith(dir.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase) || (dir+"\\").StartsWith(Home+"\\",StringComparison.OrdinalIgnoreCase));
     }
-    void PhoneFolders(){
-        if(opening!=null || joining || afterExit){MessageBox.Show(panel,"请等待 Codex 连接完成。",title);return;}
-        using(var f=Sheet("手机项目目录 · Codex",410)){
-            Hint(f,"手机侧栏点文件夹，可选项目或子目录新建 Codex 对话。直接点新建使用默认项目。",18,56);
-            var list=new ListBox{HorizontalScrollbar=true,IntegralHeight=false,AccessibleName="允许手机访问的项目"};
-            list.SetBounds(22,80,418,152);f.Controls.Add(list);
-            list.Items.Add("默认  ·  "+root);list.Items.AddRange(extra);
-            Item(f,"添加文件夹",22,244,202,()=>{
-                using(var pick=new FolderBrowserDialog{Description="选择允许手机访问的项目",SelectedPath=dataFolder}){
-                    if(pick.ShowDialog(f)!=DialogResult.OK)return;
-                    string dir=Path.GetFullPath(pick.SelectedPath);
-                    if(!AllowedFolder(dir)){MessageBox.Show(f,"请选择独立的本地项目子目录。",title);return;}
-                    if(!dir.Equals(root,StringComparison.OrdinalIgnoreCase) && !list.Items.Cast<string>().Skip(1).Contains(dir,StringComparer.OrdinalIgnoreCase))list.Items.Add(dir);
-                }
-            });
-            var remove=Item(f,"移除所选",238,244,202,()=>{if(list.SelectedIndex>0)list.Items.RemoveAt(list.SelectedIndex);});
-            remove.Enabled=false;list.SelectedIndexChanged+=(o,e)=>remove.Enabled=list.SelectedIndex>0;
-            Hint(f,"这些项目用于新建和查看对话。修改后保留配对和共享选项，不删除文件。",296,54);
-            Item(f,"取消",22,355,202,()=>f.Close());
-            Item(f,"保存范围",238,355,202,()=>{
-                var dirs=list.Items.Cast<string>().Skip(1).ToArray();
-                if(!dirs.SequenceEqual(extra)){
-                    if(!SaveProjects(root,dirs))return;
-                }
-                f.Close();
-            },true);
-            f.ShowDialog(panel);
-        }
-    }
-    void PowerShellInfo(){
-        using(var f=Sheet("手机 PowerShell · 内置 SSH",248)){
-            Hint(f,"选择已连接的服务，在「我的设备」中选中手机，点击「开启 SSH」。手机在远程主机的齿轮中打开 PowerShell。",18,76);
-            Hint(f,"自动使用扫码配对信息，无需配置 Windows 登录或端口。关闭 SSH 会结束该手机在此服务上的终端。",96,70);
-            Item(f,"Codex 设备",22,182,200,()=>{f.Close();ShowCode();},true).Enabled=codexDevices.Enabled;
-            Item(f,"DSH NEXT 设备",234,182,206,()=>{f.Close();ShowDsh();}).Enabled=DshActive();
-            f.ShowDialog(panel);
-        }
-    }
     void ChooseShare(){
         if(fileService!=null){MessageBox.Show(panel,"请先关闭文件共享和电脑工具，再更换目录。",title);return;}
         using(var pick=new FolderBrowserDialog{SelectedPath=shareFolder,Description="选择允许已配对手机收发文件的本地子目录"}){
@@ -139,17 +101,21 @@ partial class Bridge {
     static Card Block(Control parent,int x,int y,int width,int height){
         var c=new Card();c.SetBounds(x,y,width,height);parent.Controls.Add(c);return c;
     }
-    static void Glyph(Control parent,int x,int y,int type){
-        var logo=new Panel{BackColor=Color.White};logo.SetBounds(x,y,42,42);parent.Controls.Add(logo);
-        Color color=new[]{Color.FromArgb(33,67,103),Color.FromArgb(48,97,218),Color.FromArgb(38,104,209),Color.FromArgb(126,84,193),Color.FromArgb(14,137,117)}[type];
+    static void ProductIcon(Control parent,string name,string file,int y){
+        var icon=new PictureBox{AccessibleName=name,BackColor=Color.White,SizeMode=PictureBoxSizeMode.Zoom};
+        using(var img=Image.FromFile(Path.Combine(Runtime,file)))icon.Image=new Bitmap(img);
+        icon.Disposed+=(s,e)=>icon.Image.Dispose();
+        icon.SetBounds(16,y,42,42);parent.Controls.Add(icon);
+    }
+    static void Glyph(Control parent,int x,int y,int type,int size){
+        var logo=new Panel{BackColor=Color.White};logo.SetBounds(x,y,size,size);parent.Controls.Add(logo);
+        Color color=new[]{Color.FromArgb(38,104,209),Color.FromArgb(126,84,193),Color.FromArgb(14,137,117)}[type];
         logo.Paint+=(s,e)=>{
             var g=e.Graphics;g.ScaleTransform(logo.Width/42f,logo.Height/42f);Tile(g,new Rectangle(0,0,42,42),Color.FromArgb(23,color),13);
             using(var pen=new Pen(color,2.1f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
-                if(type==0){g.DrawLines(pen,new[]{new Point(11,15),new Point(17,21),new Point(11,27)});g.DrawLine(pen,20,27,31,27);}
-                if(type==1){g.DrawPolygon(pen,new[]{new Point(21,10),new Point(32,17),new Point(32,26),new Point(21,32),new Point(10,26),new Point(10,17)});g.DrawLine(pen,10,17,21,23);g.DrawLine(pen,21,23,32,17);g.DrawLine(pen,21,23,21,31);}
-                if(type==2){g.DrawPolygon(pen,new[]{new Point(10,13),new Point(18,13),new Point(21,16),new Point(32,16),new Point(32,29),new Point(10,29)});g.DrawLine(pen,10,20,32,20);}
-                if(type==3){g.DrawRectangle(pen,10,12,22,15);g.DrawLine(pen,21,27,21,31);g.DrawLine(pen,16,31,26,31);}
-                if(type==4){g.DrawEllipse(pen,10,11,22,8);foreach(int yy in new[]{15,21}){g.DrawLine(pen,10,yy,10,yy+6);g.DrawLine(pen,32,yy,32,yy+6);g.DrawArc(pen,10,yy+2,22,8,0,180);}}
+                if(type==0){g.DrawPolygon(pen,new[]{new Point(10,13),new Point(18,13),new Point(21,16),new Point(32,16),new Point(32,29),new Point(10,29)});g.DrawLine(pen,10,20,32,20);}
+                if(type==1){g.DrawRectangle(pen,10,12,22,15);g.DrawLine(pen,21,27,21,31);g.DrawLine(pen,16,31,26,31);}
+                if(type==2){g.DrawEllipse(pen,10,11,22,8);foreach(int yy in new[]{15,21}){g.DrawLine(pen,10,yy,10,yy+6);g.DrawLine(pen,32,yy,32,yy+6);g.DrawArc(pen,10,yy+2,22,8,0,180);}}
             }
         };
     }
@@ -157,55 +123,76 @@ partial class Bridge {
     void BuildHome(){
         using(var img=Image.FromFile(Path.Combine(Runtime,"plugin","icon.png")))brandImage=new Bitmap(img);
         panel.Disposed+=(s,e)=>brandImage.Dispose();
-        panel.SuspendLayout();panel.ClientSize=new Size(750,608);panel.AutoScroll=true;
-        ActionButton(panel,"设置",16,10,66,General);ActionButton(panel,"关于",84,10,66,About);
-        updateButton=ActionButton(panel,"",158,10,220,()=>Process.Start(Releases),true);
-        updateButton.Visible=false;
-        Button manage=null;manage=ActionButton(panel,"设备管理",512,10,98,()=>devices.Show(manage,0,manage.Height));
-        ActionButton(panel,"扫码连接",618,10,108,ScanHosts,true);
-        var main=Block(panel,24,60,702,98);main.Fill=Color.FromArgb(226,237,255);
-        var brand=new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom,BackColor=main.Fill};brand.SetBounds(22,24,48,48);main.Controls.Add(brand);
-        Caption(main,"糖点连接助手",84,13,330,38,17,ink,true);
-        project=Caption(main,"",85,51,405,30,9,gray);
-        ActionButton(main,"打开目录",490,31,94,()=>OpenDir(root));ActionButton(main,"更换项目",590,31,94,Pick);
-        Caption(panel,"电脑工作区",27,170,153,36,12,ink,true);
-        scopeText=Caption(panel,"",188,170,320,36,9,gray);
-        ActionButton(panel,"一键启动",518,170,99,()=>AllHosts(true));ActionButton(panel,"一键关闭",621,170,99,()=>AllHosts(false));
-        var hosts=Block(panel,24,214,702,150);
-        hosts.Paint+=(s,e)=>e.Graphics.DrawLine(Pens.WhiteSmoke,20,hosts.Height/2,hosts.Width-20,hosts.Height/2);
-        Glyph(hosts,20,16,0);Glyph(hosts,20,91,1);
-        Caption(hosts,"Codex",78,8,106,30,12,ink,true);codex=Caption(hosts,"",190,9,290,28,9,gray);
-        desktopHint=Caption(hosts,"",79,37,430,26,9,gray);
-        ActionButton(hosts,"连接选项",514,19,98,CodexOptions);desktop=Switch(hosts,"Codex",629,18,QuickCodex);
-        Caption(hosts,"DSH NEXT",78,83,110,30,12,ink,true);dsh=Caption(hosts,"",190,84,290,28,9,gray);
-        Caption(hosts,"在 DSH NEXT 中启用插件后，回到这里点「扫码连接」",79,112,430,26,9,gray);
-        ActionButton(hosts,"插件管理",514,94,98,DshOptions);dshDevices=Switch(hosts,"DSH NEXT",629,93,()=>ControlDsh(!DshActive()));
-        Caption(panel,"局域网共享",27,375,145,34,12,ink,true);fileHint=Caption(panel,"",176,375,545,34,9,gray);
-        string[] names={"文件共享","电脑工具","模型共享"};string[] desc={"浏览、预览和双向收发文件","打包、处理视频和本机问答","选择供手机使用的电脑模型"};
+        panel.SuspendLayout();panel.ClientSize=new Size(596,458);
+        var logo=new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="糖点连接助手"};
+        logo.SetBounds(20,9,46,46);panel.Controls.Add(logo);
+        Caption(panel,"糖点连接助手",76,14,152,36,12,ink,true);
+        ActionButton(panel,"扫码连接",460,14,118,ShowScan,true);
+        ActionButton(panel,"设置",328,14,58,General);ActionButton(panel,"关于",388,14,58,About);
+
+        var hosts=Block(panel,18,64,560,134);
+        hosts.Paint+=(s,e)=>e.Graphics.DrawLine(Pens.WhiteSmoke,18,hosts.Height/2,hosts.Width-18,hosts.Height/2);
+        ProductIcon(hosts,"Codex","codex.png",12);
+        ProductIcon(hosts,"DSH NEXT","dsh-next.png",79);
+        Caption(hosts,"Codex",72,7,144,26,11,ink,true);
+        codex=Caption(hosts,"",72,34,298,24,9,gray);
+        desktopLink=ActionButton(hosts,"重启接入",374,15,100,OpenDesktop);
+        desktop=Switch(hosts,"Codex",490,14,QuickCodex);
+        Caption(hosts,"DSH NEXT",72,74,144,26,11,ink,true);
+        dsh=Caption(hosts,"",72,101,288,24,9,gray);
+        ActionButton(hosts,"插件管理",374,82,100,DshOptions);
+        dshSwitch=Switch(hosts,"DSH NEXT",490,81,()=>ControlDsh(!DshActive()));
+
+        Caption(panel,"局域网共享",24,204,140,36,11,ink,true);
+        fileHint=Caption(panel,"",166,204,406,36,9,gray);fileHint.TextAlign=ContentAlignment.MiddleRight;
+        var share=Block(panel,18,244,560,162);
+        share.Paint+=(s,e)=>{
+            for(int i=1;i<3;i++)e.Graphics.DrawLine(Pens.WhiteSmoke,18,share.Height*i/3,share.Width-18,share.Height*i/3);
+        };
+        string[] names={"文件共享","电脑工具","模型共享"};
         for(int i=0;i<3;i++){
-            var card=Block(panel,24+i*238,418,226,124);Glyph(card,14,14,i+2);
-            Caption(card,names[i],65,15,89,38,11,ink,true);Caption(card,desc[i],17,58,196,24,9,gray);
-            if(i==0){filesOnlyButton=Switch(card,names[i],157,16,()=>ToggleFiles(false));ActionButton(card,"打开目录",12,82,94,()=>OpenDir(shareFolder));ActionButton(card,"更换目录",113,82,98,ChooseShare);}
-            if(i==1){fileButton=Switch(card,names[i],157,16,()=>ToggleFiles(true));ActionButton(card,"工具说明",12,82,94,FileDetails);ActionButton(card,"工具设置",113,82,98,ToolsOptions);}
-            if(i==2){modelButton=Switch(card,names[i],157,16,()=>{if(models!=null)StopModels();else ModelShare();});ActionButton(card,"管理模型",14,82,196,ModelShare);}
+            int y=i*54;Glyph(share,19,y+9,i,36);
+            Caption(share,names[i],72,y+8,152,38,10.5f,ink,true);
         }
-        var more=Block(panel,24,598,702,66);more.Visible=false;
-        ActionButton(more,"Agent 协作",16,16,148,Collaboration);ActionButton(more,"Antigravity",182,16,150,()=>Collaboration(true));
-        ActionButton(more,"DSH Web",350,16,150,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
-        ActionButton(more,"手机 PowerShell",518,16,166,PowerShellInfo);
-        bool expanded=false;Button fold=null;
-        fold=ActionButton(panel,"高级设置  ﹀",24,553,132,()=>{
-            expanded=!expanded;fold.Text=expanded?"高级设置  ︿":"高级设置  ﹀";more.Visible=expanded;
-            FitHome(expanded);if(expanded)panel.ScrollControlIntoView(more);
+        ActionButton(share,"打开目录",266,9,100,()=>OpenDir(shareFolder));
+        ActionButton(share,"更换目录",374,9,100,ChooseShare);
+        filesOnlyButton=Switch(share,names[0],490,8,()=>ToggleFiles(false));
+        ActionButton(share,"工具说明",266,63,100,FileDetails);
+        ActionButton(share,"工具设置",374,63,100,ToolsOptions);
+        fileButton=Switch(share,names[1],490,62,()=>ToggleFiles(true));
+        ActionButton(share,"管理模型",374,117,100,ModelShare);
+        modelButton=Switch(share,names[2],490,116,()=>{if(models!=null)StopModels();else ModelShare();});
+
+        var more=Block(panel,18,456,560,106);more.Visible=false;
+        ActionButton(more,"Agent 协作",12,11,122,Collaboration);
+        ActionButton(more,"Antigravity",142,11,124,()=>Collaboration(true));
+        ActionButton(more,"DSH Web",274,11,114,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
+        Caption(more,"配对授权",15,57,90,36,10,ink,true);
+        var services=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="连接服务"};
+        services.Items.AddRange(new object[]{"DSH NEXT","Codex","局域网共享","仅协作"});
+        services.SetBounds(110,61,123,32);more.Controls.Add(services);
+        var phones=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="已配对手机"};
+        phones.SetBounds(245,61,201,32);phones.DropDownWidth=310;more.Controls.Add(phones);
+        ActionButton(more,"授权",455,57,90,()=>PhoneActions(services,phones));
+        services.SelectedIndexChanged+=async(o,e)=>await LoadPhones(services,phones);
+        ActionButton(more,"刷新授权",396,11,152,async()=>{if(services.Enabled)await LoadPhones(services,phones);});
+        Button fold=null;
+        fold=ActionButton(panel,"高级设置  ﹀",12,414,120,async()=>{
+            bool expand=!more.Visible;
+            fold.Text=expand?"高级设置  ︿":"高级设置  ﹀";
+            panel.ClientSize=new Size(panel.ClientSize.Width,expand?more.Bottom+more.Left:fold.Bottom+(fold.Top-share.Bottom));
+            more.Visible=expand;
+            if(expand){
+                if(services.SelectedIndex<0)services.SelectedIndex=DshActive()?0:child!=null?1:2;
+                else if(services.Enabled)await LoadPhones(services,phones);
+            }
+            var area=Screen.FromControl(panel).WorkingArea;
+            if(panel.Bottom>area.Bottom)panel.Top=Math.Max(area.Top,area.Bottom-panel.Height);
         });
-        Caption(panel,"Windows 版   "+AppVersion,501,554,221,36,9,gray).TextAlign=ContentAlignment.MiddleRight;
-        panel.ResumeLayout();panel.Shown+=(s,e)=>FitHome(false);
-    }
-    void FitHome(bool expanded){
-        var area=Screen.FromControl(panel).WorkingArea;
-        float k;using(var g=panel.CreateGraphics())k=g.DpiX/96f;
-        panel.ClientSize=new Size((int)(750*k),Math.Min((int)((expanded?680:608)*k),area.Height-panel.Height+panel.ClientSize.Height-12));
-        panel.Top=Math.Max(area.Top,Math.Min(panel.Top,area.Bottom-panel.Height));
+        updateButton=ActionButton(panel,"",148,414,220,()=>Process.Start(Releases),true);
+        updateButton.Visible=false;
+        Caption(panel,"Windows 版   "+AppVersion,380,414,192,36,9,gray).TextAlign=ContentAlignment.MiddleRight;
+        panel.ResumeLayout();
     }
     const string Releases="https://github.com/yan450863-ui/SugarDot/releases/latest";
     static Version ReleaseVersion(string body){
@@ -248,8 +235,8 @@ partial class Bridge {
             Caption(f,"糖点连接助手",12,101,438,38,17,ink,true).TextAlign=ContentAlignment.MiddleCenter;
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
-            Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.9 (164)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.13",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.13 (168)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,PluginVersion,218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";

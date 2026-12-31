@@ -1,14 +1,14 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.13.0-lan.13",
-  "description": "将当前 Codex 项目与 SugarDot 手机配对。",
+  "version": "1.13.0-lan.16",
+  "description": "使用糖点连接助手扫码连接手机。",
   "skills": "./skills/",
   "interface": {
     "displayName": "SugarDot 局域网连接",
-    "shortDescription": "在电脑上显示当前 Codex 项目的配对码",
+    "shortDescription": "通过糖点连接助手连接 Codex",
     "category": "Developer Tools",
     "defaultPrompt": [
-      "打开 SugarDot 手机配对窗口"
+      "打开糖点连接助手扫码连接"
     ]
   }
 }

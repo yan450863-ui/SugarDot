@@ -35,6 +35,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.tools.hasAllFilesAccess
+import io.github.jackwener.dsh.core.designsystem.BtnVariant
+import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.CapsulePreview
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -77,6 +80,9 @@ internal fun WorkspaceFilePreview(
     relativePath: String,
     ensureReady: suspend () -> Unit,
     onDismiss: () -> Unit,
+    forcePreview: Boolean = false,
+    canMove: Boolean = false,
+    onMoved: () -> Unit = {},
     onRename: ((WorkspaceFileEntry) -> Unit)? = null,
     onDelete: ((WorkspaceFileEntry) -> Unit)? = null,
 ) {
@@ -90,6 +96,9 @@ internal fun WorkspaceFilePreview(
     var busy by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
     var choosingAgent by rememberSaveable(sessionId, rootPath, relativePath) { mutableStateOf(false) }
+    var choosingOpening by remember { mutableStateOf(false) }
+    var pickingForMove by rememberSaveable { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<AgentExportDestination?>(null) }
     var selectedRender by rememberSaveable(sessionId, rootPath, relativePath) { mutableStateOf<Boolean?>(null) }
     var selectedWrap by rememberSaveable(sessionId, rootPath, relativePath) { mutableStateOf<Boolean?>(null) }
     var browsers by remember(sessionId, rootPath, relativePath) { mutableStateOf<List<PreviewBrowser>>(emptyList()) }
@@ -140,7 +149,7 @@ internal fun WorkspaceFilePreview(
             operate { repository.export(sessionId, relativePath, destination) }
         }
     }
-    fun exportToFolder(destination: AgentExportDestination? = null, grant: Triple<Uri, Int, Boolean>? = null) {
+    fun exportToFolder(destination: AgentExportDestination? = null, grant: Triple<Uri, Int, Boolean>? = null, move: Boolean = false) {
         if (busy) return
         busy = true
         agentError = null
@@ -148,9 +157,30 @@ internal fun WorkspaceFilePreview(
         scope.launch {
             try {
                 val binding = checkRoot()
-                val target = if (grant != null) exportModel.grant(grant.first, grant.second, grant.third) else destination
-                checkNotNull(target)
-                agentDestination = exportModel.export.export(sessionId, relativePath, binding, expectedDestination = target)
+                val target = when {
+                    grant != null -> exportModel.grant(grant.first, grant.second, grant.third)
+                    destination != null -> destination
+                    else -> {
+                        exportModel.export.initializeDefault()
+                        exportModel.export.destination()
+                    }
+                }
+                if (target == null) {
+                    pickingForMove = move
+                    choosingAgent = true
+                    return@launch
+                }
+                if (move && destination == null) {
+                    choosingAgent = false
+                    moving = target
+                    return@launch
+                }
+                agentDestination = exportModel.export.export(sessionId, relativePath, binding, move = move, expectedDestination = target)
+                if (move) {
+                    android.widget.Toast.makeText(context, context.getString(R.string.agent_export_saved, agentDestination), android.widget.Toast.LENGTH_LONG).show()
+                    onMoved()
+                    onDismiss()
+                }
                 choosingAgent = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -162,32 +192,70 @@ internal fun WorkspaceFilePreview(
         }
     }
     val launchAgentPicker = rememberAgentFolderPicker(
-        onSelected = { uri, flags, create -> exportToFolder(grant = Triple(uri, flags, create)) },
+        onSelected = { uri, flags, create -> exportToFolder(grant = Triple(uri, flags, create), move = pickingForMove) },
         onError = { agentError = it },
     )
     val dismiss = { if (!busy) onDismiss() }
     val preview = content
+    val mode = remember(sessionId, rootPath, relativePath, forcePreview) {
+        if (forcePreview) FileOpening.Auto else context.fileOpening(relativePath.substringAfterLast('/'))
+    }
+    var showPreview by remember(sessionId, relativePath) { mutableStateOf(false) }
+    fun exportCopy() = exportToFolder()
+    fun copyAs(item: FilePreview) {
+        try { exporter.launch(workspaceExportIntent(item.entry.name, item.mime)) }
+        catch (failure: android.content.ActivityNotFoundException) { error = failure.localizedMessage ?: missing }
+    }
+    fun openExternally(item: FilePreview, once: Boolean = false) = operate {
+        val uri = repository.uriFor(sessionId, relativePath)
+        if (item.entry.name.endsWith(".apk", true)) context.installPackageFile(item.entry.name, uri)
+        else context.openOtherApp(item.entry.name, item.mime, uri)
+        if (once) onDismiss()
+    }
     val text = preview?.text
     val browserMime = preview?.let { previewBrowserMime(it.entry.name, it.mime) }
     val format = preview?.format?.takeIf { text?.truncated == false }
     val render = format != null && (selectedRender ?: format.defaultRender)
     val wrap = selectedWrap ?: remember(text) { text == null || !prefersFixedPreviewLayout(text.text) }
     val colors = Dsh.colors
-    FilePreviewWindow(preview?.entry?.name ?: relativePath.substringAfterLast('/'), text != null, format != null,
+    val available = preview != null && canPreviewFile(preview.entry.name, preview.mime, text != null)
+    if (loading) return
+    if (preview != null && !showPreview && (mode != FileOpening.Auto || !available)) {
+        val entry = preview.entry
+        LaunchedEffect(preview, mode) {
+            if (mode == FileOpening.External) openExternally(preview, once = true)
+        }
+        FileActionCard(entry.name, entry.size, preview.file, busy, dismiss, { openExternally(preview) }) {
+            if (available) MenuItem(stringResource(R.string.file_preview_once), { showPreview = true }, R.drawable.dsw_inspect_outline, enabled = !busy)
+            MenuItem(stringResource(R.string.agent_export_copy), ::exportCopy, R.drawable.dsw_download_outline, enabled = !busy)
+            MenuItem(stringResource(R.string.file_copy_as), { copyAs(preview) }, R.drawable.dsw_copy_outline, enabled = !busy)
+            if (canMove && !entry.isSymlink) MenuItem(stringResource(R.string.file_move), {
+                exportToFolder(move = true)
+            }, R.drawable.dsw_folder_open_outline, enabled = !busy)
+            MenuItem(stringResource(R.string.sd_share), { operate {
+                val uri = repository.uriFor(sessionId, relativePath)
+                context.startActivity(Intent.createChooser(fileIntent(context, preview, uri, true), context.getString(R.string.sd_share)))
+            } }, R.drawable.dsw_share_outline, enabled = !busy)
+            if (preview.file.extension.isNotEmpty() && !entry.name.endsWith(".apk", true))
+                MenuItem(stringResource(R.string.file_open_default), { choosingOpening = true }, enabled = !busy)
+            onRename?.let { rename -> MenuItem(stringResource(R.string.sd_rename), { rename(entry) }, enabled = !busy) }
+            onDelete?.let { delete -> MenuItem(stringResource(R.string.sd_delete), { delete(entry) }, danger = true, enabled = !busy) }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            (error ?: agentError)?.let { Text(it, style = DshType.xs13, color = colors.error) }
+            agentDestination?.let { Text(stringResource(R.string.agent_export_saved, it), style = DshType.xs13) }
+        }
+    } else FilePreviewWindow(preview?.entry?.name ?: relativePath.substringAfterLast('/'), text != null, format != null,
         render, wrap, { selectedRender = it }, { selectedWrap = it }, dismiss, enabled = !busy,
         menuActions = { closeMenu ->
                     if (preview != null) {
                             fun menuAction(action: () -> Unit) = { closeMenu(); action() }
                             if (text?.truncated == false) MenuItem(stringResource(R.string.file_preview_copy_source), menuAction { copyText(context, text.text) },
                                 R.drawable.dsw_copy_outline)
-                            MenuItem(stringResource(R.string.agent_export_copy), menuAction {
-                                agentError = null
-                                val destination = exportModel.export.destination()
-                                if (destination != null) exportToFolder(destination) else choosingAgent = true
-                            }, description = exportModel.export.destinationLabel())
-                            MenuItem(stringResource(if (browserMime == null) R.string.sd_open else R.string.file_preview_open_browser), menuAction { operate {
+                            MenuItem(stringResource(R.string.agent_export_copy), menuAction(::exportCopy), description = exportModel.export.destinationLabel())
+                            if (preview.file.extension.isNotEmpty()) MenuItem(stringResource(R.string.file_open_default), menuAction { choosingOpening = true })
+                            MenuItem(stringResource(if (browserMime == null) R.string.file_other else R.string.file_preview_open_browser), menuAction { operate {
                                 val uri = repository.uriFor(sessionId, relativePath)
-                                if (browserMime == null) context.startActivity(fileIntent(context, preview, uri, share = false))
+                                if (browserMime == null) context.openOtherApp(preview.entry.name, preview.mime, uri)
                                 else browsers = previewBrowsers(context, uri, preview.entry.name, browserMime).also {
                                     if (it.isEmpty()) error = context.getString(R.string.file_preview_no_browser)
                                 }
@@ -196,15 +264,11 @@ internal fun WorkspaceFilePreview(
                                 val uri = repository.uriFor(sessionId, relativePath)
                                 context.startActivity(Intent.createChooser(fileIntent(context, preview, uri, share = true), context.getString(R.string.sd_share)))
                             } })
-                            MenuItem(stringResource(R.string.sd_export), menuAction {
-                                try { exporter.launch(workspaceExportIntent(preview.entry.name, preview.mime)) }
-                                catch (failure: android.content.ActivityNotFoundException) { error = failure.localizedMessage ?: missing }
-                            })
+                            MenuItem(stringResource(R.string.sd_export), menuAction { copyAs(preview) })
                             onRename?.let { rename -> MenuItem(stringResource(R.string.sd_rename), menuAction { rename(preview.entry) }) }
                             onDelete?.let { delete -> MenuItem(stringResource(R.string.sd_delete), menuAction { delete(preview.entry) }, danger = true) }
                     }
         }) {
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             val kind = preview?.let { documentKind(it.entry.name, it.mime) }
             if (kind != null) Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.fillMaxSize()) { DocumentPreview(kind, preview.file) }
@@ -231,6 +295,13 @@ internal fun WorkspaceFilePreview(
             try { context.startActivity(intent) }
             catch (_: android.content.ActivityNotFoundException) { error = context.getString(R.string.file_preview_no_browser) }
         }
+    }
+    if (choosingOpening && preview != null) FileOpeningPicker(preview.entry.name) { choosingOpening = false }
+    moving?.let { target ->
+        DDialog({ moving = null }, stringResource(R.string.file_move), buttons = {
+            DButton(stringResource(R.string.cancel), { moving = null }, variant = BtnVariant.Outline)
+            DButton(stringResource(R.string.file_move), { moving = null; exportToFolder(target, move = true) }, enabled = canMove)
+        }) { Text(stringResource(R.string.file_confirm_move, target.label), style = DshType.s14) }
     }
     if (choosingAgent) AgentFolderDialog(null, agentError, busy, launchAgentPicker, onDismiss = { choosingAgent = false; agentError = null })
 }

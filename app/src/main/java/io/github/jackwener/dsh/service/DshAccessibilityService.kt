@@ -16,6 +16,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.annotation.RequiresApi
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.core.capability.AgentScreen
+import io.github.jackwener.dsh.core.capability.BackgroundIme
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.Frame
 import io.github.jackwener.dsh.core.capability.NativeSendButton
@@ -53,6 +54,29 @@ class DshAccessibilityService : AccessibilityService() {
     @Inject lateinit var controlHub: CapabilityHub
     @Inject lateinit var controlSettings: SettingsRepository
     @Inject lateinit var agentScreen: AgentScreen
+    @Volatile internal var backgroundIme: BackgroundIme? = null
+        private set
+
+    @RequiresApi(33)
+    override fun onCreateInputMethod(): android.accessibilityservice.InputMethod = object : android.accessibilityservice.InputMethod(this) {
+        override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+            backgroundIme = null
+            val owner = backgroundOwner(attribute) ?: return
+            val ic = currentInputConnection ?: return
+            backgroundIme = BackgroundIme(owner, attribute, "a11y_ime",
+                { currentInputStarted && currentInputEditorInfo === attribute },
+                { ic.getSurroundingText(it, it, 0) }, { start, end -> ic.setSelection(start, end) },
+                { ic.commitText(it, 1, null) })
+            diveSignals.changed()
+        }
+
+        override fun onFinishInput() { backgroundIme = null }
+    }
+
+    internal fun backgroundOwner(info: EditorInfo): BackgroundIme.Owner? {
+        if (Build.VERSION.SDK_INT < 34 || !::agentScreen.isInitialized || agentScreen.displays.value.isEmpty()) return null
+        return runCatching { BackgroundIme.owner(this, info) }.getOrNull()?.takeIf { it.display in agentScreen.displays.value.values }
+    }
     private var controlOverlay: ScreenControlOverlay? = null
     internal val showsControlOverlay: Boolean get() = controlOverlay != null
     internal val controlOccupiesTop get() = controlOverlay?.occupiesTop == true
@@ -81,6 +105,7 @@ class DshAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 30) updateQuickSource()
     }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        backgroundIme = null
         AppTeaching.disconnect(this)
         if (instance === this) instance = null
         closeControlOverlay()
@@ -91,6 +116,7 @@ class DshAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        backgroundIme = null
         AppTeaching.disconnect(this)
         if (instance === this) instance = null
         closeControlOverlay()
@@ -294,7 +320,7 @@ class DshAccessibilityService : AccessibilityService() {
         val focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (Build.VERSION.SDK_INT >= 30 && focused != null &&
             focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) return true
-        if (Build.VERSION.SDK_INT >= 33) inputMethod?.let { im ->
+        if (Build.VERSION.SDK_INT >= 33 && backgroundIme == null) inputMethod?.let { im ->
             val ic = im.currentInputConnection
             if (ic != null) {
                 val declared = (im.currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
@@ -450,7 +476,7 @@ class DshAccessibilityService : AccessibilityService() {
      * (flagInputMethodEditor) — works in most editors without switching keyboards.
      */
     fun commitViaA11yInput(text: String, replace: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < 33) return false
+        if (Build.VERSION.SDK_INT < 33 || backgroundIme != null) return false
         val ic = inputMethod?.currentInputConnection ?: return false
         if (replace) { ic.performContextMenuAction(android.R.id.selectAll); ic.commitText("", 1, null) }
         ic.commitText(text, 1, null)

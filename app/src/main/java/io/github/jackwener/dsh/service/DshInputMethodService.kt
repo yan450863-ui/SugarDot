@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.service
 import android.content.ComponentName
 import android.content.Context
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -10,6 +11,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.capability.BackgroundIme
 
 /**
  * DSH 输入法: a keyboard with no keys (like ADBKeyboard / droidrun Portal) that lets the agent
@@ -21,7 +23,12 @@ import io.github.jackwener.dsh.R
  */
 class DshInputMethodService : InputMethodService() {
     override fun onCreate() { super.onCreate(); instance = this }
-    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+    override fun onDestroy() {
+        editor = null
+        backgroundIme = null
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
 
     override fun onCreateInputView(): View = TextView(this).apply {
         text = getString(R.string.ime_bar)
@@ -33,14 +40,34 @@ class DshInputMethodService : InputMethodService() {
         }
     }
 
-    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) { super.onStartInput(attribute, restarting); editor = attribute }
-
     @Volatile private var editor: EditorInfo? = null
+    @Volatile internal var backgroundIme: BackgroundIme? = null
+        private set
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        backgroundIme = null
+        editor = attribute
+        if (Build.VERSION.SDK_INT < 34 || attribute == null || display?.displayId == 0) return
+        val owner = DshAccessibilityService.instance?.backgroundOwner(attribute) ?: return
+        if (owner.display != display?.displayId) return
+        val ic = currentInputConnection ?: return
+        backgroundIme = BackgroundIme(owner, attribute, "dsh_ime",
+            { editor === attribute && currentInputConnection === ic && display?.displayId == owner.display },
+            { ic.getSurroundingText(it, it, 0) }, { start, end -> ic.setSelection(start, end) },
+            { ic.commitText(it, 1) })
+    }
+
+    override fun onFinishInput() {
+        editor = null
+        backgroundIme = null
+        super.onFinishInput()
+    }
 
     /** True when an editor is connected and the text was committed. */
     fun commit(text: String, replace: Boolean): Boolean {
         val ic = currentInputConnection ?: return false
-        if (editor == null) return false
+        if (editor == null || Build.VERSION.SDK_INT >= 34 && display?.displayId != 0) return false
         ic.beginBatchEdit()
         if (replace) { ic.performContextMenuAction(android.R.id.selectAll); ic.commitText("", 1) }
         val ok = ic.commitText(text, 1)
@@ -50,6 +77,7 @@ class DshInputMethodService : InputMethodService() {
 
     /** Performs the field's editor action (Enter / Search / Go / Send). */
     fun editorAction(search: Boolean): Boolean {
+        if (editor == null || Build.VERSION.SDK_INT >= 34 && display?.displayId != 0) return false
         val ic = currentInputConnection ?: return false
         val declared = (editor?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         if (search) return ic.performEditorAction(EditorInfo.IME_ACTION_SEARCH)

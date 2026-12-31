@@ -5,7 +5,7 @@
     <string name="pc_more">Загрузить ещё</string>
     <string name="pc_ps_saved">Использовать сохранённое сопряжение</string>
     <string name="pc_drives">Локальные диски</string>
-    <string name="pc_ps_paired">Включите SSH для этого телефона в управлении устройствами на ПК. Данные сопряжения будут использованы автоматически. Если переключатель отсутствует, обновите помощник или плагин DSH.</string>
+    <string name="pc_ps_paired">В дополнительных настройках на ПК выберите этот телефон и включите SSH для подключения по сохранённым данным.</string>
     <string name="pc_ps_hint">Введите данные SSH для подключения без DSH</string>
     <string name="pc_reconnect">Подключиться</string>
     <string name="pc_stop">Отключить</string>

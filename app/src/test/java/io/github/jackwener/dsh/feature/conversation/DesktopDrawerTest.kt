@@ -20,6 +20,13 @@ class DesktopDrawerTest {
         assertEquals("b", desktopProjects(rows, "other").values.single().single().id)
     }
 
+    @Test fun defaultFirstAndDistinctWorkspaceIds() {
+        val rows = listOf(row("a").copy(project = "工作间", projectId = "1"),
+            row("b").copy(project = "工作间", projectId = "2"), row("c").copy(project = ""))
+        assertEquals(listOf("c", "a", "b"), desktopProjects(rows, "").values.map { it.single().id })
+        assertEquals(2, desktopProjects(rows, "工作间").size)
+    }
+
     @Test fun followsPaginationDeduplicatesAndExcludesCreateAction() = runBlocking {
         val calls = mutableListOf<Int>()
         val rows = readDesktopRows(true) { offset ->
@@ -27,11 +34,11 @@ class DesktopDrawerTest {
             when (offset) {
                 0 -> DesktopReply(sessions = listOf(row("a"), row("codex:new")), next = 41)
                 41 -> DesktopReply(next = 83)
-                else -> DesktopReply(sessions = listOf(row("a"), row("b")))
+                else -> DesktopReply(sessions = listOf(row("a"), row("b").copy(updated = 999)))
             }
         }
         assertEquals(listOf(0, 41, 83), calls)
-        assertEquals(listOf("a", "b"), rows.map { it.id })
+        assertEquals(listOf("b", "a"), rows.map { it.id })
         assertEquals(listOf("demo", "demo"), rows.map { it.project })
     }
 

@@ -1,0 +1,19 @@
+<resources>
+    <string name="file_other">Открыть в другом приложении</string>
+    <string name="file_card">Действия с файлом</string>
+    <string name="file_apk">Пакет Android</string>
+    <string name="file_open_default">Открывать по умолчанию</string>
+    <string name="file_auto">По типу файла</string>
+    <string name="file_export">Экспорт</string>
+    <string name="file_move">Переместить на телефон</string>
+    <string name="file_confirm_move">Переместить в %1$s и удалить исходный файл из рабочей папки?</string>
+    <string name="file_copy_as">Копировать в…</string>
+    <string name="file_no_app">Нет приложения для открытия файла</string>
+    <string name="file_access_error">Проверьте доступ к файлу для других приложений</string>
+    <string name="file_preview_once">Просмотр</string>
+    <string name="file_copy_path">Копировать путь</string>
+    <string name="file_all">Выбрать все</string>
+    <string name="file_selected">Выбрано %1$d</string>
+    <string name="file_exported">Экспортировано %1$d файлов в %2$s</string>
+    <string name="file_partial">Экспортировано %1$d/%2$d. %3$s</string>
+</resources>
