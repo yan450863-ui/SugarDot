@@ -1,13 +1,49 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createHash} from 'node:crypto'
-import {mkdtemp,rm,realpath,mkdir} from 'node:fs/promises'
+import {mkdtemp,rm,realpath,mkdir,readFile,unlink} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pairingManager} from '../pairing.js'
 import {loadPairing,pairingScope} from '../codex-host.js'
 const digest = value => createHash('sha256').update(value).digest('hex')
 const scan = m => JSON.parse(m.refresh().slice('SugarDot/1 '.length))
+for (const fixedRoot of [false, true]) test((fixedRoot ? 'Codex' : 'DSH') + ' chat invites share all sessions without granting control', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'scan-agent-'))
+  const previous = process.env.LOCALAPPDATA
+  process.env.LOCALAPPDATA = root
+  const tray = path.join(root, 'SugarDot', 'Bridge')
+  await mkdir(tray, {recursive:true})
+  t.after(async () => {
+    if (previous === undefined) delete process.env.LOCALAPPDATA
+    else process.env.LOCALAPPDATA = previous
+    await rm(root, { recursive: true, force: true })
+  })
+  const m = pairingManager({ fixedRoot, record: { devices: [] }, root, host: '192.168.1.2',
+    port: fixedRoot ? 2223 : 2222, user: 'test', key: 'test', save: async () => {}, disconnect() {} })
+  const code = JSON.parse(m.refresh('chat').slice('SugarDot/1 '.length))
+  let phone
+  await m.issue(m.authenticate(code.user, code.token).ticket, { writableEnded: true, end(line) { phone = JSON.parse(line) } })
+  if (process.platform === 'win32') {
+    const marker = path.join(tray, 'qr-used-' + code.port)
+    assert.ok(Number(await readFile(marker, 'utf8')) > 0)
+    await unlink(marker)
+    assert.equal(m.resume(phone.username, digest(scan(m).token)), true)
+    assert.ok(Number(await readFile(marker, 'utf8')) > 0)
+  }
+  assert.equal(m.canUseDesktopAll(phone.username), !fixedRoot)
+  assert.equal(m.canUseCodexAll(phone.username), fixedRoot)
+  assert.equal(m.canPreview(phone.username), true)
+  assert.equal(m.canUpload(phone.username), true)
+  assert.equal(m.canControl(phone.username), false)
+  assert.equal(m.canFull(phone.username), false)
+  if (fixedRoot) {
+    await m.handle('sessions:' + JSON.stringify({ username: phone.username, enable: false, directory: root }))
+    assert.equal(m.canUseCodexAll(phone.username), false)
+    assert.equal(m.canPreview(phone.username), true)
+    assert.equal(m.canControl(phone.username), false)
+  }
+})
 for (const fixedRoot of [false,true]) test((fixedRoot?'Codex':'DSH')+' verified rescan keeps one device and revoked controls',async()=>{
   const user=fixedRoot?'sugardot-codex':'sugardot'
   const record={devices:[]}
@@ -19,13 +55,14 @@ for (const fixedRoot of [false,true]) test((fixedRoot?'Codex':'DSH')+' verified 
   await first.handle((fixedRoot?'control:':'desktop:')+JSON.stringify({username:phone.username,enable:false,directory:process.cwd()}))
   const upgraded=boot()
   for(let i=0;i<3;i++) {
-    const next=scan(upgraded), id=upgraded.authenticate(phone.username,phone.password)
+    const next=JSON.parse(upgraded.refresh('chat').slice('SugarDot/1 '.length)), id=upgraded.authenticate(phone.username,phone.password)
     assert.ok(id)
     assert.equal(upgraded.resume('unknown',digest(next.token)),false)
     assert.equal(upgraded.resume(id.username,digest('invalid')),false)
     assert.equal(upgraded.resume(id.username,digest(next.token)),true)
     assert.equal(upgraded.authenticate(user,next.token),undefined)
     assert.equal(upgraded.canControl(id.username),false)
+    assert.equal(upgraded.canUseDesktopAll(id.username) || upgraded.canUseCodexAll(id.username),false)
   }
   assert.equal(writes,2)
   assert.equal(record.devices.length,1)

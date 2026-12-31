@@ -360,8 +360,8 @@ export async function run(root, background = false, token, desktop, extraRoots =
           return
         }
         if (stopping) return
-        if (!filesOnly && !coopOnly && /^invite:[a-f0-9]{32}$/.test(command)) {
-          const code = manager.refresh() || ''
+        if ((!filesOnly || workspaceTools) && !coopOnly && /^invite:[a-f0-9]{32}$/.test(command)) {
+          const code = manager.refresh(filesOnly ? undefined : 'chat') || ''
           process.stdout.write(command + ':' + Buffer.from(code).toString('base64') + '\n')
           return
         }

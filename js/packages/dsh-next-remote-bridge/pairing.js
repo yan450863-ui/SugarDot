@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { realpath, stat, readFile, lstat, unlink } from 'node:fs/promises'
-import { existsSync, renameSync } from 'node:fs'
+import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -95,6 +95,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   const canUseDesktop = username => !fixedRoot && devices.some(device => device.username === username && device.desktopRoot === root)
   const canUseDesktopAll = username => !fixedRoot && devices.some(device => device.username === username && device.desktopScope === 'all')
   const canUseCodex = username => !filesOnly && fixedRoot && paired(username)
+  const canUseCodexAll = username => canUseCodex(username) && devices.some(d => d.username === username && d.desktopScope === 'all')
   const shared = username => canUseDesktop(username) || canUseDesktopAll(username)
   const fileAccess = username => !coopOnly && (fixedRoot ? canUseCodex(username) : shared(username))
   const canPreview = username => fileAccess(username) && devices.some(d => d.username === username && d.fileSharing !== false) && sharingEnabled('files')
@@ -143,7 +144,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       names: Object.fromEntries(devices.map(d => [d.username, d.name || '手机'])),
       online: [...connections.keys()].filter(paired), networkStatus,
       shared: devices.map(device => device.username).filter(canUseDesktop),
-      sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
+      sharedAll: devices.map(device => device.username).filter(fixedRoot ? canUseCodexAll : canUseDesktopAll),
       filesEnabled: sharingEnabled('files'), toolsEnabled: toolsEnabled(),
       previews: devices.map(device => device.username).filter(canPreview),
       uploads: devices.map(device => device.username).filter(canUpload),
@@ -155,7 +156,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
 
       qr: invite?.image ?? '', expires: invite?.expires ?? 0, status }) + '\n')
   }
-  function refresh() {
+  function refresh(mode) {
     if (closed) return
     if (!host) { invite = undefined; render(networkStatus); return }
     const token = randomSecret()
@@ -163,7 +164,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     const qr = require('qrcode-generator')(0, 'M')
     qr.addData(code)
     qr.make()
-    invite = { root, hash: digest(token), expires: Date.now() + 300_000, image: qr.createDataURL(4, 16).split(',')[1] }
+    invite = { root, chat: mode === 'chat', hash: digest(token), expires: Date.now() + 300_000, image: qr.createDataURL(4, 16).split(',')[1] }
     render()
     return code
   }
@@ -180,11 +181,18 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     else connections.delete(username)
     render(active ? '手机已连接' : '已断开，保留配对')
   }
+  function consumeInvite() {
+    invite = undefined
+    if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return
+    try {
+      writeFileSync(path.join(process.env.LOCALAPPDATA, 'SugarDot', 'Bridge', 'qr-used-' + port), String(Date.now()))
+    } catch {} // The tray is optional.
+  }
   function authenticate(username, password) {
     const hash = digest(password)
     if (username === user && invite && Date.now() < invite.expires && timingSafeEqual(Buffer.from(hash), Buffer.from(invite.hash))) {
       const ticket = invite
-      invite = undefined
+      consumeInvite()
       render('正在配对…')
       return { ticket }
     }
@@ -196,7 +204,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   function resume(username, codeHash) {
     if (!paired(username) || !invite || invite.root !== root || Date.now() >= invite.expires ||
         !/^[0-9a-f]{64}$/.test(codeHash) || !timingSafeEqual(Buffer.from(codeHash), Buffer.from(invite.hash))) return false
-    invite = undefined
+    consumeInvite()
     render('已连接原设备，保留原有权限', false, username)
     return true
   }
@@ -206,7 +214,11 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       ticket.used = true
       const username = 'sd-' + randomBytes(8).toString('hex')
       const password = randomSecret()
-      const updated = [...devices, { username, hash: digest(password), name, ...(!filesOnly && !coopOnly ? { allFolders: true, fileSharing: true } : {}), ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
+      const access = ticket.chat
+        ? { desktopScope: 'all', fileSharing: true, allFolders: true, uploadRoot: root, controlRoot: null, allowFull: false }
+        : { ...(!filesOnly && !coopOnly ? { allFolders: true, fileSharing: true } : {}),
+            ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }
+      const updated = [...devices, { username, hash: digest(password), name, ...access }]
       await save(updated, root)
       devices = updated
       initialized = true
@@ -265,6 +277,15 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       await save(updated,root)
       devices=updated
       render(enable?'已允许该设备协作':'已停用协作，不中止已受理的任务')
+    })
+    if (fixedRoot && action.startsWith('sessions:')) return enqueue(async () => {
+      const { username, enable, directory } = JSON.parse(action.slice(9))
+      if (!canUseCodex(username) || typeof enable !== 'boolean' || directory !== root) throw new Error('Invalid grant')
+      const updated = devices.map(d => d.username === username ? { ...d, desktopScope: enable ? 'all' : 'root' } : d)
+      await save(updated, root)
+      devices = updated
+      disconnect(username)
+      render(enable ? '已共享全部 Codex 对话' : '仅共享项目对话')
     })
     if (fixedRoot && action.startsWith('full:')) return enqueue(async () => {
       const { username, enable, directory } = JSON.parse(action.slice(5))
@@ -384,7 +405,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return opening
     }
   }
-  return { rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
+  return { rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodexAll, canUseCodex, canPreview, canControl, canFull, canUpload,
     filesOnly, lanEnabled, toolsEnabled, paired, endpoint, connected, showIfNew, get online() { return connections.size }, get root() { return root }, async close() {
     closed = true
     stopTerminal()

@@ -187,6 +187,20 @@ test('desktop permission changes expire phone approvals even after switching bac
   assert.equal((await chat('approve', {id, key, decision:'accept'})).error, 'expired')
 })
 
+test('chat pairing lists and continues a thread outside the default project', async t => {
+  const ctrl = new AbortController()
+  t.after(() => ctrl.abort())
+  const channel = codexChannel(root, () => true, ctrl.signal, fixtureStart,
+    undefined, undefined, undefined, [], undefined, undefined, () => true)
+  const id = 'outside-thread'
+  const page = await channel('list', { offset: 0 })
+  assert.ok(page.sessions.some(row => row.id === id))
+  const chat = await channel('read', { id, workspace: 1 })
+  assert.equal(chat.error, undefined)
+  assert.equal((await channel('files', { id })).error, 'files-locked')
+  assert.deepEqual(await channel('send', { id, text: 'continue', requestId }), { accepted: true })
+})
+
 test('Codex bridge follows DSH access, restore, pagination, and idempotency rules', async () => {
   const controller = new AbortController()
   let allowed = true

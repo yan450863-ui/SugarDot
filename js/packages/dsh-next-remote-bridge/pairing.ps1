@@ -74,6 +74,12 @@ $terminal = Add-PairControl $actions Button '开启 SSH' 0 0 132 35
 $tips.SetToolTip($terminal, '手机 PowerShell · 自动使用配对信息，关闭即断开终端')
 $share = Add-PairControl $actions Button '共享对话' 0 0 132 35
 $allShare = Add-PairControl $actions Button '共享全部对话' 0 0 132 35
+$codexSessions = Add-PairControl $actions Button '共享全部对话' 0 0 132 35
+$codexSessions.Add_Click({
+    $enable = $script:snapshot.sharedAll -notcontains (Get-PairDevice)
+    $question = if ($enable) { '允许这台手机查看并续聊所有项目的未归档 Codex 对话？' } else { '' }
+    Send-PairChange 'sessions' $enable '' $question '共享全部对话'
+})
 $completeShare = Add-PairControl $actions Button '补全共享' 0 0 132 35
 $tips.SetToolTip($completeShare, '为原有对话共享补上权限切换，文件授权不变')
 $files = Add-PairControl $actions Button '文件共享' 0 0 132 35
@@ -158,6 +164,8 @@ function Update-PairDevice {
     $terminal.Text = if ($state.terminals -contains $device) { '关闭 SSH' } else { '开启 SSH' }
     $share.Visible = $desktop
     $allShare.Visible = $dsh -or ($desktop -and $controlled)
+    $codexSessions.Visible = $desktop -and $state.fixedRoot
+    $codexSessions.Text = if ($all) { '仅共享项目对话' } else { '共享全部对话' }
     $completeShare.Visible = $dsh -and $sharing -and !$controlled
     $coop.Visible = $desktop
     $disconnect.Visible = $dsh -and $state.online -contains $device
@@ -184,7 +192,7 @@ function Update-PairDevice {
     } else {
         $share.Text = if ($controlled) { '只读' } else { '允许手机审批' }
         $allShare.Text = if ($state.full -contains $device) { '撤销完全访问' } else { '允许完全访问' }
-        $features += 'Codex 对话'
+        $features += if ($all) { '全部未归档对话' } else { '项目对话' }
         if (!$controlled) { $features += '只读，修改需先允许手机审批' }
         else {
             $features += '手机审批'

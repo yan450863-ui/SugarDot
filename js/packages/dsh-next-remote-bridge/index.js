@@ -220,7 +220,7 @@ export async function apply(ctx, config) {
                     if (payload.folder) await manager.showIfNew(payload.folder,true)
                     await fs.rm(paused,{force:true}); await listener.resume()
                   }
-                  const code=payload.action==='invite' && listener.active ? manager.refresh() : ''
+                  const code = listener.active && (payload.action === 'chat' || payload.action === 'invite') ? manager.refresh(payload.action) : ''
                   pipe.end((code || (listener.active?'active':'inactive'))+'\n')
                 } catch { pipe.end('failed\n') }
               }).catch(()=>{})

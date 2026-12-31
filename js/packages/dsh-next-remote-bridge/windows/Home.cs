@@ -69,7 +69,7 @@ partial class Bridge {
             });
             var remove=Item(f,"移除所选",238,244,202,()=>{if(list.SelectedIndex>0)list.Items.RemoveAt(list.SelectedIndex);});
             remove.Enabled=false;list.SelectedIndexChanged+=(o,e)=>remove.Enabled=list.SelectedIndex>0;
-            Hint(f,"这些项目用于新建和查看对话。修改后保留配对和共享选项，不删除文件。",296,54);
+            Hint(f,"用于指定新聊天的位置。扫码连接自动查找已有聊天。",296,54);
             Item(f,"取消",22,355,202,()=>f.Close());
             Item(f,"保存范围",238,355,202,()=>{
                 var dirs=list.Items.Cast<string>().Skip(1).ToArray();
@@ -157,54 +157,56 @@ partial class Bridge {
     void BuildHome(){
         using(var img=Image.FromFile(Path.Combine(Runtime,"plugin","icon.png")))brandImage=new Bitmap(img);
         panel.Disposed+=(s,e)=>brandImage.Dispose();
-        panel.SuspendLayout();panel.ClientSize=new Size(750,608);panel.AutoScroll=true;
+        panel.SuspendLayout();panel.ClientSize=new Size(750,500);panel.AutoScroll=true;
         ActionButton(panel,"设置",16,10,66,General);ActionButton(panel,"关于",84,10,66,About);
         updateButton=ActionButton(panel,"",158,10,220,()=>Process.Start(Releases),true);
         updateButton.Visible=false;
-        Button manage=null;manage=ActionButton(panel,"设备管理",512,10,98,()=>devices.Show(manage,0,manage.Height));
-        ActionButton(panel,"扫码连接",618,10,108,ScanHosts,true);
-        var main=Block(panel,24,60,702,98);main.Fill=Color.FromArgb(226,237,255);
-        var brand=new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom,BackColor=main.Fill};brand.SetBounds(22,24,48,48);main.Controls.Add(brand);
-        Caption(main,"糖点连接助手",84,13,330,38,17,ink,true);
-        project=Caption(main,"",85,51,405,30,9,gray);
-        ActionButton(main,"打开目录",490,31,94,()=>OpenDir(root));ActionButton(main,"更换项目",590,31,94,Pick);
-        Caption(panel,"电脑工作区",27,170,153,36,12,ink,true);
-        scopeText=Caption(panel,"",188,170,320,36,9,gray);
-        ActionButton(panel,"一键启动",518,170,99,()=>AllHosts(true));ActionButton(panel,"一键关闭",621,170,99,()=>AllHosts(false));
-        var hosts=Block(panel,24,214,702,150);
+        Button manage=null;manage=ActionButton(panel,"设备管理",611,10,115,()=>devices.Show(manage,0,manage.Height));
+        var main=Block(panel,24,60,348,388);
+        Caption(main,"用糖点扫码连接",12,10,324,38,14,ink,true).TextAlign=ContentAlignment.MiddleCenter;
+        picture=new PictureBox{BackColor=Color.White,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="扫码连接"};
+        picture.SetBounds(28,48,292,292);main.Controls.Add(picture);
+        scanNote=Caption(main,"正在查找助手…",32,100,284,178,11,gray);
+        scanNote.TextAlign=ContentAlignment.MiddleCenter;scanNote.BringToFront();
+        ActionButton(main,"刷新二维码",95,342,158,ScanHosts);
+        Caption(panel,"可用助手",395,62,300,38,14,ink,true);
+        var hosts=Block(panel,390,108,336,198);
         hosts.Paint+=(s,e)=>e.Graphics.DrawLine(Pens.WhiteSmoke,20,hosts.Height/2,hosts.Width-20,hosts.Height/2);
-        Glyph(hosts,20,16,0);Glyph(hosts,20,91,1);
-        Caption(hosts,"Codex",78,8,106,30,12,ink,true);codex=Caption(hosts,"",190,9,290,28,9,gray);
-        desktopHint=Caption(hosts,"",79,37,430,26,9,gray);
-        ActionButton(hosts,"连接选项",514,19,98,CodexOptions);desktop=Switch(hosts,"Codex",629,18,QuickCodex);
-        Caption(hosts,"DSH NEXT",78,83,110,30,12,ink,true);dsh=Caption(hosts,"",190,84,290,28,9,gray);
-        Caption(hosts,"在 DSH NEXT 中启用插件后，回到这里点「扫码连接」",79,112,430,26,9,gray);
-        ActionButton(hosts,"插件管理",514,94,98,DshOptions);dshDevices=Switch(hosts,"DSH NEXT",629,93,()=>ControlDsh(!DshActive()));
-        Caption(panel,"局域网共享",27,375,145,34,12,ink,true);fileHint=Caption(panel,"",176,375,545,34,9,gray);
+        Glyph(hosts,14,14,0);Glyph(hosts,14,113,1);
+        Caption(hosts,"Codex",69,8,140,28,12,ink,true);codex=Caption(hosts,"",69,36,245,25,9,gray);
+        desktopHint=Caption(hosts,"",16,61,300,28,9,gray);
+        desktop=Switch(hosts,"Codex",261,13,QuickCodex);
+        Caption(hosts,"DSH NEXT",69,107,165,28,12,ink,true);dsh=Caption(hosts,"",69,135,245,25,9,gray);
+        Caption(hosts,"在 DSH NEXT 中启用糖点插件即可连接",16,160,305,28,9,gray);
+        dshDevices=Switch(hosts,"DSH NEXT",261,112,()=>ControlDsh(!DshActive()));
+        ActionButton(panel,"连接选项",394,311,151,CodexOptions);ActionButton(panel,"插件管理",559,311,166,DshOptions);
+        scanHint=Caption(panel,"",397,353,328,90,10,gray);
+        var advanced=new Panel{Visible=false};advanced.SetBounds(0,500,750,300);panel.Controls.Add(advanced);
+        Caption(advanced,"局域网共享",27,4,145,34,12,ink,true);fileHint=Caption(advanced,"",176,4,545,34,9,gray);
         string[] names={"文件共享","电脑工具","模型共享"};string[] desc={"浏览、预览和双向收发文件","打包、处理视频和本机问答","选择供手机使用的电脑模型"};
         for(int i=0;i<3;i++){
-            var card=Block(panel,24+i*238,418,226,124);Glyph(card,14,14,i+2);
+            var card=Block(advanced,24+i*238,46,226,124);Glyph(card,14,14,i+2);
             Caption(card,names[i],65,15,89,38,11,ink,true);Caption(card,desc[i],17,58,196,24,9,gray);
             if(i==0){filesOnlyButton=Switch(card,names[i],157,16,()=>ToggleFiles(false));ActionButton(card,"打开目录",12,82,94,()=>OpenDir(shareFolder));ActionButton(card,"更换目录",113,82,98,ChooseShare);}
             if(i==1){fileButton=Switch(card,names[i],157,16,()=>ToggleFiles(true));ActionButton(card,"工具说明",12,82,94,FileDetails);ActionButton(card,"工具设置",113,82,98,ToolsOptions);}
             if(i==2){modelButton=Switch(card,names[i],157,16,()=>{if(models!=null)StopModels();else ModelShare();});ActionButton(card,"管理模型",14,82,196,ModelShare);}
         }
-        var more=Block(panel,24,598,702,66);more.Visible=false;
+        var more=Block(advanced,24,180,702,66);
         ActionButton(more,"Agent 协作",16,16,148,Collaboration);ActionButton(more,"Antigravity",182,16,150,()=>Collaboration(true));
         ActionButton(more,"DSH Web",350,16,150,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
         ActionButton(more,"手机 PowerShell",518,16,166,PowerShellInfo);
         bool expanded=false;Button fold=null;
-        fold=ActionButton(panel,"高级设置  ﹀",24,553,132,()=>{
-            expanded=!expanded;fold.Text=expanded?"高级设置  ︿":"高级设置  ﹀";more.Visible=expanded;
-            FitHome(expanded);if(expanded)panel.ScrollControlIntoView(more);
+        fold=ActionButton(panel,"高级设置  ﹀",24,457,132,()=>{
+            expanded=!expanded;fold.Text=expanded?"高级设置  ︿":"高级设置  ﹀";advanced.Visible=expanded;
+            FitHome(expanded);if(expanded)panel.ScrollControlIntoView(more);else panel.AutoScrollPosition=Point.Empty;
         });
-        Caption(panel,"Windows 版   "+AppVersion,501,554,221,36,9,gray).TextAlign=ContentAlignment.MiddleRight;
+        Caption(panel,"Windows 版   "+AppVersion,501,458,221,36,9,gray).TextAlign=ContentAlignment.MiddleRight;
         panel.ResumeLayout();panel.Shown+=(s,e)=>FitHome(false);
     }
     void FitHome(bool expanded){
         var area=Screen.FromControl(panel).WorkingArea;
         float k;using(var g=panel.CreateGraphics())k=g.DpiX/96f;
-        panel.ClientSize=new Size((int)(750*k),Math.Min((int)((expanded?680:608)*k),area.Height-panel.Height+panel.ClientSize.Height-12));
+        panel.ClientSize=new Size((int)(750*k),Math.Min((int)((expanded?758:500)*k),area.Height-panel.Height+panel.ClientSize.Height-12));
         panel.Top=Math.Max(area.Top,Math.Min(panel.Top,area.Bottom-panel.Height));
     }
     const string Releases="https://github.com/yan450863-ui/SugarDot/releases/latest";
@@ -249,7 +251,7 @@ partial class Bridge {
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
             Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.9 (164)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.13",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.14",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";

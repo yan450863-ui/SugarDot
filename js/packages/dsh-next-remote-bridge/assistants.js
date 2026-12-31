@@ -50,7 +50,7 @@ export function assistants(ctx, cwd, manager, username, signal) {
     controls: () => dshAllowed() && manager.canControl?.(username),
   })
   const phone = desktopChannel(ctx, cwd, () => manager.root === root, signal)
-  const codex = codexChannel(cwd, codexAllowed, signal, manager.codexStart, () => manager.canControl?.(username), () => manager.canFull?.(username), () => manager.canUpload?.(username), manager.extraRoots, () => codexAllowed() && manager.canPreview?.(username), allFolders)
+  const codex = codexChannel(cwd, codexAllowed, signal, manager.codexStart, () => manager.canControl?.(username), () => manager.canFull?.(username), () => manager.canUpload?.(username), manager.extraRoots, () => codexAllowed() && manager.canPreview?.(username), allFolders, () => manager.canUseCodexAll?.(username))
   let selected
   let generation = 0
   const pages = new Map()

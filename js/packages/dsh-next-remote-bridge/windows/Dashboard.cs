@@ -10,20 +10,19 @@ using System.Windows.Forms;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 partial class Bridge {
-    Label scopeText;
     bool useCodex=true,useDsh=true,controlling;
     string invitationId;
     TaskCompletionSource<string> invitation;
     static readonly string ScopeFile=Path.Combine(Home,"services.txt");
     static readonly string Reconnect=Path.Combine(Home,"resume-codex.flag");
     void QuickCodex(){
-        if(child!=null || afterExit){OpenDesktop();return;}
+        if(afterExit){afterExit=false;Update();return;}
+        if(child!=null){Toggle();return;}
         if(opening==null && !joining)Launch(true);
     }
     void ReadScope(){
-        string scope=File.Exists(ScopeFile)?File.ReadAllText(ScopeFile).Trim():(DshActive()?"both":"codex");
+        string scope=File.Exists(ScopeFile)?File.ReadAllText(ScopeFile).Trim():"both";
         useCodex=scope!="dsh";useDsh=scope!="codex";
-        scopeText.Text="一键连接  ·  "+(useCodex && useDsh?"Codex   +   DSH NEXT":useCodex?"Codex":"DSH NEXT");
     }
     Form Sheet(string caption,int h){
         return new Form{Text=caption,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(462,h),Font=panel.Font,Icon=panel.Icon,BackColor=paper,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi};
@@ -37,7 +36,7 @@ partial class Bridge {
     }
     void General(){
         using(var f=Sheet("设置",518)){
-            Hint(f,"一键启动与关闭的范围",18,27);
+            Hint(f,"扫码时可用的助手",18,27);
             var c=new CheckBox{Text="Codex",Checked=useCodex,Left=24,Top=50,Width=166};
             var d=new CheckBox{Text="DSH NEXT",Checked=useDsh,Left=226,Top=50,Width=194};
             f.Controls.AddRange(new Control[]{c,d});
@@ -54,7 +53,7 @@ partial class Bridge {
             Item(f,"打开文件",234,198,206,()=>OpenDir(Path.Combine(inbox,"文件")));
             Item(f,"共享目录",22,250,200,()=>{f.Close();ChooseShare();});
             Item(f,"打开数据目录",234,250,206,()=>OpenDir(dataFolder));
-            var resume=new CheckBox{Text="打开助手时自动恢复 Codex 独立连接",Checked=File.Exists(Reconnect),Left=23,Top=314,Width=410};
+            var resume=new CheckBox{Text="登录 Windows 后在后台恢复 Codex 连接",Checked=File.Exists(Reconnect),Left=23,Top=314,Width=410};
             resume.Click+=(o,e)=>{
                 try{if(resume.Checked){File.WriteAllText(Reconnect,"1");File.Delete(Paused);}else File.Delete(Reconnect);}
                 catch(Exception){resume.Checked=File.Exists(Reconnect);MessageBox.Show(f,"无法保存自动连接设置。");}
@@ -119,14 +118,6 @@ partial class Bridge {
         if(dshTimeout)MessageBox.Show(panel,"未收到 DSH 插件回应。请在 DSH NEXT 中启用或重新加载新版插件。","DSH NEXT");
         else if(start && answer!="active")MessageBox.Show(panel,"未开始监听，请检查局域网和端口 2222。","DSH NEXT");
     }
-    void AllHosts(bool start){
-        if(start && useCodex && !Directory.Exists(root)){Pick();if(!Directory.Exists(root))return;}
-        if(useDsh && DshActive()!=start)ControlDsh(start);
-        if(useCodex){
-            if(start && !afterExit && child==null && opening==null && !joining)QuickCodex();
-            if(!start){afterExit=false;opening=null;if(child!=null)Toggle();Update();}
-        }
-    }
     bool ReceiveInvite(string line){
         if(!line.StartsWith("invite:"))return false;
         var parts=line.Split(':');if(parts.Length==3 && parts[1]==invitationId && invitation!=null){
@@ -134,55 +125,83 @@ partial class Bridge {
         }
         return true;
     }
-    async Task<string> CodexInvite(){
+    async Task<string> Invite(Process service){
         invitationId=Guid.NewGuid().ToString("N");invitation=new TaskCompletionSource<string>();
-        var requestTask=invitation.Task;Send("invite:"+invitationId);
+        var requestTask=invitation.Task;
+        service.StandardInput.WriteLine("invite:"+invitationId);
         return await Task.WhenAny(requestTask,Task.Delay(3000))==requestTask?await requestTask:"";
     }
-    bool scanning;
-    async void ScanHosts(){
-        if(scanning)return;
-        scanning=true;
-        try{
-            if(child==null && !DshActive() && opening==null && !joining && !afterExit)AllHosts(true);
-            for(int i=0;i<60 && !exiting && (controlling || (child!=null && status!="ready" && status!="offline" && status!="busy"));i++)await Task.Delay(100);
-            if(!exiting)ShowScan();
-        }finally{scanning=false;}
+    PictureBox picture;
+    Label scanNote,scanHint;
+    bool scanning,workReady,workStarting;
+    string scanState;
+    DateTime expires, refreshAfter;
+    long lastScan = LastScan();
+    static long LastScan(){
+        long stamp=0;
+        for(int port=2222;port<=2224;port++)stamp=Math.Max(stamp,File.GetLastWriteTimeUtc(Path.Combine(Home,"qr-used-"+port)).Ticks);
+        return stamp;
     }
-    void ShowScan(){
-        bool cReady=child!=null && status=="ready",dReady=DshActive();
-        if(!cReady && !dReady){MessageBox.Show(panel,failure!=""?failure:"连接尚未就绪，请检查局域网和首页的连接状态。","扫码连接");return;}
-        using(var f=Sheet("扫码连接这台电脑",592))using(var clock=new System.Windows.Forms.Timer{Interval=1000}){
-            var c=new CheckBox{Left=30,Top=16,Width=185,Text="Codex",Checked=cReady,Enabled=cReady};
-            var d=new CheckBox{Left=234,Top=16,Width=198,Text="DSH NEXT",Checked=dReady,Enabled=dReady};
-            var picture=new PictureBox{Left=56,Top=99,Width=350,Height=350,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.White};
-            f.Controls.AddRange(new Control[]{c,d,picture});
-            Hint(f,"仅供本人手机扫描。新设备可续聊、审批和浏览本机磁盘。重扫保留原权限，SSH 默认关闭。",47,52);
-            var note=Hint(f,"",460,62);DateTime until=DateTime.MinValue;
-            Action clear=()=>{var old=picture.Image;picture.Image=null;if(old!=null)old.Dispose();clock.Stop();};
-            Button refresh=null;
-            Func<Task> generate=async ()=>{
-                clear();if(!c.Checked&&!d.Checked){note.Text="请选择已启动的主机。";return;}
-                note.Text="正在生成一次性配对码…";c.Enabled=d.Enabled=refresh.Enabled=false;
-                try{
-                    var codes=new List<string>();
-                    if(c.Checked)codes.Add(await CodexInvite());
-                    if(d.Checked)codes.Add(await DshRequest("invite"));
-                    if(f.IsDisposed || !f.Visible)return;
-                    if(codes.Exists(code=>!code.StartsWith("SugarDot/1 "))){note.Text="未收到配对码。请检查连接状态或重载 DSH 新版插件。";return;}
-                    if(codes.Count==2 && json.Deserialize<Dictionary<string,object>>(codes[0].Substring(11))["host"].ToString()!=json.Deserialize<Dictionary<string,object>>(codes[1].Substring(11))["host"].ToString()){
-                        note.Text="两个服务在不同网卡上，请单独扫码。";return;
-                    }
-                    picture.Image=RenderCode(codes.Count==1?codes[0]:"SugarDotPair/1 "+json.Serialize(codes.ToArray()));
-                    until=DateTime.UtcNow.AddSeconds(290);clock.Start();note.Text="打开糖点 → 远程主机 → 扫码。每个服务单独保存凭证。";
-                }catch{if(!f.IsDisposed)note.Text="生成失败，请确认插件已经更新。";}
-                finally{if(!f.IsDisposed){c.Enabled=cReady;d.Enabled=dReady;refresh.Enabled=true;}}
-            };
-            clock.Tick+=(o,e)=>{if(DateTime.UtcNow>=until){clear();note.Text="配对码已过期，请刷新。";}};
-            refresh=Item(f,"刷新配对码",22,530,196,async ()=>await generate());
-            Item(f,"完成",234,530,206,()=>f.Close(),true);
-            f.Shown+=async(o,e)=>await generate();c.Click+=async(o,e)=>await generate();d.Click+=async(o,e)=>await generate();
-            f.ShowDialog(panel);clear();
+    void ClearScan(){
+        scanState=null;
+        var old=picture.Image;picture.Image=null;if(old!=null)old.Dispose();
+        scanNote.Visible=true;
+    }
+    void ScanHosts(){
+        ClearScan();
+        if(lanMenu.Enabled && fileService==null)ShareFiles(true,false);
+        Update();
+    }
+    void UpdateScan(bool codexReady,bool dshReady){
+        var used=LastScan();
+        if(used!=lastScan){
+            lastScan=used;
+            ClearScan();
+            // The phone pairs the selected assistant first, then the sharing service.
+            refreshAfter=DateTime.UtcNow.AddSeconds(10);
+            scanNote.Text="二维码已使用，正在准备新二维码…";
         }
+        if(scanning || DateTime.UtcNow<refreshAfter)return;
+        if(workStarting || (useCodex && child!=null && (status=="" || status=="starting"))){
+            ClearScan();scanNote.Text="正在查找助手…";return;
+        }
+        var state=(codexReady?"c":"")+(dshReady?"d":"")+(workReady?SharingName():"");
+        if(state==scanState && DateTime.UtcNow<expires)return;
+        ClearScan();scanState=state;
+        scanHint.Text="请仅用自己的手机扫码。";
+        if(!codexReady && !dshReady){
+            scanNote.Text=child==null && Listening(2223)?"请先关闭旧版连接助手，再开启 Codex。":"暂无可连接的助手。请打开右侧开关，或检查电脑网络。";
+            return;
+        }
+        GenerateScan(codexReady,dshReady);
+    }
+    async void GenerateScan(bool codexReady,bool dshReady){
+        scanning=true;scanNote.Text="正在生成二维码…";
+        expires=DateTime.UtcNow.AddSeconds(15);
+        try{
+            var codes=new List<string>();var names=new List<string>();
+            if(codexReady){var code=await Invite(child);if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("Codex");}}
+            if(dshReady){var code=await DshRequest("chat");if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("DSH NEXT");}}
+            if(exiting || !panel.Visible || scanState==null)return;
+            if(codes.Count==0){scanNote.Text="暂时无法连接。请检查网络或更新 DSH NEXT 插件。";return;}
+            Func<string,string> host=code=>json.Deserialize<Dictionary<string,object>>(code.Substring(11))["host"].ToString();
+            if(codes.Count==2 && host(codes[0])!=host(codes[1])){
+                scanNote.Text="两个助手使用不同网络，请先关闭其中一个。";return;
+            }
+            if(workReady && fileService!=null){
+                var work=await Invite(fileService);
+                if(!work.StartsWith("SugarDot/1 ") || host(work)!=host(codes[0])){
+                    scanNote.Text="共享服务尚未就绪，请检查网络后刷新。";return;
+                }
+                codes.Add(work);
+            }
+            if(exiting || !panel.Visible || scanState==null)return;
+            picture.Image=RenderCode(codes.Count==1?codes[0]:"SugarDotPair/1 "+json.Serialize(codes.ToArray()));
+            scanNote.Visible=false;expires=DateTime.UtcNow.AddSeconds(285);
+            scanHint.Text=(names.Count==2?"扫码后在手机上选择助手。":"扫码连接 "+names[0]+"。")+"仅限本人扫码。新设备可续聊全部未归档对话。"+
+                (codes.Count>names.Count?SharingName()+"已开启。":lanMenu.Enabled?"共享服务未就绪，请检查高级设置。":"")+
+                (fileSharing?"可浏览本机磁盘。":"");
+        }catch{if(!exiting)scanNote.Text="生成失败，请刷新二维码。";}
+        finally{scanning=false;}
     }
 }
