@@ -19,7 +19,6 @@ test('one package isolates DSH and Codex invitations, even with legacy mixed gra
   assert.ok(codex.authenticate(b.user,b.token).ticket)
   assert.equal(dsh.canUseCodex('one'),false)
   assert.equal(codex.canUseDesktopAll('one'),false)
-  assert.equal(codex.canUseDesktop('one'),false)
   assert.equal(codex.canUseCodex('one'),true)
   assert.equal(codex.canUseCodex('other'),false)
 })

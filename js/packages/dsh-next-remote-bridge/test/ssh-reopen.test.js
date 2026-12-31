@@ -94,7 +94,7 @@ test('paired phone reopens, replaces a half-open channel, and can reconnect afte
   const second = await open('phone')
   await closed
   assert.equal((await second.request('phone/models')).models[0].model, 'example')
-  assert.equal((await stillConnected.request('desktop/capabilities')).dshScope, 'root')
+  assert.equal((await stillConnected.request('desktop/capabilities')).dshScope, 'all')
   assert.equal(released, 1)
   second.client.destroy()
   const third = await open('phone')

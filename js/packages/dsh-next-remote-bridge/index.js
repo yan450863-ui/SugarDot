@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net'
 import { createHash } from 'node:crypto'
-import { pairingManager, consumeTrayRequest } from './pairing.js'
+import { pairingManager } from './pairing.js'
 import { assistants, phoneModels } from './assistants.js'
 import { relayListener } from './relay.js'
 import { channelRegistry, lanListener } from './connections.js'
@@ -152,19 +152,15 @@ export async function apply(ctx, config) {
       const canonicalRoot = await fs.realpath(allowedRoot)
       const rootStat = await fs.stat(canonicalRoot)
       if (!rootStat.isDirectory()) throw new Error('The allowed workspace path is not a directory')
-      const save = async (devices, root, initial = false) => {
+      const save = async (devices, root) => {
         await ctx.credentials.modifyRecord(secretKey, async current => {
           if (current?.payload?.fingerprint !== record.fingerprint) throw new Error('Host key changed')
-          if (initial) {
-            if (config.allowedRoot || current.payload.root || current.payload.devices?.length) throw new Error('Workspace already configured')
-            return { ...current, payload: { ...current.payload, root } }
-          }
           return { kind: 'grant', payload: { privateKey: record.privateKey, fingerprint: record.fingerprint, devices, root } }
         })
       }
       const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
       manager = pairingManager({ record, host: null, port: FIXED_PORT, user: config.username,
-        key, root: canonicalRoot, save, disconnect, configuredRoot: !!config.allowedRoot })
+        key, root: canonicalRoot, save, disconnect })
       listener = lanListener({
         preferred, addresses: privateAddresses,
         changed: manager.endpoint,
@@ -198,12 +194,10 @@ export async function apply(ctx, config) {
       const disabled = Boolean(paused && await fs.stat(paused).catch(()=>false))
       await listener.start(disabled)
       if (!disabled) startRelay()
-      // A local first-run request may suggest one project. It never carries a grant.
       if (process.env.LOCALAPPDATA && !process.env.NODE_TEST_CONTEXT) {
         try {
           const tray = path.join(process.env.LOCALAPPDATA, 'SugarDot', 'Bridge')
           await fs.mkdir(tray, { recursive: true })
-          const request = path.join(tray, 'show-dsh')
           trayWatcher = watch(tray, { persistent: false }, async (_, file) => {
             // The request file contains no pairing data. Return a ticket only over the user's private pipe.
             if (/^ctl-[0-9a-f]{32}$/.test(file)) {
@@ -221,8 +215,12 @@ export async function apply(ctx, config) {
                   if (payload.action==='stop') {
                     await fs.writeFile(paused,'1'); stopRelay?.(); stopRelay = null; await listener.pause()
                   } else if (payload.action==='start') {
-                    if (payload.folder) await manager.showIfNew(payload.folder,true)
                     await fs.rm(paused,{force:true}); await listener.resume(); startRelay()
+                  }
+                  if (payload.action === 'directory') return pipe.end(import.meta.dirname + '\n')
+                  if (payload.action === 'permissions') {
+                    const rows = payload.permission ? await manager.change(payload) : manager.permissions()
+                    return pipe.end(JSON.stringify(rows) + '\n')
                   }
                   const code = listener.active && (payload.action === 'chat' || payload.action === 'invite') ? manager.refresh(payload.action) : ''
                   pipe.end((code || (listener.active?'active':'inactive'))+'\n')
@@ -230,8 +228,6 @@ export async function apply(ctx, config) {
               }).catch(()=>{})
               return
             }
-            if (file !== 'show-dsh') return
-            try { await consumeTrayRequest(request, manager) } catch { console.warn('SugarDot pairing panel unavailable') }
           })
           trayWatcher.on('error', () => trayWatcher.close())
         } catch { console.warn('SugarDot tray integration unavailable') }

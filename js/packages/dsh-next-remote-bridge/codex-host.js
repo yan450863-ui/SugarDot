@@ -205,11 +205,6 @@ export async function pairingScope(dir, folders) {
   return {file:fileFor(original),primary:folders[names.indexOf(original[0])]}
 }
 
-export async function pairingCommand(manager, command) {
-  if (command === 'show-if-new') return manager.showIfNew()
-  if (command === 'show') return manager.show()
-}
-
 // The tray owns one identity. Only import its exact pre-upgrade folder set.
 export async function loadPairing(dir, folders, tray = false, origin = '') {
   const prior = origin.split(/\r?\n/).filter(Boolean)
@@ -279,7 +274,14 @@ export async function run(root, background = false, token, desktop, extraRoots =
     }
   }
   const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
-  const manager = pairingManager({ record, port, user:workspaceTools?'sugardot-work':filesOnly?'sugardot-files':coopOnly?'sugardot-coop':'sugardot-codex', key, root, save, disconnect, fixedRoot:true, extraRoots, background, onExit:background ? undefined : stop })
+  let lastRequest = 0
+  const manager = pairingManager({ record, port, user:workspaceTools?'sugardot-work':filesOnly?'sugardot-files':coopOnly?'sugardot-coop':'sugardot-codex', key, root, save, disconnect, fixedRoot:true,
+    requestAccess: filesOnly || coopOnly ? undefined : (username, preset) => {
+      if (Date.now()-lastRequest < 5000 || !manager.canUseCodex(username) || !['workspace-write','danger-full-access'].includes(preset)) return false
+      lastRequest = Date.now()
+      process.stdout.write('access:' + username.slice(-6) + '\n')
+      return true
+    } })
   if (manager.toolsEnabled()) manager.jobs = await lanJobs(root, user => manager.paired(user) && manager.toolsEnabled())
   let shared
   const desktopLife = new AbortController()
@@ -359,8 +361,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
       process.stdout.write('terminal:' + shared.port + '\n')
     }
     await listener.start()
-    if (!background) await manager.show()
-    else {
+    {
       input = createInterface({input: process.stdin})
       input.on('line', async command => {
         if (command === 'stop') return stop()
@@ -370,13 +371,19 @@ export async function run(root, background = false, token, desktop, extraRoots =
           return
         }
         if (stopping) return
-        if ((!filesOnly || workspaceTools) && !coopOnly && /^invite:[a-f0-9]{32}$/.test(command)) {
-          const code = manager.refresh(filesOnly ? undefined : 'chat') || ''
+        if (/^invite:[a-f0-9]{32}$/.test(command)) {
+          const code = manager.refresh(filesOnly || coopOnly ? undefined : 'chat') || ''
           process.stdout.write(command + ':' + Buffer.from(code).toString('base64') + '\n')
           return
         }
-        try { await pairingCommand(manager, command) }
-        catch { process.stdout.write('panel-error:0\n') }
+        if (command.startsWith('permissions:')) {
+          const [, id, raw] = command.split(':')
+          try {
+            const data = JSON.parse(Buffer.from(raw, 'base64').toString())
+            const rows = data.permission ? await manager.change(data) : manager.permissions()
+            process.stdout.write('invite:' + id + ':' + Buffer.from(JSON.stringify(rows)).toString('base64') + '\n')
+          } catch { process.stdout.write('invite:' + id + ':\n') }
+        }
       })
       input.once('close', stop)
     }
@@ -411,7 +418,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     })
     process.exitCode = client.status ?? 1
   } else {
-    const projects = process.argv[2] === '--tray' ? process.env.SUGARDOT_EXTRA_PROJECTS : ''
+    if (process.argv[2] !== '--tray') throw Error('Use SugarDot Bridge')
+    const projects = process.env.SUGARDOT_EXTRA_PROJECTS
     delete process.env.SUGARDOT_EXTRA_PROJECTS
     await run(process.cwd(), process.argv[2] === '--tray', token, process.argv[3], projects ? projects.split('\n') : [])
   }

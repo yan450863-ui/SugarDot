@@ -2,7 +2,7 @@
   "meta": {
     "icon": "icon.png",
     "title": "SugarDot LAN bridge",
-    "description": "Background bridge for DSH NEXT. After enabling it, use SugarDot Bridge on Windows to pair phones and manage devices.",
+    "description": "Background bridge for DSH NEXT. After enabling it, use SugarDot Bridge on Windows to pair phones.",
     "detail": "docs/DETAIL.md"
   }
 }

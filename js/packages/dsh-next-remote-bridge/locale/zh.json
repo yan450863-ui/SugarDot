@@ -2,7 +2,7 @@
   "meta": {
     "icon": "icon.png",
     "title": "SugarDot 局域网连接",
-    "description": "为 DSH NEXT 提供后台连接。启用后，请在糖点连接助手首页点「扫码连接」或「设备管理」。",
+    "description": "为 DSH NEXT 提供后台连接。启用后，请在糖点连接助手首页点「扫码连接」。",
     "detail": "docs/DETAIL.md"
   }
 }

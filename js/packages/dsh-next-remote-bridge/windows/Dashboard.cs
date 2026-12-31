@@ -34,8 +34,64 @@ partial class Bridge {
     Label Hint(Form f,string value,int y,int h){
         var label=new Label{Text=value,ForeColor=gray,UseMnemonic=false};label.SetBounds(22,y,420,h);f.Controls.Add(label);return label;
     }
+    async Task LoadPhones(ComboBox services,ComboBox phones,string username=null,string permission=null,bool enable=false){
+        int service=services.SelectedIndex;
+        phones.Items.Clear();phones.Enabled=services.Enabled=false;
+        try{
+            var host=service==1?child:service==2?fileService:relay;
+            var result=service==0?await DshRequest("permissions",username,permission,enable):host==null?"":await Invite(host,json.Serialize(new {username,permission,enable}));
+            if(!result.StartsWith("[")){
+                phones.Items.Add(service==0?"请重载新版插件":"请先开启服务");
+                if(permission!=null)MessageBox.Show(panel,"未能确认授权变更，请刷新。",title);
+            }else{
+                foreach(var row in json.Deserialize<Dictionary<string,object>[]>(result)){
+                    var id=(string)row["username"];
+                    var label=((bool)row["online"]?"● ":"○ ")+row["name"]+" · "+id.Substring(Math.Max(0,id.Length-6)).ToUpperInvariant();
+                    phones.Items.Add(new PhoneGrant{Label=label,Row=row});
+                    if(id==username)phones.SelectedIndex=phones.Items.Count-1;
+                }
+                if(phones.Items.Count==0)phones.Items.Add("暂无配对");
+            }
+        }catch(Exception){phones.Items.Add("读取失败，请刷新");}
+        finally{
+            if(phones.SelectedIndex<0 && phones.Items.Count>0)phones.SelectedIndex=0;
+            phones.Enabled=services.Enabled=true;
+        }
+    }
+    class PhoneGrant{
+        public string Label;
+        public Dictionary<string,object> Row;
+        public override string ToString(){return Label;}
+    }
+    void PhoneActions(ComboBox services,ComboBox phones){
+        var phone=phones.SelectedItem as PhoneGrant;
+        if(phone==null){MessageBox.Show(panel,"请先开启服务并选择已配对的手机。",title);return;}
+        var popup=new ContextMenuStrip{Font=panel.Font};
+        Action<string,string,string> add=(key,label,warning)=>{
+            bool remove=key=="remove";
+            if(!remove && !phone.Row.ContainsKey(key))return;
+            bool enable=!remove && !(bool)phone.Row[key];
+            var item=new ToolStripMenuItem(label){Checked=!remove && !enable};
+            if(key=="full" && !(bool)phone.Row["control"])item.Enabled=false;
+            item.Click+=async(o,e)=>{
+                if((remove||enable) && MessageBox.Show(panel,phone.Label+"\n"+warning,services.Text,MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+                await LoadPhones(services,phones,(string)phone.Row["username"],key,enable);
+            };
+            popup.Items.Add(item);
+        };
+        add("control","切换权限","允许这台手机切换会话权限？");
+        add("full","完全访问","允许这台手机确认后使用完全访问，可执行命令和访问项目外文件？");
+        add("terminal","SSH 终端","允许这台手机以当前 Windows 用户身份执行 PowerShell 命令？");
+        add("files","文件共享","允许这台手机在原文件范围内浏览和收发文件？");
+        add("remote","远程协作","允许这台手机通过中继使用已授权功能？开启后请先在局域网重新连接一次。");
+        add("coop","协作","允许这台手机进行 Agent 协作？");
+        if(popup.Items.Count>0)popup.Items.Add(new ToolStripSeparator());
+        add("remove","解除配对","断开并撤销这台手机对此服务的访问？");
+        popup.Closed+=(o,e)=>panel.BeginInvoke((Action)popup.Dispose);
+        popup.Show(phones,0,phones.Height);
+    }
     void General(){
-        using(var f=Sheet("设置",518)){
+        using(var f=Sheet("设置",465)){
             Hint(f,"扫码时可用的助手",18,27);
             var c=new CheckBox{Text="Codex",Checked=useCodex,Left=24,Top=50,Width=166};
             var d=new CheckBox{Text="DSH NEXT",Checked=useDsh,Left=226,Top=50,Width=194};
@@ -46,49 +102,49 @@ partial class Bridge {
                 catch(IOException){MessageBox.Show(f,"无法保存总控设置。");}
             };
             c.Click+=persist;d.Click+=persist;
-            Item(f,"手机项目目录",22,92,200,()=>{f.Close();PhoneFolders();});
-            Item(f,"默认项目文件夹",234,92,206,()=>{f.Close();Pick();});
-            Hint(f,"对话附件  ·  "+inbox,145,48).AutoEllipsis=true;
-            Item(f,"打开图片",22,198,200,()=>OpenDir(Path.Combine(inbox,"图片")));
-            Item(f,"打开文件",234,198,206,()=>OpenDir(Path.Combine(inbox,"文件")));
-            Item(f,"共享目录",22,250,200,()=>{f.Close();ChooseShare();});
-            Item(f,"打开数据目录",234,250,206,()=>OpenDir(dataFolder));
-            var resume=new CheckBox{Text="登录 Windows 后在后台恢复 Codex 连接",Checked=File.Exists(Reconnect),Left=23,Top=314,Width=410};
+            Hint(f,"对话附件  ·  "+inbox,92,48).AutoEllipsis=true;
+            Item(f,"打开图片",22,145,200,()=>OpenDir(Path.Combine(inbox,"图片")));
+            Item(f,"打开文件",234,145,206,()=>OpenDir(Path.Combine(inbox,"文件")));
+            Item(f,"共享目录",22,197,200,()=>{f.Close();ChooseShare();});
+            Item(f,"打开数据目录",234,197,206,()=>OpenDir(dataFolder));
+            var resume=new CheckBox{Text="登录 Windows 后在后台恢复 Codex 连接",Checked=File.Exists(Reconnect),Left=23,Top=261,Width=410};
             resume.Click+=(o,e)=>{
                 try{if(resume.Checked){File.WriteAllText(Reconnect,"1");File.Delete(Paused);}else File.Delete(Reconnect);}
                 catch(Exception){resume.Checked=File.Exists(Reconnect);MessageBox.Show(f,"无法保存自动连接设置。");}
             };
             f.Controls.Add(resume);
-            auto.Location=new Point(23,353);f.Controls.Add(auto);
+            auto.Location=new Point(23,300);f.Controls.Add(auto);
             if(!String.Equals(inbox,Home,StringComparison.OrdinalIgnoreCase)){
                 foreach(string category in new[]{"图片","文件"}){
                     string old=Path.Combine(Home,category);
-                    if(Directory.Exists(old))Item(f,"旧"+category,category=="图片"?22:128,402,98,()=>OpenDir(old));
+                    if(Directory.Exists(old))Item(f,"旧"+category,category=="图片"?22:128,349,98,()=>OpenDir(old));
                 }
             }
-            Item(f,"完成",234,402,206,()=>f.Close(),true);
-            Hint(f,"手动断开后不会自动恢复。文件共享和电脑工具可分别关闭。",462,30);
+            Item(f,"完成",234,349,206,()=>f.Close(),true);
+            Hint(f,"手动断开后不会自动恢复。文件共享和电脑工具可分别关闭。",409,30);
             try{f.ShowDialog(panel);}finally{f.Controls.Remove(auto);}
         }
     }
     void DshOptions(){
         using(var f=Sheet("DSH NEXT · 插件管理",204)){
-            Hint(f,"在 DSH NEXT 中添加下方目录并启用插件。升级时请选新版目录并重载。配对和设备管理都在助手首页。",22,70);
-            Item(f,"打开插件目录",22,116,200,()=>Process.Start("explorer.exe",Path.Combine(Runtime,"plugin")));
+            Hint(f,"打开当前加载的插件文件夹。插件未响应时打开助手内置目录，可在 DSH NEXT 中添加并启用。",22,70);
+            Item(f,"打开插件文件夹",22,116,200,async ()=>{
+                var dir=await DshRequest("directory");
+                if(!f.IsDisposed)OpenDir(Path.IsPathRooted(dir) && Directory.Exists(dir)?dir:Path.Combine(Runtime,"plugin"));
+            });
             Item(f,"检查插件",234,116,206,async ()=>{var result=await DshRequest("status");if(!f.IsDisposed)MessageBox.Show(f,result=="active"?"插件已连接":result=="inactive"?"插件已加载，当前未监听":"未收到回应，请更新或重载插件。","DSH NEXT");},true);
             f.ShowDialog(panel);
         }
     }
     bool DshActive(){return Listening(2222) && !File.Exists(Path.Combine(Home,"dsh-paused.flag"));}
-    async Task<string> DshRequest(string action){
+    async Task<string> DshRequest(string action,string username=null,string permission=null,bool enable=false){
         var id=Guid.NewGuid().ToString("N");var path=Path.Combine(Home,"ctl-"+id);var tmp=path+".part";
         try{
             var security=new PipeSecurity();security.SetAccessRuleProtection(true,false);
             security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User,PipeAccessRights.FullControl,AccessControlType.Allow));
             using(var pipe=new NamedPipeServerStream("SugarDot-"+id,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,4096,4096,security)){
                 var wait=Task.Factory.FromAsync(pipe.BeginWaitForConnection,pipe.EndWaitForConnection,null);
-                var folder=action=="start" && extra.Length==0 && Directory.Exists(root)?root:"";
-                File.WriteAllText(tmp,json.Serialize(new {action,folder}),new UTF8Encoding(false));File.Move(tmp,path);
+                File.WriteAllText(tmp,json.Serialize(new {action,username,permission,enable}),new UTF8Encoding(false));File.Move(tmp,path);
                 if(await Task.WhenAny(wait,Task.Delay(3700))!=wait)return "";
                 await wait;
                 using(var reader=new StreamReader(pipe,Encoding.UTF8)){
@@ -99,7 +155,7 @@ partial class Bridge {
         }catch{return "";}finally{try{File.Delete(path);File.Delete(tmp);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }
     async void ControlDsh(bool start){
-        if(controlling||waiting)return;controlling=true;Update();
+        if(controlling)return;controlling=true;Update();
         var answer=await DshRequest(start?"start":"stop");if(exiting)return;
         controlling=false;dshTimeout=answer!="active" && answer!="inactive";Update();
         if(dshTimeout)MessageBox.Show(panel,"未收到 DSH 插件回应。请在 DSH NEXT 中启用或重新加载新版插件。","DSH NEXT");
@@ -112,10 +168,10 @@ partial class Bridge {
         }
         return true;
     }
-    async Task<string> Invite(Process service){
+    async Task<string> Invite(Process service,string permissions=null){
         invitationId=Guid.NewGuid().ToString("N");invitation=new TaskCompletionSource<string>();
         var requestTask=invitation.Task;
-        service.StandardInput.WriteLine("invite:"+invitationId);
+        service.StandardInput.WriteLine(permissions==null?"invite:"+invitationId:"permissions:"+invitationId+":"+Convert.ToBase64String(Encoding.UTF8.GetBytes(permissions)));
         return await Task.WhenAny(requestTask,Task.Delay(3000))==requestTask?await requestTask:"";
     }
     PictureBox picture;
@@ -153,7 +209,7 @@ partial class Bridge {
     }
     void ScanHosts(){
         ClearScan();
-        if(lanMenu.Enabled && fileService==null)ShareFiles(true,false);
+        if(SharingEnabled && fileService==null)ShareFiles();
         Update();
     }
     void UpdateScan(bool codexReady,bool dshReady){
@@ -204,7 +260,7 @@ partial class Bridge {
             picture.Image=RenderCode(codes.Count==1?codes[0]:"SugarDotPair/1 "+json.Serialize(codes.ToArray()));
             scanNote.Visible=false;expires=DateTime.UtcNow.AddSeconds(285);
             scanHint.Text=(names.Count==2?"扫码后在手机上选择助手。":"扫码连接 "+names[0]+"。")+"仅限本人扫码。新设备可续聊全部未归档对话。"+
-                (codes.Count>names.Count?SharingName()+"已开启。":lanMenu.Enabled?"共享服务未就绪，请检查局域网共享。":"")+
+                (codes.Count>names.Count?SharingName()+"已开启。":SharingEnabled?"共享服务未就绪，请检查局域网共享。":"")+
                 (fileSharing?"可浏览本机磁盘。":"");
         }catch{if(!exiting && scanState!=null)scanNote.Text="生成失败，请刷新二维码。";}
         finally{scanning=false;}

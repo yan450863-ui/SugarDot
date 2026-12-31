@@ -17,7 +17,7 @@ function fixture() {
   record.devices = ['one','two'].map(username => ({username,hash:createHash('sha256').update(password).digest('hex')}))
   const root = process.cwd()
   const manager = pairingManager({root, fixedRoot:true,record,save:async devices=>{record.devices=devices},disconnect(){}})
-  const toggle = enable => manager.handle('remote:'+JSON.stringify({username:'one',enable,directory:root}))
+  const toggle = enable => manager.change({username:'one',permission:'remote',enable})
   return {record,password,manager,toggle}
 }
 
@@ -25,6 +25,7 @@ test('opt-in per device, rotation and unpair', async () => {
   const {record,manager,toggle} = fixture()
   assert.equal(manager.remoteGrant('one'), undefined)
   await toggle(true)
+  assert.equal(manager.permissions()[0].remote,true)
   const saved = manager.remoteGrant('one')
   assert.match(saved,/^[A-Za-z0-9_-]{43}$/)
   assert.equal(record.devices[0].remoteGrant, saved)
@@ -34,7 +35,7 @@ test('opt-in per device, rotation and unpair', async () => {
   assert.equal(manager.remoteGrant('one'),undefined)
   await toggle(true)
   assert.notEqual(manager.remoteGrant('one'),saved)
-  await manager.handle('remove:one')
+  await manager.change({username:'one',permission:'remove'})
   assert.equal(manager.remoteGrant('one'),undefined)
   await manager.close()
 })
@@ -46,7 +47,7 @@ test('a disconnected turn and its approval survive the five-minute idle timeout'
   const root = process.cwd()
   const id = 'codex:one'
   let event, sends = 0, decisions = 0
-  await manager.handle('control:'+JSON.stringify({username:'one',directory:root,enable:true}))
+  await manager.change({username:'one',permission:'control',enable:true})
   manager.codexStart = async (_, notify) => {
     event = notify
     return async method => {

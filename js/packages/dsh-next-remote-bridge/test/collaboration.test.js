@@ -81,7 +81,7 @@ test('authorization and room identity: no arbitrary thread selection or duplicat
 })
 
 test('real assistant router requires control and preserves ordinary capabilities',async()=>{
-  const life=new AbortController(),manager={root:process.cwd(),canUseCodex:()=>true,canUseDesktop:()=>false,canUseDesktopAll:()=>false,canControl:()=>false}
+  const life=new AbortController(),manager={root:process.cwd(),canUseCodex:()=>true,canUseDesktopAll:()=>false,canControl:()=>false}
   const route=assistants(null,manager.root,manager,'phone',life.signal)
   assert.deepEqual(await route('capabilities'),{version:2,metrics:1,codex:true,dsh:false,dshScope:'none'})
   const p={op:'link',mode:'native',room:randomUUID()}
@@ -144,7 +144,7 @@ test('legacy remote permission is not collaboration; per-device revoke, coop-onl
   const root=process.cwd(),device={username:'one',controlRoot:root,desktopRoot:root}
   const options={root,record:{devices:[device]},save:async()=>{}}
   const manager=pairingManager(options)
-  const set=enable=>manager.handle('coop:'+JSON.stringify({username:'one',enable,directory:root}))
+  const set=enable=>manager.change({permission:'coop',username:'one',enable,})
   assert.equal(manager.canCooperate('one'),false)
   await set(true);assert.equal(manager.canCooperate('one'),true);assert.equal(manager.canCooperate('two'),false)
   await set(false);assert.equal(manager.canCooperate('one'),false);assert.equal(manager.canControl('one'),true)
@@ -164,6 +164,6 @@ test('DSH bridge creates a new session, sends once and loses admission on revoca
   const request={request:'alpha',text:'Check build'}
   assert.ok((await call('task',request)).accepted);assert.ok((await call('task',request)).accepted)
   assert.equal(sent.length,1);assert.equal(sent[0].sessionId,id)
-  await manager.handle('coop:'+JSON.stringify({username:'one',directory:root,enable:false}))
+  await manager.change({permission:'coop',username:'one',enable:false})
   assert.equal((await call('read')).error,'locked');ctrl.abort()
 })
