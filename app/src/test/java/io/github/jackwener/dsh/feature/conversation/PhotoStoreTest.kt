@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -16,7 +17,22 @@ class PhotoStoreTest {
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val root get() = File(app.cacheDir, "public-previews-v1")
     private fun put(id: String, expires: Long = Long.MAX_VALUE) {
-        PhotoStore.put(app, id, PhotoStore.Preview("credit", "https://example.org/", ByteArray(100) { 7 }), 12, 12, expires)
+        val image = ByteArrayOutputStream().apply { write(ByteArray(100) { 7 }) }
+        PhotoStore.put(app, id, "credit", "https://example.org/", image, 12, 12, expires)
+    }
+
+    @Test fun bufferedPreviewPreservesLargePayloadAndVariableLengthHeader() {
+        val bytes = ByteArray(256 * 1024 + 13) { it.toByte() }
+        val out = ByteArrayOutputStream().apply { write(bytes) }
+        PhotoStore.put(app, "large", "图片 · 🌲", null, out, 960, 800, Long.MAX_VALUE)
+        val preview = PhotoStore.get(app, "large")!!
+        assertEquals("图片 · 🌲", preview.title)
+        assertNull(preview.page)
+        assertArrayEquals(bytes, preview.bytes)
+        val file = File(root, "large")
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(file.length() - bytes.size) }
+        assertNull(PhotoStore.get(app, "large"))
+        assertFalse(file.exists())
     }
 
     @Test fun replacementsAndEvictionsDoNotInflateCleanup() {

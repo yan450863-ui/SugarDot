@@ -34,20 +34,31 @@ internal object PhotoStore {
         val file = File(root(ctx), key)
         if (!file.isFile) return null
         val now = System.currentTimeMillis()
+        val size = file.length()
         return runCatching {
-            require(file.length() in 1..6_100_000 && now - file.lastModified() in 0 until idle(ctx))
+            require(size in 1..6_100_000 && now - file.lastModified() in 0 until idle(ctx))
             val entry = DataInputStream(file.inputStream().buffered()).use { input ->
                 require(input.readLong() > now)
                 input.readLong() // written at
                 require(input.readInt() in 1..16000 && input.readInt() in 1..16000)
-                Preview(input.readUTF(), input.readUTF().ifBlank { null }, input.readBytes())
+                val title = input.readUTF()
+                val page = input.readUTF().ifBlank { null }
+                // Regular file, including the bytes already buffered after the variable-length header.
+                val remaining = input.available()
+                require(remaining in 1..6_000_000)
+                Preview(title, page, ByteArray(remaining).also { input.readFully(it) })
             }
             file.setLastModified(now)
             entry
-        }.getOrElse { file.delete(); null }
+        }.getOrElse {
+            if (file.delete()) estimatedBytes = (estimatedBytes - size).coerceAtLeast(0L)
+            null
+        }
     }
 
-    @Synchronized fun put(ctx: Context, key: String, entry: Preview, width: Int, height: Int, expiry: Long) {
+    @Synchronized fun put(ctx: Context, key: String, title: String, page: String?, image: ByteArrayOutputStream,
+                          width: Int, height: Int, expiry: Long) {
+        if (image.size() !in 1..6_000_000) return
         val dir = root(ctx)
         dir.mkdirs()
         val temp = File.createTempFile("write", ".tmp", dir)
@@ -55,7 +66,7 @@ internal object PhotoStore {
             DataOutputStream(temp.outputStream().buffered()).use {
                 it.writeLong(expiry); it.writeLong(System.currentTimeMillis())
                 it.writeInt(width); it.writeInt(height)
-                it.writeUTF(entry.title); it.writeUTF(entry.page.orEmpty()); it.write(entry.bytes)
+                it.writeUTF(title); it.writeUTF(page.orEmpty()); image.writeTo(it)
             }
             val target = File(dir, key)
             val delta = temp.length() - target.length()

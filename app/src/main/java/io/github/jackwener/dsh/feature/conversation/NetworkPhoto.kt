@@ -151,12 +151,10 @@ private fun decode(ctx:Context,c:Candidate,cacheKey:String?):Thumbnail {
     val result = decodePreview(bytes, c.label, c.page)
     if (cacheKey != null && expiry > System.currentTimeMillis() && (!c.exact || publicLink(c.url) != null)) {
         runCatching {
-            val preview = java.io.ByteArrayOutputStream().use { out ->
-                check(result.bitmap.compress(if (result.bitmap.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out))
-                out.toByteArray()
-            }
-            if (preview.size <= 6_000_000) PhotoStore.put(ctx, cacheKey,
-                PhotoStore.Preview(c.label, c.page?.let(::publicLink), preview), result.bitmap.width, result.bitmap.height, expiry)
+            val out = java.io.ByteArrayOutputStream()
+            check(result.bitmap.compress(if (result.bitmap.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out))
+            PhotoStore.put(ctx, cacheKey, c.label, c.page?.let(::publicLink), out,
+                result.bitmap.width, result.bitmap.height, expiry)
         }
     }
     return result
@@ -170,11 +168,10 @@ private fun decodePreview(bytes:ByteArray, title:String, page:String?, limit:Int
     opt.inJustDecodeBounds=false
     return Thumbnail(requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size,opt)),title,page)
 }
-private suspend fun thumbnail(context:Context, photo:ReplyPart.Photo, owner:String, mode:String):Thumbnail=withContext(Dispatchers.IO) {
+private suspend fun thumbnail(context:Context, photo:ReplyPart.Photo, owner:String, mode:String, cacheKey:String?):Thumbnail=withContext(Dispatchers.IO) {
     slots.withPermit {
         val prefs=context.getSharedPreferences("visual-web",0)
         if (photo.imageRef != null && !prefs.getBoolean("refs", true)) throw ExpiredPhoto()
-        val cacheKey = PhotoStore.key(owner,photo)
         cacheKey?.let { PhotoStore.get(context,it) }?.let { saved ->
             runCatching { decodePreview(saved.bytes, saved.title, saved.page) }.getOrNull()?.let { return@withContext it }
         }
@@ -276,7 +273,7 @@ private fun PhotoTile(photo: ReplyPart.Photo, modifier: Modifier, compact: Boole
         result=null
         failure = 0
         try {
-            result = thumbnail(context.applicationContext,photo,owner,mode)
+            result = thumbnail(context.applicationContext,photo,owner,mode,key)
             photo.imageRef?.let { report?.invoke(it, false) }
 
         } catch (_:ExpiredPhoto) { failure=-1; photo.imageRef?.let { report?.invoke(it, true) } }
