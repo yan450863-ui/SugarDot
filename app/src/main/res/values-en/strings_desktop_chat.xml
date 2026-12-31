@@ -49,7 +49,8 @@
     <string name="desktop_review_session">Allow similar actions this session</string>
     <string name="desktop_review_root">Requested folder access %1$s</string>
     <string name="desktop_request_expired">Request expired or resolved. Refresh to check.</string>
-    <string name="desktop_writer">Another Codex connection is using this conversation. Your draft is saved. Release the conversation before sending again.</string>
+    <string name="desktop_project_empty">DSH NEXT is sharing only the current project. It has no chats. To see other projects, open Device management → DSH NEXT on the computer, select this phone and choose Share all chats.</string>
+    <string name="desktop_writer">Another Codex connection is using this chat. Your draft is saved. If the bridge asks for a restart, select Restart connection and quit Codex when prompted. Otherwise release the chat and try again.</string>
     <string name="desktop_turn_failed">This turn failed. Check Codex on the computer for details.</string>
     <string name="desktop_cancel_wait">Cancel wait</string>
     <string name="desktop_stop_own">Stop</string>
