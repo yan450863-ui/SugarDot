@@ -51,6 +51,31 @@ test('DSH uploads require a send grant, surface tools, and wait for explicit sen
   assert.ok(sent[0].content[0].text.includes(uploadPath));assert.equal(sent.length,1)
 })
 
+test('DSH history keeps decisions, interruptions and elapsed time private to each call',async t=>{
+  const {root:cwd,signal}=await setup(t)
+  const id='session',header={id,cwd}
+  const call=(seq,time)=>({seq,time,type:'tool/call',data:{callId:'a',name:'shell',arguments:'private command'}})
+  const refusal='The call to "shell" did not run because approval was not granted.'
+  const result=(seq,time,isError,error)=>({seq,time,type:'tool/result',data:{error,
+    message:{toolCallId:'a',isError,content:[{type:'text',text:refusal}]}}})
+  const events=[call(1,100),result(2,151,false,{code:'APPROVAL_REJECTED'}),
+    call(3,200),result(4,240,true),call(5,300),result(6,321,false),
+    call(7,400),{seq:8,time:450,type:'app/stopped',data:{}},
+    {seq:9,time:500,type:'turn/start',data:{}},call(10,550),
+    {seq:11,time:570,type:'tool/result',data:{message:{toolCallId:'a',isError:true}}}]
+  const services={workspaceRegistry:{archivedSessionIds:[]},sessionQuery:{observeSession:()=>({header,events,[Symbol.dispose](){}})},
+    sessionController:{list:()=>({items:[{sessionId:id,cwd}]})}}
+  const channel=desktopChannel({get:k=>services[k],agents:new Map()},cwd,()=>true,signal)
+  const read=async before=>(await channel('read',{id,tools:1,before})).messages.filter(m=>m.tool).map(m=>m.tool)
+  const tools=await read()
+  assert.deepEqual(tools.map(t=>[t.status,t.ms]),[['rejected',51],['rejected',40],['done',21],['stopped',50],['failed',20]])
+  assert.deepEqual(await read(2),[{kind:'command',title:'shell',status:'rejected',ms:51}])
+  assert.doesNotMatch(JSON.stringify(tools),/private command|approval was not granted/)
+  // The first call has no receipt. A later call with the same ID belongs to the newer page.
+  events.splice(0,events.length,call(1,100),call(2,110),result(3,120,false),{seq:4,time:150,type:'turn/end',data:{}})
+  assert.deepEqual(await read(2),[{kind:'command',title:'shell',status:'stopped',ms:50}])
+})
+
 test('Codex lists only selected projects and uploads to Bridge without sharing a folder',async t=>{
   const {root,signal}=await setup(t)
   const data=[]
