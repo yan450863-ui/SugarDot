@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.github.jackwener.dsh.R
@@ -40,6 +41,8 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.Spinner
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.feedback.GitHubFeedback
 import io.github.jackwener.dsh.core.feedback.GitHubFeedbackApi
 import io.github.jackwener.dsh.core.feedback.GitHubIssueReceipt
@@ -70,6 +73,7 @@ internal fun OptimizationFeedbackSection(
     var track by remember { mutableStateOf(false) }
     var issueInput by rememberSaveable { mutableStateOf("") }
     var unlock by remember { mutableStateOf(false) }
+    val feedback = rememberFeedback()
     val github = vm.snapshot
     val blocked = github?.attemptUnconfirmed != false || vm.githubBusy
 
@@ -106,7 +110,7 @@ internal fun OptimizationFeedbackSection(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(stringResource(R.string.optimization_model_draft), style = DshType.xs13m, color = colors.labelSecondary)
                     Text(suggestion.title, style = DshType.s14m)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         DButton(stringResource(R.string.optimization_use_draft), {
                             if (title.isBlank() && body.isBlank()) useSuggestion(suggestion) else replace = suggestion
                         }, size = BtnSize.Sm, enabled = !discarding)
@@ -135,23 +139,36 @@ internal fun OptimizationFeedbackSection(
                 size = BtnSize.Sm, variant = BtnVariant.Outline)
         }
         SettingsCard {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val titleLength = title.trim().let { it.codePointCount(0, it.length) }
+                val bodyLength = body.trim().let { it.codePointCount(0, it.length) }
+                SettingsField(title, { title = it }, stringResource(R.string.optimization_title), Modifier.fillMaxWidth(),
+                    isError = titleLength > OptimizationDraft.MAX_TITLE)
+                SettingsField(body, { body = it }, stringResource(R.string.optimization_body), Modifier.fillMaxWidth(),
+                    minLines = 4, maxLines = 8, isError = bodyLength > OptimizationDraft.MAX_BODY_CHARS,
+                    placeholder = stringResource(R.string.optimization_body_hint))
+                Text(stringResource(R.string.optimization_body_count, bodyLength, OptimizationDraft.MAX_BODY_CHARS),
+                    Modifier.align(Alignment.End), style = DshType.xs13,
+                    color = if (bodyLength > OptimizationDraft.MAX_BODY_CHARS) colors.error else colors.labelSecondary)
+                if (titleLength > OptimizationDraft.MAX_TITLE || bodyLength > OptimizationDraft.MAX_BODY_CHARS ||
+                    (draft == null && title.isNotBlank() && body.isNotBlank())) {
+                    Text(stringResource(R.string.optimization_invalid), style = DshType.xs13, color = colors.error)
+                }
                 val login = github?.login
-                if (login != null) {
-                    Text(stringResource(R.string.optimization_github_signed_in, login), style = DshType.s14m)
-                } else if (vm.githubConfigured) {
+                if (login == null && vm.githubConfigured) {
                     DButton(stringResource(R.string.settings_github_login), openGitHubLogin,
-                        size = BtnSize.Sm, variant = BtnVariant.Outline)
-                } else {
+                        size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !vm.githubBusy)
+                } else if (!vm.githubConfigured) {
                     Text(stringResource(R.string.optimization_github_browser_only), style = DshType.xs13, color = colors.labelSecondary)
                 }
-                vm.errorText?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
+                if (vm.githubBusy && !track) Spinner(color = colors.actionInk)
+                if (!track) vm.errorText?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
                 if (github == null && !vm.githubBusy) {
                     DButton(stringResource(R.string.privacy_reload), vm::reload, size = BtnSize.Sm, variant = BtnVariant.Outline)
                 }
                 if (github?.attemptUnconfirmed == true) {
                     Text(stringResource(R.string.optimization_github_uncertain), style = DshType.xs13, color = colors.error)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         DButton(stringResource(R.string.optimization_github_check), {
                             openError = !Browser.openExternal(context,
                                 "https://github.com/yan450863-ui/SugarDot/issues?q=is%3Aissue+author%3A%40me")
@@ -160,47 +177,15 @@ internal fun OptimizationFeedbackSection(
                             variant = BtnVariant.Outline, enabled = !vm.githubBusy)
                     }
                 }
-                github?.receipt?.let { receipt ->
-                    val label = if (github.directlySubmitted) R.string.optimization_github_receipt else R.string.optimization_github_tracked
-                    val state = if (receipt.state == GitHubIssueReceipt.State.CLOSED) R.string.optimization_github_closed
-                        else R.string.optimization_github_open
-                    Text(stringResource(label, receipt.number, stringResource(state)), style = DshType.s14m)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DButton(stringResource(R.string.optimization_github_view), {
-                            openError = !Browser.openExternal(context, receipt.url)
-                        }, size = BtnSize.Sm)
-                        DButton(stringResource(R.string.privacy_reload), vm::refreshReceipt, size = BtnSize.Sm,
-                            variant = BtnVariant.Outline, enabled = !vm.githubBusy)
-                    }
-                }
-                DButton(stringResource(R.string.optimization_github_track), {
-                    issueInput = ""; track = true
-                }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !vm.githubBusy)
-            }
-        }
-        SettingsCard {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val titleLength = title.trim().let { it.codePointCount(0, it.length) }
-                SettingsField(title, { title = it }, stringResource(R.string.optimization_title), Modifier.fillMaxWidth(),
-                    isError = titleLength > OptimizationDraft.MAX_TITLE)
-                val bodyLength = body.trim().let { it.codePointCount(0, it.length) }
-                SettingsField(body, { body = it }, stringResource(R.string.optimization_body), Modifier.fillMaxWidth(),
-                    minLines = 4, maxLines = 8, isError = bodyLength > OptimizationDraft.MAX_BODY_CHARS,
-                    placeholder = stringResource(R.string.optimization_body_hint))
-                Text(stringResource(R.string.optimization_body_count, bodyLength, OptimizationDraft.MAX_BODY_CHARS),
-                    Modifier.align(Alignment.End), style = DshType.xs13, color = colors.labelSecondary)
-                if (draft == null && title.isNotBlank() && body.isNotBlank()) {
-                    Text(stringResource(R.string.optimization_invalid), style = DshType.xs13, color = colors.error)
-                }
                 Text(stringResource(R.string.optimization_public_notice), style = DshType.xs13, color = colors.labelSecondary)
                 if (handoff?.copyBody == true) Text(stringResource(R.string.optimization_paste_notice),
                     style = DshType.xs13, color = colors.labelSecondary)
                 if (copyError) Text(stringResource(R.string.optimization_copy_error), style = DshType.xs13, color = colors.error)
                 if (openError) Text(stringResource(R.string.optimization_open_error), style = DshType.xs13, color = colors.error)
-                github?.login?.let { login ->
+                if (login != null) {
                     DButton(stringResource(R.string.optimization_github_publish_as, login), {
                         publish = draft
-                    }, Modifier.align(Alignment.End), enabled = draft != null && !blocked)
+                    }, Modifier.fillMaxWidth(), enabled = draft != null && !blocked)
                 }
                 DButton(stringResource(if (handoff?.copyBody == true) R.string.optimization_copy_open else R.string.optimization_open_github), {
                     val target = handoff ?: return@DButton
@@ -212,7 +197,29 @@ internal fun OptimizationFeedbackSection(
                         checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
                     }.isFailure
                     if (!copyError) openError = !Browser.openSignIn(context, target.url, colors.isDark, colors.bgBase.toArgb())
-                }, Modifier.align(Alignment.End), enabled = draft != null && !blocked)
+                }, Modifier.fillMaxWidth(), enabled = draft != null && !blocked,
+                    variant = if (login == null) BtnVariant.Primary else BtnVariant.Outline)
+            }
+        }
+        SettingsCard {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                github?.receipt?.let { receipt ->
+                    val label = if (github.directlySubmitted) R.string.optimization_github_receipt else R.string.optimization_github_tracked
+                    val state = if (receipt.state == GitHubIssueReceipt.State.CLOSED) R.string.optimization_github_closed
+                        else R.string.optimization_github_open
+                    Text(stringResource(label, receipt.number, stringResource(state)),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.s14m)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DButton(stringResource(R.string.optimization_github_view), {
+                            openError = !Browser.openExternal(context, receipt.url)
+                        }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+                        DButton(stringResource(R.string.privacy_reload), vm::refreshReceipt, size = BtnSize.Sm,
+                            variant = BtnVariant.Outline, enabled = !vm.githubBusy)
+                    }
+                }
+                DButton(stringResource(R.string.optimization_github_track), {
+                    track = true
+                }, Modifier.fillMaxWidth(), size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !vm.githubBusy)
             }
         }
     }
@@ -230,14 +237,35 @@ internal fun OptimizationFeedbackSection(
         }
     }
     if (track) {
+        var tracking by remember { mutableStateOf(false) }
+        var trackError by remember { mutableStateOf<Int?>(null) }
+        val number = GitHubFeedback.parseIssue(issueInput)
+        LaunchedEffect(tracking, vm.githubBusy) {
+            if (tracking && !vm.githubBusy) {
+                tracking = false
+                trackError = vm.errorText
+                if (trackError == null && number != null && github?.receipt?.number == number) {
+                    track = false
+                    issueInput = ""
+                    feedback.show(context.getString(R.string.saved))
+                }
+            }
+        }
         DDialog({ track = false }, stringResource(R.string.optimization_github_track), buttons = {
-            DButton(stringResource(R.string.cancel), { track = false }, variant = BtnVariant.Outline)
-            DButton(stringResource(R.string.optimization_github_track_save), {
-                track = false
-                vm.trackIssue(issueInput)
-            }, enabled = !vm.githubBusy && GitHubFeedback.parseIssue(issueInput) != null)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(stringResource(if (tracking) R.string.close else R.string.cancel), { track = false }, variant = BtnVariant.Outline)
+                DButton(stringResource(R.string.optimization_github_track_save), {
+                    trackError = null
+                    tracking = true
+                    vm.trackIssue(issueInput)
+                }, enabled = !tracking && !vm.githubBusy && number != null)
+            }
         }) {
-            SettingsField(issueInput, { issueInput = it.take(140) }, stringResource(R.string.optimization_github_issue_link))
+            SettingsField(issueInput, { issueInput = it.take(140); trackError = null }, stringResource(R.string.optimization_github_issue_link),
+                enabled = !tracking, isError = issueInput.isNotBlank() && number == null)
+            if (tracking) Spinner(color = colors.actionInk)
+            trackError?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
         }
     }
     if (unlock) {
@@ -273,48 +301,54 @@ internal fun GitHubLoginContent(vm: OptimizationFeedbackViewModel = hiltViewMode
     val context = LocalContext.current
     val colors = Dsh.colors
     var openError by rememberSaveable { mutableStateOf(false) }
+    val feedback = rememberFeedback()
+    var signingIn by remember { mutableStateOf(false) }
     val login = vm.snapshot?.login
     val code = vm.deviceCode
     fun launchSignIn(url: String) {
         openError = !Browser.openSignIn(context, url, colors.isDark, colors.bgBase.toArgb())
     }
     LaunchedEffect(vm) { if (vm.githubConfigured) vm.reload() }
+    LaunchedEffect(vm.githubBusy, signingIn) {
+        if (signingIn && !vm.githubBusy) {
+            signingIn = false
+            if (login != null && vm.errorText == null) feedback.show(context.getString(R.string.conn_connected))
+        }
+    }
     LaunchedEffect(vm, code) {
         if (code != null && vm.takeAutomaticDevicePage()) launchSignIn(GitHubFeedbackApi.DEVICE_PAGE)
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DIcon(R.drawable.dsw_globe_outline, size = 22.dp, tint = colors.labelSecondary)
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.settings_github_login), style = DshType.base16m, color = colors.labelPrimary)
-                if (login != null) Text("@$login", style = DshType.xs13, color = colors.labelSecondary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val status = when {
+                login != null -> stringResource(R.string.optimization_github_signed_in, login)
+                vm.githubBusy && code == null -> stringResource(R.string.loading)
+                else -> stringResource(R.string.optimization_github_signed_out)
             }
+            Text(status, Modifier.weight(1f), style = DshType.s14m, color = colors.labelPrimary)
             if (code == null) {
-                TextButton(enabled = !vm.githubBusy, onClick = {
+                if (vm.githubBusy) Spinner(color = colors.actionInk)
+                else DButton(stringResource(if (login == null) R.string.optimization_github_login_action
+                    else R.string.optimization_github_logout_action), {
                     openError = false
                     when {
                         login != null -> vm.signOut()
-                        vm.githubConfigured -> vm.signIn()
+                        vm.githubConfigured -> {
+                            signingIn = true
+                            vm.signIn()
+                        }
                         else -> launchSignIn(GitHubFeedbackApi.SIGN_IN_PAGE)
                     }
-                }) {
-                    Text(stringResource(if (login == null) R.string.optimization_github_login_action
-                        else R.string.optimization_github_logout_action), style = DshType.xs13m,
-                        color = when {
-                            vm.githubBusy -> colors.labelSecondary
-                            login != null -> colors.error
-                            else -> colors.info
-                        })
-                }
+                }, size = BtnSize.Sm, variant = if (login == null) BtnVariant.Outline else BtnVariant.Danger)
             }
         }
         if (code != null) {
             SelectionContainer { Text(code, style = DshType.l20) }
             Text(stringResource(R.string.optimization_github_device_hint), style = DshType.xs13)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DButton(stringResource(R.string.optimization_github_device_open), {
                     launchSignIn(GitHubFeedbackApi.DEVICE_PAGE)
                 }, size = BtnSize.Sm)
