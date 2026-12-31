@@ -74,6 +74,7 @@ interface UpdateNet {
      * starts ([rangeStart]); throws [RangeNotSatisfiable] for 416, IOException otherwise.
      */
     fun open(url: String, from: Long): RangeBody
+    fun openWithFallback(url: String, from: Long): RangeBody = open(url, from)
     fun openSample(url: String): RangeBody = open(url, 0)
 }
 
@@ -129,12 +130,18 @@ class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 
 
     override fun open(url: String, from: Long): RangeBody = open(url, from, url, 0)
 
+    // A stalled read never reaches the throughput check. Bound it while another source is queued.
+    override fun openWithFallback(url: String, from: Long) =
+        open(url, from, url, 0, readTimeoutMs = minOf(readMs, 10_000))
+
     override fun openSample(url: String) = open(url, 0, url, 0, sample = true)
 
-    private fun open(url: String, from: Long, origin: String, redirects: Int, sample: Boolean = false): RangeBody {
+    private fun open(url: String, from: Long, origin: String, redirects: Int, sample: Boolean = false,
+                     readTimeoutMs: Int = readMs): RangeBody {
         if (releaseOnly && (redirects > 5 || !allowedReleaseLocation(origin, url))) throw IOException("Unexpected update location")
         val c = connect(url) {
             if (releaseOnly) instanceFollowRedirects = false
+            readTimeout = readTimeoutMs
             setRequestProperty("Accept-Encoding", "identity")
             if (sample) {
                 connectTimeout = 2_500
@@ -148,7 +155,7 @@ class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 
                 val location = c.getHeaderField("Location") ?: throw IOException("Missing release location")
                 val target = URL(c.url, location).toExternalForm()
                 c.disconnect()
-                return open(target, from, origin, redirects + 1, sample)
+                return open(target, from, origin, redirects + 1, sample, readTimeoutMs)
             }
             if (code == 416) throw RangeNotSatisfiable()
             if (code !in 200..299) throw UpdateHttpException(code, direct = redirects == 0)
@@ -324,7 +331,7 @@ internal class ReleaseDownloader(
                 val cached = part.length().takeIf { it in 0..asset.size } ?: 0L
                 onProgress(cached, asset.size)
                 try {
-                    fetchInto(url, asset, part, onProgress, !switched && pending.isNotEmpty())
+                    fetchInto(url, asset, part, onProgress, hasFallback = pending.isNotEmpty(), switched = switched)
                     val actual = Sha256.of(part)
                     if (actual != asset.sha256) {
                         val bytes = part.length()
@@ -355,19 +362,22 @@ internal class ReleaseDownloader(
 
     private class SlowMirror : IOException()
 
-    private suspend fun fetchInto(url: String, asset: ReleaseAsset, part: File, onProgress: (Long, Long) -> Unit, canSwitch: Boolean) {
+    private suspend fun fetchInto(url: String, asset: ReleaseAsset, part: File, onProgress: (Long, Long) -> Unit,
+                                  hasFallback: Boolean, switched: Boolean) {
         if (part.length() > asset.size) part.delete()
         var have = part.length()
         if (have == asset.size) return
-        val body = try { net.open(url, have) } catch (e: RangeNotSatisfiable) {
+        fun open(from: Long) = if (hasFallback) net.openWithFallback(url, from) else net.open(url, from)
+        val body = try { open(have) } catch (e: RangeNotSatisfiable) {
             // The part is stale or the server cannot resume it: start over once from zero.
             if (have == 0L) throw e
-            part.delete(); have = 0; onProgress(0, asset.size); net.open(url, 0)
+            part.delete(); have = 0; onProgress(0, asset.size); open(0)
         }
         // A cancel closes the stream, so a read stalled on a dead connection ends now, not at its timeout.
         coroutineScope {
             val closer = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { body.close() } }
-            try { copy(body, asset, part, have, onProgress, canSwitch).also { have = it } } finally { closer.cancel(); body.close() }
+            try { have = copy(body, asset, part, have, onProgress, hasFallback && !switched) }
+            finally { closer.cancel(); body.close() }
         }
         if (have != asset.size) throw IOException("connection closed at $have of ${asset.size} bytes")
     }

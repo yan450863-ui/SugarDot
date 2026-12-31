@@ -210,7 +210,9 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val taskMarks by vm.taskDrawerHistory.state.collectAsStateWithLifecycle()
-    val visibleDownloads = downloads.filter { it.drawerKey !in taskMarks.hidden }
+    val visibleDownloads = downloads.filter {
+        temporary == null && it.binding.sessionId == currentId && it.drawerKey !in taskMarks.hidden
+    }
     val visibleTasks = tasks.filter { it.drawerKey !in taskMarks.hidden }
     val readTaskKeys = visibleDownloads.filter { it.clearable && it.drawerKey in taskMarks.read }.map { it.drawerKey } +
         visibleTasks.filter { it.clearable && (!it.session.unread || it.drawerKey in taskMarks.read) }.map { it.drawerKey }
@@ -368,7 +370,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                     val taskProjection by vm.conversationBySession.collectAsStateWithLifecycle()
                     if (menus.settledValue == HomeMenu.Right && menus.targetValue == HomeMenu.Right) {
                         LifecycleResumeEffect(visibleDownloads, visibleTasks) {
-                            vm.taskDrawerHistory.markViewed(visibleDownloads, visibleTasks)
+                            vm.taskDrawerHistory.markViewed(visibleDownloads, visibleTasks, allDownloads = downloads)
                             onPauseOrDispose {}
                         }
                     }
@@ -400,7 +402,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 keyboard?.hide()
                 scope.launch { menus.show(HomeMenu.Left) }
             }, onSettings = onSettings, onAutomation = onAutomation, onSetup = onSetup,
-                downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
+                downloads = visibleDownloads,
                 locateDownload = locateDownload, onDesktop = if (desktop != null) ::openDesktop else null)
         }
     }
@@ -423,21 +425,9 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
             }
         }
     }
-    downloads.firstOrNull { it.id == inspectDownloadId }?.let { task ->
-        DDialog({ inspectDownloadId = null }, task.name, buttons = {
-            DButton(stringResource(R.string.close), { inspectDownloadId = null })
-        }) {
-            Text(stringResource(R.string.task_request_id, task.taskId ?: task.requestId), style = DshType.xs13)
-            task.error?.let { Text(it, style = DshType.xs13) }
-        }
-    }
-    downloads.firstOrNull { it.id == openDownloadId }?.let { task ->
-        task.file?.let { path ->
-            io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
-                vm.workspaceRepository, task.binding.sessionId, task.binding.rootPath, path,
-                ensureReady = { vm.ensureWorkspace(task.binding.sessionId) }, onDismiss = { openDownloadId = null },
-            )
-        }
+    DownloadDialogs(vm, visibleDownloads, openDownloadId, inspectDownloadId) {
+        openDownloadId = null
+        inspectDownloadId = null
     }
 }
 

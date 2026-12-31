@@ -37,8 +37,11 @@ class TaskDrawerHistory @Inject constructor(@ApplicationContext context: Context
                 (task.phase != TaskPhase.Complete || task.updatedAt >= trackingSince || task.session.unread)
         }
 
-    internal fun markViewed(downloads: List<BackgroundDownload>, tasks: List<SessionTask>) {
+    internal fun markViewed(downloads: List<BackgroundDownload>, tasks: List<SessionTask>,
+        allDownloads: List<BackgroundDownload> = downloads) {
         val snapshot = buildSet {
+            // The drawer only shows this session. Keep previously seen downloads from other sessions.
+            allDownloads.forEach { if (it.visitKey in viewed) add(it.visitKey) }
             downloads.forEach { add(it.visitKey) }
             tasks.forEach { add(it.visitKey) }
         }

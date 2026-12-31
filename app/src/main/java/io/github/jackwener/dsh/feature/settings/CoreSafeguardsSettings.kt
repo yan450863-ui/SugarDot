@@ -89,6 +89,7 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
                         else "仅在当前对话也有完全访问权限时免逐次确认。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
                     else -> Unit
                 }
+                PeerDownloadActions(app)
                 if (enabled && app.packageName == "cn.jianapp.offline") authorization?.let {
                     Text(it, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }

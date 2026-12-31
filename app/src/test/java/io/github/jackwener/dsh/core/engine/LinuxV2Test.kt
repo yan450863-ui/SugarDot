@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.core.engine
 
+import io.github.jackwener.dsh.core.update.ATOM_ASSETS
+import io.github.jackwener.dsh.core.update.ATOM_INDEX
 import io.github.jackwener.dsh.core.update.ReleaseAsset
 import io.github.jackwener.dsh.core.update.Sha256
 import org.junit.Assert.*
@@ -234,6 +236,37 @@ class LinuxV2Test {
             }, removeTree = { fail("不应清理 $it") })
             assertThrows(LinuxV2Exception::class.java) { storage.remove() }
             assertTrue(cache.isDirectory)
+        }
+    }
+
+    @Test fun linuxIndexPrefersIndependentChannelAndFallsBackOnIoFailure() {
+        val primary = LinuxV2Manifest.INDEX_URL
+        assertEquals("independent", LinuxDependencyDownload.fetchIndex { url, _ ->
+            assertEquals(primary, url)
+            "independent"
+        })
+        val calls = mutableListOf<String>()
+        val raw = LinuxDependencyDownload.fetchIndex { url, _ ->
+            calls += url
+            when (url) {
+                primary -> throw IOException("offline")
+                ATOM_INDEX -> """{"tag_name":"v4.2.0","prerelease":false}"""
+                else -> "snapshot"
+            }
+        }
+        assertEquals(listOf(primary, ATOM_INDEX, "$ATOM_ASSETS/v4.2.0/linux-v2.json"), calls)
+        assertEquals("snapshot", raw)
+    }
+
+    @Test fun linuxFallbackRejectsUnpublishedReleases() {
+        for (flag in listOf("draft", "prerelease")) {
+            assertThrows(LinuxV2Exception::class.java) {
+                LinuxDependencyDownload.fetchIndex { url, _ ->
+                    if (url == LinuxV2Manifest.INDEX_URL) throw IOException("offline")
+                    assertEquals(ATOM_INDEX, url)
+                    """{"tag_name":"v4.2.0","draft":${flag == "draft"},"prerelease":${flag == "prerelease"}}"""
+                }
+            }
         }
     }
 

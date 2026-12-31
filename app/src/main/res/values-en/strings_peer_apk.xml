@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_apk_download">Download %1$s</string>
+    <string name="peer_apk_update">Check for and download %1$s updates</string>
+    <string name="peer_apk_current">No newer stable release available</string>
+    <string name="peer_apk_selecting">Checking the release and choosing a mirror…</string>
+    <string name="peer_apk_progress">%1$s · %2$d%% downloaded</string>
+    <string name="peer_apk_install">Install %1$s</string>
+    <string name="peer_apk_arm64">Jian Browser requires an ARM64 device.</string>
+    <string name="peer_apk_manifest_error">Could not verify the release details. Try again.</string>
+    <string name="peer_apk_download_error">Download failed. Check your connection and available storage, then retry.</string>
+    <string name="peer_apk_permission">Allow SugarDot to install unknown apps in Settings, then tap Install again.</string>
+    <string name="peer_apk_install_error">Could not open the system installer. Try again.</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_center_title">下载中心</string>
+    <string name="download_center_prefer_jian">优先使用简应用下载</string>
+    <string name="download_center_builtin">使用糖点内置下载器</string>
+    <string name="download_center_empty">暂无下载记录</string>
+    <string name="download_center_missing_id">未收到任务编号，请在简应用中核对。此处不会重新提交下载。</string>
+    <string name="background_download_builtin_executor">糖点内置 · %1$s</string>
+</resources>
