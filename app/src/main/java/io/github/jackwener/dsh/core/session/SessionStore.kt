@@ -239,12 +239,14 @@ class SessionStore @Inject constructor(
         val byId = ends.associateBy { it.sessionId }
         rows.filter { !it.archived && it.hostId == null }.mapNotNull { row ->
             val end = byId[row.id]
-            val phase = active[row.id] ?: end?.let(::taskPhase) ?: return@mapNotNull null
+            val data = end?.takeIf { it.type != "user/message" }?.taskData()
+            val phase = active[row.id] ?: end?.let { taskPhase(it, data) } ?: return@mapNotNull null
             SessionTask(row, phase, end?.time ?: row.updatedAt, end?.seq,
                 paused = phase == TaskPhase.Interrupted && end?.isPausedTask() == true,
                 queued = queues[row.id] ?: 0,
                 agents = active.count { (id, status) -> id.startsWith(row.id + "/") && status != null },
-                startedAt = states[row.id]?.value?.runStartedAt?.takeIf { active[row.id] != null })
+                startedAt = states[row.id]?.value?.runStartedAt?.takeIf { active[row.id] != null },
+                turn = data?.l("turn"))
         }.sortedWith(compareBy<SessionTask> { it.phase !in setOf(TaskPhase.Running, TaskPhase.Waiting, TaskPhase.Offline) }
             .thenByDescending { it.updatedAt })
     }

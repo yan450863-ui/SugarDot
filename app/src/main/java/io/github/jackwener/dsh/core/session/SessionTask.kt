@@ -8,7 +8,8 @@ import kotlinx.serialization.json.JsonObject
 enum class TaskPhase { Running, Waiting, Offline, Complete, Interrupted, Failed }
 
 data class SessionTask(val session: SessionEntity, val phase: TaskPhase, val updatedAt: Long, val endSequence: Long? = null,
-    val paused: Boolean = false, val queued: Int = 0, val agents: Int = 0, val startedAt: Long? = null)
+    val paused: Boolean = false, val queued: Int = 0, val agents: Int = 0, val startedAt: Long? = null,
+    val turn: Long? = null)
 
 internal fun EventEntity.isPausedTask() = type == "app/stopped" && runCatching {
     (RpcJson.parseToJsonElement(json) as JsonObject)["paused"] == kotlinx.serialization.json.JsonPrimitive(true)
@@ -21,8 +22,9 @@ internal fun taskPhase(live: SessionLive): TaskPhase? = when (sessionActivity(li
     else -> TaskPhase.Running
 }
 
-internal fun taskPhase(event: EventEntity): TaskPhase {
-    val data = runCatching { RpcJson.parseToJsonElement(event.json) as JsonObject }.getOrNull()
+internal fun EventEntity.taskData() = runCatching { RpcJson.parseToJsonElement(json) as JsonObject }.getOrNull()
+
+internal fun taskPhase(event: EventEntity, data: JsonObject? = event.taskData()): TaskPhase {
     return when (event.type) {
         "app/stopped" -> TaskPhase.Interrupted
         "app/error" -> if (data?.s("kind") == "engine_lost") TaskPhase.Interrupted else TaskPhase.Failed

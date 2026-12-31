@@ -36,6 +36,10 @@ import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.ecosystem.DownloadPhase
 import kotlinx.coroutines.delay
 
+internal fun visibleDownloadChips(downloads: List<BackgroundDownload>, now: Long) = downloads.filter {
+    it.phase != DownloadPhase.Complete || (it.completedAt ?: 0L) + COMPLETION_DISPLAY_MS > now
+}.take(2)
+
 @Composable
 internal fun DownloadChips(downloads: List<BackgroundDownload>, onOpen: (String) -> Unit) {
     var now by remember(downloads) { mutableLongStateOf(System.currentTimeMillis()) }
@@ -46,7 +50,7 @@ internal fun DownloadChips(downloads: List<BackgroundDownload>, onOpen: (String)
             now = System.currentTimeMillis()
         }
     }
-    val visible = downloads.filter { it.phase != DownloadPhase.Complete || (it.completedAt ?: 0L) + COMPLETION_DISPLAY_MS > now }.take(2)
+    val visible = visibleDownloadChips(downloads, now)
     if (visible.isEmpty()) return
     BoxWithConstraints(Modifier.padding(horizontal = 12.dp)) {
         val gap = 6.dp

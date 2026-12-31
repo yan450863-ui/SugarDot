@@ -240,6 +240,14 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val leftActive by remember(menus) { derivedStateOf { menus.offset > 0f || menus.settledValue == HomeMenu.Left } }
     val rightActive by remember(menus) { derivedStateOf { menus.offset < 0f || menus.settledValue == HomeMenu.Right } }
     val detailView by vm.view.collectAsStateWithLifecycle()
+    if (!inDesktop && temporary == null && !leftActive && !rightActive && detailView == SessionView.Chat && panelId == currentId) {
+        val currentTask = visibleTasks.firstOrNull { it.session.id == currentId }
+        val chips = visibleDownloadChips(visibleDownloads, System.currentTimeMillis())
+        LifecycleResumeEffect(currentTask?.visitKey, chips.map { it.drawerKey }) {
+            vm.taskDrawerHistory.markForeground(currentTask, chips)
+            onPauseOrDispose {}
+        }
+    }
     LaunchedEffect(detailView) {
         if (detailView == SessionView.Details) {
             panelPage = HeaderPage.Menu
@@ -251,6 +259,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     var hadRightDrawer by remember { mutableStateOf(false) }
     LaunchedEffect(rightActive) {
         if (hadRightDrawer && !rightActive) {
+            panelPage = HeaderPage.Menu
             focusedDownloadId = null
             recordId = null
             if (vm.view.value == SessionView.Details) vm.closeDetails()
@@ -364,7 +373,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                             if (vm.currentId.value == panelComposer.sessionId) panelComposer.focusRequest++
                         }
                     },
-                    taskCount = entries.count { it.group != TaskGroup.Done },
+                    taskCount = vm.taskDrawerHistory.unseenCount(visibleDownloads, visibleTasks, currentId),
                     onPage = { panelPage = it; recordId = null }, onSettings = onSettings,
                     close = { scope.launch { menus.show(HomeMenu.Closed) } }) {
                     val taskProjection by vm.conversationBySession.collectAsStateWithLifecycle()
