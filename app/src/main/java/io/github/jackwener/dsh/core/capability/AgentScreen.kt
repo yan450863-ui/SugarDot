@@ -440,8 +440,7 @@ class AgentScreen @Inject constructor(
             if (slots[key(sessionId)] !== slot || !slot.valid() || slot.displayId != displayId ||
                 slot.userTookOver != manual || slot.handedOver != null || displayOff(state(displayId))) return@withContext false
             touch(sessionId)
-            slot.service.exec(command, 3000L + duration).substringBefore('
-') == "0"
+            slot.service.exec(command, 3000L + duration).substringBefore('\n') == "0"
         }
     }
 
