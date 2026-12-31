@@ -139,17 +139,21 @@ partial class Bridge {
     static Card Block(Control parent,int x,int y,int width,int height){
         var c=new Card();c.SetBounds(x,y,width,height);parent.Controls.Add(c);return c;
     }
-    static void Glyph(Control parent,int x,int y,int type,int size=42){
+    static void ProductIcon(Control parent,string name,string file,int y){
+        var icon=new PictureBox{AccessibleName=name,BackColor=Color.White,SizeMode=PictureBoxSizeMode.Zoom};
+        using(var img=Image.FromFile(Path.Combine(Runtime,file)))icon.Image=new Bitmap(img);
+        icon.Disposed+=(s,e)=>icon.Image.Dispose();
+        icon.SetBounds(16,y,42,42);parent.Controls.Add(icon);
+    }
+    static void Glyph(Control parent,int x,int y,int type,int size){
         var logo=new Panel{BackColor=Color.White};logo.SetBounds(x,y,size,size);parent.Controls.Add(logo);
-        Color color=new[]{Color.FromArgb(33,67,103),Color.FromArgb(48,97,218),Color.FromArgb(38,104,209),Color.FromArgb(126,84,193),Color.FromArgb(14,137,117)}[type];
+        Color color=new[]{Color.FromArgb(38,104,209),Color.FromArgb(126,84,193),Color.FromArgb(14,137,117)}[type];
         logo.Paint+=(s,e)=>{
             var g=e.Graphics;g.ScaleTransform(logo.Width/42f,logo.Height/42f);Tile(g,new Rectangle(0,0,42,42),Color.FromArgb(23,color),13);
             using(var pen=new Pen(color,2.1f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
-                if(type==0){g.DrawLines(pen,new[]{new Point(11,15),new Point(17,21),new Point(11,27)});g.DrawLine(pen,20,27,31,27);}
-                if(type==1){g.DrawPolygon(pen,new[]{new Point(21,10),new Point(32,17),new Point(32,26),new Point(21,32),new Point(10,26),new Point(10,17)});g.DrawLine(pen,10,17,21,23);g.DrawLine(pen,21,23,32,17);g.DrawLine(pen,21,23,21,31);}
-                if(type==2){g.DrawPolygon(pen,new[]{new Point(10,13),new Point(18,13),new Point(21,16),new Point(32,16),new Point(32,29),new Point(10,29)});g.DrawLine(pen,10,20,32,20);}
-                if(type==3){g.DrawRectangle(pen,10,12,22,15);g.DrawLine(pen,21,27,21,31);g.DrawLine(pen,16,31,26,31);}
-                if(type==4){g.DrawEllipse(pen,10,11,22,8);foreach(int yy in new[]{15,21}){g.DrawLine(pen,10,yy,10,yy+6);g.DrawLine(pen,32,yy,32,yy+6);g.DrawArc(pen,10,yy+2,22,8,0,180);}}
+                if(type==0){g.DrawPolygon(pen,new[]{new Point(10,13),new Point(18,13),new Point(21,16),new Point(32,16),new Point(32,29),new Point(10,29)});g.DrawLine(pen,10,20,32,20);}
+                if(type==1){g.DrawRectangle(pen,10,12,22,15);g.DrawLine(pen,21,27,21,31);g.DrawLine(pen,16,31,26,31);}
+                if(type==2){g.DrawEllipse(pen,10,11,22,8);foreach(int yy in new[]{15,21}){g.DrawLine(pen,10,yy,10,yy+6);g.DrawLine(pen,32,yy,32,yy+6);g.DrawArc(pen,10,yy+2,22,8,0,180);}}
             }
         };
     }
@@ -167,7 +171,8 @@ partial class Bridge {
 
         var hosts=Block(panel,18,64,560,134);
         hosts.Paint+=(s,e)=>e.Graphics.DrawLine(Pens.WhiteSmoke,18,hosts.Height/2,hosts.Width-18,hosts.Height/2);
-        Glyph(hosts,16,12,0);Glyph(hosts,16,79,1);
+        ProductIcon(hosts,"Codex","codex.png",12);
+        ProductIcon(hosts,"DSH NEXT","dsh-next.png",79);
         Caption(hosts,"Codex",72,7,144,26,11,ink,true);
         codex=Caption(hosts,"",72,34,298,24,9,gray);
         desktopLink=ActionButton(hosts,"重启接入",374,15,100,OpenDesktop);
@@ -185,7 +190,7 @@ partial class Bridge {
         };
         string[] names={"文件共享","电脑工具","模型共享"};
         for(int i=0;i<3;i++){
-            int y=i*54;Glyph(share,19,y+9,i+2,36);
+            int y=i*54;Glyph(share,19,y+9,i,36);
             Caption(share,names[i],72,y+8,152,38,10.5f,ink,true);
         }
         ActionButton(share,"打开目录",266,9,100,()=>OpenDir(shareFolder));
