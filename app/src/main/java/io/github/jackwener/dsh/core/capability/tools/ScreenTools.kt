@@ -237,7 +237,7 @@ class ScreenTools @Inject constructor(
     }
 
     @androidx.annotation.RequiresApi(34)
-    private suspend fun <T> withEditor(call: CallContext, owner: BackgroundIme.Owner, action: suspend (BackgroundIme) -> T?): T? {
+    private suspend fun <T> withEditor(call: CallContext, owner: BackgroundIme.Owner, activate: (suspend () -> Boolean)? = null, action: suspend (BackgroundIme) -> T?): T? {
         val service = svc()
         fun connection() = BackgroundIme.current(service)?.takeIf { it.owner == owner }
         connection()?.let { return action(it) }
@@ -245,7 +245,9 @@ class ScreenTools @Inject constructor(
                 it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
             } || service.snapshot().nodes.any { it.isEditable && it.isFocused }) return null
         return agent.withEditorFocus(call.sessionId, owner.display) {
+            if (connection() == null && activate != null && !activate()) return@withEditorFocus null
             val ime = DiveWait(service.diveSignals).until(1050, 75, ::connection) { it != null }
+            android.util.Log.i("DiveEditor", "bound=${ime != null}")
             if (ime == null) null else action(ime)
         }
     }
@@ -876,7 +878,15 @@ class ScreenTools @Inject constructor(
                     if (!allowIme()) return ToolResult.error("isolated_input_unavailable", "No independent local keyboard. Do not switch screens or use the clipboard.")
                     val owner = BackgroundIme.Owner(d, window, pkg)
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
-                    val out = withEditor(call, owner) { ime ->
+                    val field = lines.singleOrNull { line ->
+                        line.text in setOf("输入消息", "输入信息", "Type a message") &&
+                            line.x in size.widthPixels / 5..size.widthPixels * 3 / 4 && line.y > size.heightPixels / 2 &&
+                            lines.any { ScreenDecision.plainSend(it.text) && it.x > size.widthPixels * 3 / 4 &&
+                                kotlin.math.abs(it.y - line.y) <= size.widthPixels / 22 }
+                    }
+                    val out = withEditor(call, owner, activate = {
+                        field == null || sameWindow(service.snapshot(d)) && touch(call, t, field.x, field.y)
+                    }) { ime ->
                         if (ime === previousIme) return@withEditor null
                         ime.write(service, owner, text, append, null, hint) {
                             allowIme() && service.snapshot(d).let { page -> page.windowId == window && page.packageName == pkg &&

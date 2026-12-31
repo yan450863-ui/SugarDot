@@ -278,7 +278,9 @@ class ShellUserService : IShellService.Stub() {
             editorDisplay = displayId
             editorUntil = now + 1800
             taskManager.javaClass.getMethod("focusTopTask", Int::class.java).invoke(taskManager, displayId)
-            focusedDisplay() == displayId
+            val focused = focusedDisplay()
+            Log.i("DiveEditor", "requested=$displayId focused=$focused")
+            focused == displayId
         } else {
             if (editorDisplay != displayId) return false
             editorUntil = 0
