@@ -3,17 +3,22 @@ package io.github.jackwener.dsh.core.capability
 internal object ScreenDecision {
     private val payment = Regex("支付|付款|转账|下单|购买|汇款|扣款|发红包|发送红包|\\b(pay|purchase|transfer|buy|checkout)\\b", RegexOption.IGNORE_CASE)
     private val credentials = Regex("密码|验证码|口令|\\b(password|passcode|otp|pin)\\b", RegexOption.IGNORE_CASE)
-    private val irreversible = Regex("删除|清空|注销|移除|卸载|发送|发布|发表|提交订单|\\b(delete|erase|remove|uninstall|send|publish)\\b", RegexOption.IGNORE_CASE)
+    private val chatAction = Regex("""发送|\bsend\b""", RegexOption.IGNORE_CASE)
+    private val irreversible = Regex("删除|清空|注销|移除|卸载|发布|发表|提交订单|\\b(delete|erase|remove|uninstall|publish)\\b", RegexOption.IGNORE_CASE)
 
-    fun takeover(label: String?, password: Boolean = false): String? {
+    fun takeover(label: String?, password: Boolean = false, includeChat: Boolean = true): String? {
         val text = label.orEmpty().trim()
         return when {
             password || credentials.containsMatchIn(text) -> "login"
             payment.containsMatchIn(text) -> "payment"
-            plainSend(text) || irreversible.containsMatchIn(text) || OutwardAction.matches(text) -> "other"
+            irreversible.containsMatchIn(text) || OutwardAction.matches(text, includeChat) ||
+                includeChat && (plainSend(text) || chatAction.containsMatchIn(text)) -> "other"
             else -> null
         }
     }
+
+    fun tapTakeover(label: String?, password: Boolean = false) =
+        takeover(label, password, includeChat = false)
 
     // A native label and its accessibility description can differ by a role suffix.
     // Match the entire value. A recipient, count, payment or other extra words are not a role.
@@ -42,10 +47,12 @@ internal object ScreenDecision {
         actionLabel: String?,
     ): Boolean {
         if (password || !field.editable || field.system || "disabled" in field.flags) return false
+        if (!searchOnly) return listOfNotNull(field.desc, hint, actionLabel).none {
+            takeover(it) in listOf("login", "payment")
+        }
         if (elements.any { plainSend(it.text) || plainSend(it.desc) || id(it.resId) in sendIds }) return false
         val metadata = listOfNotNull(field.resId?.substringAfterLast('/'), field.cls, field.desc, hint, actionLabel)
         if (metadata.any { sensitiveField.containsMatchIn(it) || takeover(it) != null }) return false
-        if (!searchOnly) return true
         if (!actionLabel.isNullOrBlank() && !searchLabel(actionLabel)) return false
         return id(field.resId) in searchIds || field.cls in setOf("SearchView", "SearchAutoComplete", "SearchEditText") ||
             searchLabel(hint) || (field.desc != field.text && searchLabel(field.desc))

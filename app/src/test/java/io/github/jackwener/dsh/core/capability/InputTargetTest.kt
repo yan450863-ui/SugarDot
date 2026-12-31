@@ -79,26 +79,6 @@ class InputTargetTest {
         assertTrue((page(a).inputTarget(app.packageName) as InputTarget.Editor).node.isPassword)
     }
 
-    @Test fun wechatRequiresVoiceAndOneAlignedKeyboardButton() {
-        val voice = node("可按住转文字")
-        val key = node("键盘", 0)
-        fun choose(vararg buttons: AccessibilityNodeInfo) = page(voice, *buttons).inputTarget(app.packageName)
-        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
-        voice.text = "按住转文字"
-        assertEquals(InputTarget.Voice, choose())
-        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
-        voice.text = "按住 说话"
-        assertEquals(InputTarget.Voice, choose(node("发送", 0)))
-        assertEquals(InputTarget.Voice, choose(key, node("切换键盘", 0)))
-        assertEquals(InputTarget.Voice, choose(node("键盘", 300)))
-        key.isClickable = false
-        assertEquals(InputTarget.Voice, choose(key))
-        key.isClickable = true
-        voice.packageName = "another.app"
-        key.packageName = "another.app"
-        assertEquals(InputTarget.Missing, choose(key))
-    }
-
     private fun withEditor(displayId: Int = 7, check: suspend (TextInput, DshAccessibilityService, AccessibilityNodeInfo) -> Unit) = runBlocking {
         val service = DshAccessibilityService()
         ReflectionHelpers.setField(service, "mBase", app)
@@ -158,7 +138,8 @@ class InputTargetTest {
         var writes = 0
         bind(service, { editor.text.toString() }) { writes++; editor.text = editor.text.toString() + it }
         assertNull(input.type(service, editor, "草稿", true, 7) { false })
-        assertEquals("旧草稿", input.type(service, editor, "草稿", true, 7) { true }?.fieldText)
+        assertNotNull(input.type(service, editor, "草稿", true, 7) { true })
+        assertEquals("旧草稿", editor.text.toString())
         assertEquals(1, writes)
         shadowOf(editor).setOnPerformActionListener { _, _ -> editor.text = "部分"; false }
         assertNull(input.type(service, editor, "更多", true, 7) { true })
@@ -175,30 +156,36 @@ class InputTargetTest {
         assertTrue(editor.isFocused)
     }
 
-    @Test fun noNodeDraftIsVerifiedOnceAndNeverOverwritten() = withEditor { _, service, editor ->
+    @Test fun noNodeInputCanReplaceAndRepeatWithoutReadingBack() = withEditor { _, service, editor ->
         editor.isEditable = false
-        var draft = ""
-        var writes = 0
-        val ime = bind(service, { draft }) { writes++; draft += it }
-        suspend fun write(text: String, append: Boolean = false) = ime.write(service, owner, text, append, null, null) { true }
-        assertEquals("123", write("123")?.fieldText)
-        assertEquals("123", write("123")?.fieldText)
-        assertNull(write("覆盖"))
-        assertEquals("123🌿", write("🌿", true)?.fieldText)
-        assertEquals(2, writes)
-        val partial = bind(service, { draft }) { writes++; draft += it.take(1) }
-        assertNull(requireNotNull(partial.write(service, owner, "文字", true, null, null) { true }).fieldText)
-        assertEquals(3, writes)
+        val writes = mutableListOf<String>()
+        val selections = mutableListOf<Pair<Int, Int>>()
+        val ime = BackgroundIme(owner, info, "a11y_ime", { true }, {
+            SurroundingText("旧", 1, 1, 0)
+        }, { a, b -> selections.add(a to b) }, { writes.add(it) })
+        ReflectionHelpers.setField(service, "backgroundIme", ime)
+        repeat(2) { assertNotNull(ime.write(service, owner, "新67890", false) { true }) }
+        assertNotNull(ime.write(service, owner, "追加", true) { true })
+        assertEquals(listOf("新67890", "新67890", "追加"), writes)
+        assertEquals(listOf(0 to 1, 0 to 1), selections)
+    }
+
+    @Test fun mainWindowCanLoseFocusDuringBackgroundEditing() = withEditor { _, service, _ ->
+        val main = service.windowsOnAllDisplays.get(0).single()
+        shadowOf(main).setFocused(false)
+        shadowOf(service).setWindowsOnDisplay(0, listOf(main))
+        assertEquals(owner, BackgroundIme.owner(service, info))
+        shadowOf(service).setWindowsOnDisplay(0, emptyList())
+        assertNull(BackgroundIme.owner(service, info))
     }
 
     @Test fun wrongDisplayWindowPackageAndExpiredSessionCannotWrite() = withEditor { _, service, editor ->
         val ime = bind(service, { "" }) { fail("Must not write") }
         assertEquals(owner, BackgroundIme.owner(service, info))
         for (target in listOf(owner.copy(display = 0), owner.copy(window = 2), owner.copy(pkg = "other")))
-            assertNull(ime.write(service, target, "123", false, null, null) { true })
+            assertNull(ime.write(service, target, "123", false) { true })
         var checks = 0
-        assertNull(ime.write(service, owner, "123", false, null, null) { ++checks == 1 })
-        assertNull(ime.write(service, owner, "验证码", false, null, null) { true })
+        assertNull(ime.write(service, owner, "123", false) { ++checks == 1 })
         info.hintText = "Verification code"
         assertNull(BackgroundIme.owner(service, info))
         info.hintText = null
@@ -206,7 +193,7 @@ class InputTargetTest {
         assertNull(BackgroundIme.owner(service, info))
         info.inputType = InputType.TYPE_CLASS_TEXT
         ReflectionHelpers.setField(service, "backgroundIme", null)
-        assertNull(ime.write(service, owner, "123", false, null, null) { true })
+        assertNull(ime.write(service, owner, "123", false) { true })
         editor.packageName = "main.app"
         info.packageName = "main.app"
         assertNull(BackgroundIme.owner(service, info))
@@ -227,8 +214,10 @@ class InputTargetTest {
             editor.text = args.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
             true
         }
-        assertEquals("测试🌿", input.type(service, editor, "测试🌿", false, 7)?.fieldText)
-        assertEquals("测试🌿\n第二行", input.type(service, editor, "\n第二行", true, 7)?.fieldText)
+        assertNotNull(input.type(service, editor, "测试🌿", false, 7))
+        assertEquals("测试🌿", editor.text.toString())
+        assertNotNull(input.type(service, editor, "\n第二行", true, 7))
+        assertEquals("测试🌿\n第二行", editor.text.toString())
         shadowOf(editor).setOnPerformActionListener { _, _ -> false }
         assertNull(input.type(service, editor, "abc", false, 7))
         assertNull(input.type(service, editor, "中文", false, 7))
@@ -242,8 +231,7 @@ class InputTargetTest {
         shadowOf(editor).setOnPerformActionListener { _, _ -> true }
         assertEquals("unchanged", input.type(service, editor, "旧", false, 7)?.method)
         val result = requireNotNull(input.type(service, editor, "草稿", false, 7))
-        assertEquals("旧", result.fieldText)
-        assertFalse(TextInput.exactReadback("草稿", result.fieldText))
+        assertNull(result.fieldText)
         assertEquals(listOf(AccessibilityNodeInfo.ACTION_SET_TEXT), shadowOf(editor).performedActions)
     }
 

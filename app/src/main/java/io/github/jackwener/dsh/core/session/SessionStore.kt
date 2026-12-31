@@ -201,7 +201,6 @@ class SessionStore @Inject constructor(
     private class LocalDispatch {
         val lock = Mutex()
         val stopEpoch = AtomicLong()
-        val chatSend = ChatSendGate()
         @Volatile var cancelling = false
         @Volatile var engineIdle = false
         @Volatile var noticesDrained = CompletableDeferred<Unit>()
@@ -1401,16 +1400,6 @@ class SessionStore @Inject constructor(
 
     internal suspend fun allowsDeviceMutation(sessionId: String): Boolean =
         currentPermission(rootOf(sessionId)) != PermissionPreset.ReadOnly
-
-    internal suspend fun pendingChatSend(id: String): ChatSendGate.Request? {
-        val local = localDispatch[id] ?: return null
-        val attempt = attempts[id] ?: return null
-        val row = dao.get(id) ?: return null
-        if (row.parentId != null || row.hostId != null || row.ruleId != null) return null
-        return local.chatSend.pending(currentPermission(id)) {
-            if (local.cancelling || id in deletedIds || attempts[id] != attempt) null else states[id]?.value
-        }
-    }
 
     private suspend fun sendPreset(sdk: JsonRpcPeer, sessionId: String, preset: PermissionPreset): Boolean = try {
         val result = withTimeoutOrNull(5_000) {

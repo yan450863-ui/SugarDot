@@ -2,6 +2,11 @@ package io.github.jackwener.dsh.feature.conversation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.DisposableEffect
+import android.graphics.PointF
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -75,9 +80,7 @@ private fun rememberAgentFrame(vm: HomeViewModel, displayId: Int, maxWidth: Int)
     }
 }
 
-/**
- * The frame expands in place. Viewer gestures change the local image transform only.
- */
+
 @Composable
 fun AgentPreview(vm: HomeViewModel, displayId: Int) {
     val c = Dsh.colors
@@ -86,14 +89,53 @@ fun AgentPreview(vm: HomeViewModel, displayId: Int) {
     var busy by remember(displayId) { mutableStateOf(false) }
     val animation = Modifier.animateContentSize()
     val viewerHeight = (LocalConfiguration.current.screenHeightDp * .46f).coerceIn(120f, 460f).dp
-    BackHandler(open) { open = false }
+    var control by remember(displayId) { mutableStateOf(false) }
+    val session = remember(displayId) { vm.id }
+    fun finish() {
+        if (control) vm.previewControl(session, displayId, false)
+        control = false
+    }
+    DisposableEffect(displayId) { onDispose { finish() } }
+    BackHandler(open) { if (control) finish() else open = false }
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(Radius.md)
         .background(c.bgModule).then(animation).padding(8.dp)) {
         if (open) {
-            ReadOnlyAgentImage(frame, waiting, Modifier.fillMaxWidth().height(viewerHeight))
+            val area = Modifier.fillMaxWidth().height(viewerHeight)
+            if (!control || frame == null) ReadOnlyAgentImage(frame, waiting, area)
+            else Image(frame, stringResource(R.string.agent_preview_control), area.pointerInput(displayId, frame.width, frame.height, busy) {
+                if (busy) return@pointerInput
+                val scale = minOf(size.width.toFloat() / frame.width, size.height.toFloat() / frame.height)
+                val w = frame.width * scale
+                val h = frame.height * scale
+                fun point(pos: Offset) = PointF((pos.x - (size.width - w) / 2) / w, (pos.y - (size.height - h) / 2) / h)
+                awaitEachGesture {
+                    val first = awaitFirstDown()
+                    val start = point(first.position)
+                    if (start.x !in 0f..1f || start.y !in 0f..1f) return@awaitEachGesture
+                    first.consume()
+                    while (true) {
+                        val last = awaitPointerEvent().changes.singleOrNull() ?: return@awaitEachGesture
+                        if (last.isConsumed || last.id != first.id) return@awaitEachGesture
+                        last.consume()
+                        if (last.pressed) continue
+                        val elapsed = (last.uptimeMillis - first.uptimeMillis).toInt()
+                        val tap = (last.position - first.position).getDistance() < viewConfiguration.touchSlop
+                        val ms = if (tap && elapsed < viewConfiguration.longPressTimeoutMillis) 0 else elapsed.coerceIn(50, 3000)
+                        busy = true
+                        vm.previewTouch(displayId, start, if (tap) start else point(last.position), ms) { ok ->
+                            busy = false
+                            if (!ok) finish()
+                        }
+                        break
+                    }
+                }
+            }, contentScale = ContentScale.Fit)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                DButton(stringResource(R.string.agent_preview_close), { open = false }, variant = BtnVariant.Outline)
-                DButton(stringResource(R.string.agent_preview_take_over), {
+                DButton(stringResource(if (control) R.string.agent_preview_finish else R.string.agent_preview_control), {
+                    if (control) finish() else control = vm.previewControl(session, displayId, true)
+                }, enabled = !busy && (control || frame != null), variant = BtnVariant.Outline)
+                if (!control) DButton(stringResource(R.string.agent_preview_close), { open = false }, variant = BtnVariant.Outline)
+                if (!control) DButton(stringResource(R.string.agent_preview_take_over), {
                     busy = true
                     vm.takeOverAgentScreen { ok -> busy = false; if (ok) open = false }
                 }, enabled = !busy)

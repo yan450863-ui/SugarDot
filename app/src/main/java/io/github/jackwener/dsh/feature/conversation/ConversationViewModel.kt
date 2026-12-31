@@ -617,6 +617,13 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun previewControl(session: String, display: Int, enabled: Boolean) = agentScreen.previewControl(session, display, enabled)
+
+    fun previewTouch(display: Int, from: android.graphics.PointF, to: android.graphics.PointF, ms: Int,
+                     done: (Boolean) -> Unit) = viewModelScope.launch {
+        done(runCatching { agentScreen.previewTouch(id, display, from, to, ms) }.getOrDefault(false))
+    }
+
     /** 我来接管: the agent screen's app moves to the user's screen; the agent stops acting there until the user writes. */
     fun takeOverAgentScreen(onDone: (Boolean) -> Unit) = viewModelScope.launch { onDone(agentScreen.handToUser(id, byUser = true) != null) }
 

@@ -441,7 +441,7 @@ class CapabilityHub @Inject constructor(
                 "Still waiting for the user to $waiting after ${budgetMs / 1000}s, so the call was cancelled and nothing was done. " +
                     "Call the tool again when the user is ready, or tell them what is needed.")
             else if (group == ToolGroup.Screen && tool.risk != Risk.read)
-                ToolResult.error("result_unknown", "Screen action timed out. Verify the result by reading only. Never resend.")
+                ToolResult.error("result_unknown", "Screen action timed out. Result unknown.")
             else ToolResult.error(if (name in RECOVERABLE_WRITES) "result_unknown" else "timeout", "The step did not finish within ${budgetMs / 1000}s and was cancelled. " +
                 "Check the current state (e.g. screen_read / device_status) before retrying.")
         }
