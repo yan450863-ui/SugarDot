@@ -1,0 +1,91 @@
+--- a/@deepseek-ai/dsh-util-time/lib/index.js
++++ b/@deepseek-ai/dsh-util-time/lib/index.js
+@@ -1,4 +1,12 @@
+-import { Temporal } from "@js-temporal/polyfill";
+-import rrulePackage from "rrule";
++import { createRequire } from "node:module";
++const require = createRequire(import.meta.url);
++let temporal;
++function getTemporal() {
++	return temporal ??= require("@js-temporal/polyfill").Temporal;
++}
++let rrule;
++function getRRule() {
++	return rrule ??= require("rrule");
++}
+ //#region lib/types/instant.js
+ /**
+@@ -62 +70,2 @@
+-function plainDateTime(time) {
++function plainDateTime(time) {
++	const Temporal = getTemporal();
+@@ -226 +235,2 @@
+-function resolveLocalInstant(time, timeZone) {
++function resolveLocalInstant(time, timeZone) {
++	const Temporal = getTemporal();
+@@ -364 +374,2 @@
+-function localDate(epoch, timeZone) {
++function localDate(epoch, timeZone) {
++	const Temporal = getTemporal();
+@@ -632 +643,2 @@
+-function nextCronTarget(parsed, timeZone, floor) {
++function nextCronTarget(parsed, timeZone, floor) {
++	const Temporal = getTemporal();
+@@ -673 +685,2 @@
+-function latestCronOccurrence(parsed, timeZone, decision, savedTarget) {
++function latestCronOccurrence(parsed, timeZone, decision, savedTarget) {
++	const Temporal = getTemporal();
+@@ -777,3 +790,2 @@
+ }
+-const { Weekday, rrulestr } = rrulePackage;
+ /** Largest accepted COUNT; a longer finite recurrence uses UNTIL. */
+@@ -874 +886,2 @@
+-function basicTime(field, text) {
++function basicTime(field, text) {
++	const Temporal = getTemporal();
+@@ -1065 +1078,2 @@
+-function startDefaults(values, start) {
++function startDefaults(values, start) {
++	const { Weekday } = getRRule();
+@@ -1118 +1132,2 @@
+-function wallOf(epoch, timeZone) {
++function wallOf(epoch, timeZone) {
++	const Temporal = getTemporal();
+@@ -1122 +1137,2 @@
+-function instantOf(date, timeZone) {
++function instantOf(date, timeZone) {
++	const Temporal = getTemporal();
+@@ -1174 +1190,2 @@
+-function libraryRule(prepared, anchor) {
++function libraryRule(prepared, anchor) {
++	const { rrulestr } = getRRule();
+--- a/@deepseek-ai/dsh-schedule/lib/index.js
++++ b/@deepseek-ai/dsh-schedule/lib/index.js
+@@ -8,5 +8,10 @@
+ import { SessionId } from "@deepseek-ai/dsh-session";
+ import { SessionPersistenceNotFoundError } from "@deepseek-ai/dsh-session-persistence";
+-import { Temporal } from "@js-temporal/polyfill";
++import { createRequire } from "node:module";
++const require = createRequire(import.meta.url);
++let temporal;
++function getTemporal() {
++	return temporal ??= require("@js-temporal/polyfill").Temporal;
++}
+ import { Cron, MAX_FOUR_DIGIT_YEAR_MS, MIN_FOUR_DIGIT_YEAR_MS, RRule, canonicalizeTimeZone, formatFourDigitYearInstant, fourDigitYearEpoch, isFourDigitYearInstant, parseLocalCalendar, parseOffsetInstant, resolveLocalInstant } from "@deepseek-ai/dsh-util-time";
+ import { z as z$1 } from "zod";
+@@ -314 +319,2 @@
+-function localClockTime(value, selector) {
++function localClockTime(value, selector) {
++	const Temporal = getTemporal();
+@@ -521 +527,2 @@
+-function localDate(epoch, timeZone) {
++function localDate(epoch, timeZone) {
++	const Temporal = getTemporal();
+@@ -532 +539,2 @@
+-function nextMatchingTarget(time, timeZone, now, matches, afterDate) {
++function nextMatchingTarget(time, timeZone, now, matches, afterDate) {
++	const Temporal = getTemporal();
+@@ -1028 +1036,2 @@
+-function formatScheduleLocalTime(record, instant) {
++function formatScheduleLocalTime(record, instant) {
++	const Temporal = getTemporal();
