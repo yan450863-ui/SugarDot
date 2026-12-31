@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="multi_app_skill_trigger">Проверка связи между приложениями</string>
+    <string name="multi_app_skill_body">Попросите SugarDot проверить связь между приложениями и показать результат. После установки или принудительной остановки откройте приложение и повторите проверку. Встроенный загрузчик работает самостоятельно. Для загрузки через Jian App включите связь в обоих приложениях и предоставьте разрешение по запросу. Если оно истекло, продлите его в исходной задаче.</string>
     <string name="software_skill_book_title">Справочник навыков SugarDot</string>
     <string name="software_skill_book_count">Руководства и навыки: %1$d</string>
     <string name="software_skill_feature_guides">Как пользоваться функциями</string>
     <string name="software_skill_optional_guides">Навыки по запросу</string>
     <string name="software_skill_browser_guide_title">Чтение в Jian Browser</string>
     <string name="software_skill_browser_guide_body">Загружается при работе с браузером. Используйте тот же браузер, обновляйте устаревшие данные и проверяйте результат действия. Для снимка A/B нужно согласие. Выбор не разрешает действия. Проверьте снимок в черновике перед отправкой.</string>
-    <string name="software_skill_download_guide_title">Jian Downloader и фоновые задачи</string>
-    <string name="software_skill_download_guide_body">Отслеживайте текущую загрузку в фоновых задачах. Дождитесь завершения и проверьте путь к файлу. При неизвестном результате проверьте ту же задачу.</string>
+    <string name="software_skill_download_guide_title">Центр загрузок и задачи</string>
+    <string name="software_skill_download_guide_body">SugarDot загружает общедоступные файлы самостоятельно. Все загрузки доступны в настройках, а загрузки этого чата — в разделе задач. При неизвестном результате проверьте исходную задачу.</string>
     <string name="software_skill_search_guide_title">Веб-поиск</string>
     <string name="software_skill_search_guide_body">Включить или выключить веб-поиск можно в разделе «Настройки → Дополнительные модули». Поиск в интернете и по картинкам встроен и включён по умолчанию. Ключ не нужен. Нажмите на подпись к картинке, чтобы увидеть источник.</string>
     <string name="software_skill_switch">Включить: %1$s</string>
@@ -23,9 +25,9 @@
     <string name="software_skill_reason_unknown">Нужно проверить результат</string>
     <string name="software_skill_reason_no_progress">Операция не дала результата</string>
     <string name="software_skill_reason_tool_timeout">Истекло время выполнения</string>
-    <string name="software_skill_download_title">Загрузки браузера и ход выполнения</string>
-    <string name="software_skill_download_trigger">Запуск загрузки, проверка состояния или отсутствие поддержки</string>
-    <string name="software_skill_download_body">Следите за той же загрузкой в фоновых задачах. Убедитесь, что она завершена и путь к файлу получен. При необходимости запросите разрешение или предложите доступную ссылку для ручной загрузки.</string>
+    <string name="software_skill_download_title">Загрузка общедоступных файлов и её ход</string>
+    <string name="software_skill_download_trigger">Обнаружение общедоступного файла, запуск загрузки, проверка хода или разбор ошибки</string>
+    <string name="software_skill_download_body">По умолчанию SugarDot самостоятельно загружает общедоступные файлы. В разделе «Настройки → Центр загрузок» видны все загрузки. Там можно выбрать Jian App. В разделе «Задачи» справа видны загрузки только текущего чата. Проверяйте исходный downloadId в чате, где началась загрузка. Если результат неизвестен или время ожидания истекло, проверьте исходную задачу. Не отправляйте запрос повторно и не меняйте загрузчик. Повтор возможен только после подтверждённого сбоя. Сообщайте об успехе после завершения загрузки, когда известен путь к файлу.</string>
     <string name="software_skill_network_title">Диагностика сети браузера</string>
     <string name="software_skill_network_trigger">Браузер не подключился или истекло время ожидания</string>
     <string name="software_skill_network_body">Один раз проверьте страницу, чтобы отличить загрузку от сетевого сбоя. Продолжайте ждать при новых признаках загрузки. Повторите чтение один раз, когда связь восстановится. Сначала проверьте результат нажатия или отправки.</string>
@@ -35,7 +37,7 @@
     <string name="software_skill_handoff_title">Передача управления пользователю</string>
     <string name="software_skill_handoff_trigger">Инструмент требует входа, проверки или разрешения</string>
     <string name="software_skill_handoff_body">Передайте управление для входа, проверки или подтверждения. По надёжным данным диагностики различайте отсутствие системного разрешения, отсутствие подтверждения пользователя и запрет до выполнения. Если причина неизвестна, сообщите об этом. Остановитесь при отказе или запрете. Если результат неизвестен, проверьте его перед повторной попыткой.</string>
-    <string name="software_skill_reason_download">Загрузка или проверка состояния</string>
+    <string name="software_skill_reason_download">Загрузка файла или проверка статуса</string>
     <string name="software_skill_reason_timeout">Истекло время ожидания навигации</string>
     <string name="software_skill_reason_export">Нет доступа к папке экспорта</string>
     <string name="software_skill_reason_before_export">Первый завершённый экспорт или перенос файла</string>

@@ -32,7 +32,8 @@ private val projectCommand = Regex("""^\s*sugarapp\s+(?:doctor|inspect|init|chec
 private val skills = setOf(SUGARDIVE_SKILL, GIT_SKILL, GITHUB_SKILL, DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
 private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read", "browser_images", "browser_choose", "browser_screenshot")
 private val downloadActions = setOf("browser_download", "jian_download_status")
-private val downloadErrors = setOf("download_not_available", "download_unsupported", "jian_download_unavailable", "result_unknown", "timeout")
+private fun isDownloadError(error: String?): Boolean = error == "invalid_attachment_url" ||
+    error?.startsWith("download_") == true || error?.startsWith("jian_download_") == true
 private val exportActions = setOf("file_export_to_agent", "file_move_to_agent")
 private val handoffErrors = setOf("permission_missing", "waiting_for_user", "user_declined", "device_locked_timeout",
     "browser_manual_control", "app_in_use", "agent_display_off", "user_took_over", "not_authorized",
@@ -62,8 +63,8 @@ internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutco
     (tool.startsWith("browser_") && error in setOf("stale_snapshot", "stale_element", "stale_page", "browser_control_changed")) ||
         (tool.startsWith("file_") && error in setOf("path_unavailable", "wrong_file_type", "directory_unreadable", "file_unreadable")) ->
         SoftwareSkill("development", error.orEmpty())
-    (tool in browserActions && error == "download_unsupported") ||
-        (tool in downloadActions && (error == null || error in downloadErrors)) ->
+    ((tool in browserActions || tool in downloadActions) && isDownloadError(error)) ||
+        (tool in downloadActions && (error == null || error == "result_unknown" || error == "timeout")) ->
         SoftwareSkill(DOWNLOAD, error ?: "first:$tool")
     tool in browserActions && error in networkErrors ->
         SoftwareSkill(NETWORK, checkNotNull(error))
