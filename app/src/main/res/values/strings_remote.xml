@@ -5,6 +5,8 @@
     <string name="remote_intro">扫码、粘贴链接或用 SSH 登录</string>
     <string name="remote_scope_note">已配对的设备直接点名称连接。文件和电脑工具在本机对话右侧栏使用。</string>
     <string name="remote_scan_picture">从图片扫描配对码</string>
+    <string name="remote_choose_agent">选择助手</string>
+    <string name="remote_tools_retry">助手已连接，共享服务未连接。请刷新二维码后重扫。</string>
     <string name="remote_scan">扫码连接</string>
     <string name="remote_scan_prompt">请扫描糖点配对码或 DSH Web 登录码</string>
     <string name="remote_scan_camera">请允许相机权限后重新扫码</string>

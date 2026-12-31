@@ -293,7 +293,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.FunctionModels -> FunctionModelsSection(vm, addProvider, open,
                     FunctionModelGroup.entries.firstOrNull { it.name == function })
                 SettingsSection.Extensions -> io.github.jackwener.dsh.feature.extensions.ExtensionsSection(open, onTop)
-                SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
+                SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it); open(io.github.jackwener.dsh.nav.HomeRoute) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
                 SettingsSection.Usage -> MagpieUsageSection(usageInfo, { usageInfo = false })
                 SettingsSection.Privacy -> PrivacySettings(vm)
                 SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }

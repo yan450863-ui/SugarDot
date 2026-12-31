@@ -27,11 +27,11 @@ class DesktopDrawerTest {
             when (offset) {
                 0 -> DesktopReply(sessions = listOf(row("a"), row("codex:new")), next = 41)
                 41 -> DesktopReply(next = 83)
-                else -> DesktopReply(sessions = listOf(row("a"), row("b")))
+                else -> DesktopReply(sessions = listOf(row("a"), row("b").copy(updated = 999)))
             }
         }
         assertEquals(listOf(0, 41, 83), calls)
-        assertEquals(listOf("a", "b"), rows.map { it.id })
+        assertEquals(listOf("b", "a"), rows.map { it.id })
         assertEquals(listOf("demo", "demo"), rows.map { it.project })
     }
 

@@ -214,7 +214,7 @@ internal fun SessionDrawer(
             Row(Modifier.padding(vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clip(Radius.lg).background(c.floating),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Bridge conversations must use the same phone attachment flow from both new-chat buttons.
-                val bridge = desktop?.takeUnless { it.web }?.takeIf { (it.connection as? RemoteState.Connected)?.desktop == true }
+                val bridge = desktop?.takeUnless { it.web }
                 Row(Modifier.weight(1f).heightIn(min = 52.dp).pressable({
                     when {
                         bridge == null -> onNew()

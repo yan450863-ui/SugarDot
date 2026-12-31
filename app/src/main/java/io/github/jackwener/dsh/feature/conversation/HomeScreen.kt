@@ -180,7 +180,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
     val desktop = hosts.firstOrNull { it.id == host && (it.desktopBridge || it.webHost) }
     val browser = remember(desktop?.id) { DesktopBrowse() }
-    val inDesktop = desktop != null && (desktop.webHost || browser.id != null)
+    val inDesktop = desktop != null && (desktop.webHost || !browser.phoneChat)
     fun showDesktop(row: DesktopRow) {
         if (desktop == null) return
         focusManager.clearFocus()
@@ -200,7 +200,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
         desktop?.let { vm.selectDesktop(it, null) }
     }
     LaunchedEffect(desktop?.id) {
-        desktop ?: return@LaunchedEffect
+        if (desktop?.webHost != true) return@LaunchedEffect
         val saved = vm.desktopSession(desktop) ?: return@LaunchedEffect
         if (!browser.navigated) {
             browser.restore(saved)
@@ -255,8 +255,8 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
         }
         hadRightDrawer = rightActive
     }
-    BackHandler(inDesktop && browser.id != null && !leftActive && !rightActive) {
-        leaveDesktop()
+    BackHandler(inDesktop && (browser.id != null || desktop?.webHost == false) && !leftActive && !rightActive) {
+        if (browser.id != null) leaveDesktop() else vm.setWorkspace(null)
     }
     BackHandler(rightActive) {
         if (inDesktop) scope.launch { menus.show(HomeMenu.Closed) }
@@ -279,10 +279,11 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         io.github.jackwener.dsh.core.session.PanelSession.leftApp(context, vm.id.takeIf { !inDesktop && !vm.conversation.value.isEmpty })
     }
-    val webFeed = desktop?.takeIf { it.webHost }?.let { selected ->
+    val desktopFeed = desktop?.let { selected ->
         rememberDesktopDrawer(vm, selected, remoteStates[selected.id] ?: RemoteState.Idle,
-            browser, leftActive || browser.id == null, ::showDesktop)
+            browser, leftActive || (inDesktop && browser.id == null), ::showDesktop)
     }
+    val webFeed = desktopFeed?.takeIf { it.web }
     CapsulePreviewHost {
         HomeMenus(menus, leftActive, rightActive, detailView == SessionView.Details,
             dismissLayer = drawerLayer::dismiss,
@@ -306,11 +307,11 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                         onNew = {
                             if (webFeed != null) webFeed.create("dsh")
                             else if (host == null || hosts.any { it.id == host && !it.webHost }) {
-                                leaveDesktop(); vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) }
+                                leaveDesktop(); browser.phoneChat = true; vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) }
                             }
                         },
                         onTemporary = if (local) ({ vm.openTemporary(); scope.launch { menus.show(HomeMenu.Closed) } }) else null,
-                        onOpen = { leaveDesktop(); vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
+                        onOpen = { leaveDesktop(); browser.phoneChat = true; vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
                         onSettings = { section -> scope.launch { menus.show(HomeMenu.Closed) }; onSettings(section) },
                         onRename = vm::rename, onPin = vm::pin, onMove = vm::moveSessionToProject, onArchive = vm::archive, onDelete = vm::delete,
                         projectIndex = projectIndex.takeIf { local },
@@ -321,15 +322,12 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                         },
                         onCreateProject = createProject.takeIf { local },
                         projectFeedback = { if (local) projectFeedback() },
-                        desktop = webFeed ?: desktop?.let { selected ->
-                            rememberDesktopDrawer(vm, selected, remoteStates[selected.id] ?: RemoteState.Idle,
-                                browser, leftActive, ::showDesktop)
-                        },
+                        desktop = desktopFeed,
                         workspaceId = host,
                         hosts = hosts,
                         remoteStates = remoteStates,
                         onSwitchWorkspace = { target ->
-                            if (target != host) browser.select(null)
+                            browser.select(null)
                             vm.setWorkspace(target)
                         },
                         onDisconnectHost = { id ->
@@ -390,7 +388,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 }
                 DesktopPane(vm, desktop, remoteStates[desktop.id] ?: RemoteState.Idle, browser,
                     onMenu = { reveal(HomeMenu.Left) }, onPanel = { reveal(HomeMenu.Right) },
-                    drawerOpen = leftActive || rightActive, webFeed = webFeed)
+                    drawerOpen = leftActive || rightActive, feed = desktopFeed)
             } else if (host != null && hosts.none { it.id == host }) {
                 DesktopEmpty(stringResource(R.string.loading), Modifier.fillMaxSize())
             } else if (temporary != null) androidx.compose.runtime.key(temporary) {

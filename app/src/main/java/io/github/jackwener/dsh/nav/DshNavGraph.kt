@@ -139,6 +139,7 @@ internal fun NavHostController.openHomeShortcut(section: String?) {
 /** Return to the existing guide/about page when following its reciprocal link. */
 internal fun NavHostController.openFromSection(entry: NavBackStackEntry, from: SettingsSection, target: Route) {
     if (currentBackStackEntry?.id != entry.id) return
+    if (target == HomeRoute) return toHome()
     if ((from == SettingsSection.About && target == SectionRoute(SettingsSection.GettingStarted)) ||
         (from == SettingsSection.GettingStarted && target == SectionRoute(SettingsSection.About))) {
         val previous = previousBackStackEntry
