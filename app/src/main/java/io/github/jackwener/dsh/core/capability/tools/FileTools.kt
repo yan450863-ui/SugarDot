@@ -23,6 +23,7 @@ import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.platform.IShellService
 import io.github.jackwener.dsh.core.platform.ShellFiles
 import io.github.jackwener.dsh.core.platform.DeviceShell
+import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -45,7 +46,11 @@ import javax.inject.Singleton
  * service instead ([PrivateStorage], ShellFiles), with the same limits and the same risk levels.
  */
 @Singleton
-class FileTools @Inject constructor(@ApplicationContext private val context: Context, private val device: DeviceShell) : ToolSet {
+class FileTools @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val device: DeviceShell,
+    private val workspaces: WorkspaceRepository,
+) : ToolSet {
     private val root: File = Environment.getExternalStorageDirectory()
 
     private fun need() { if (!hasAllFilesAccess(context)) throw PermissionMissingException("All files access") }
@@ -243,19 +248,26 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             }
         },
         object : Tool("file_read", ToolGroup.Files, Risk.read, false,
-            "Read text/SVG (GBK detected), image incl. HEIC, or text from PDF/docx/xlsx/pptx.$PRIVATE_NOTE", {
-                string("path", "", required = true)
+            "Read text (GBK detected), images incl. HEIC or PDF/docx/xlsx/pptx text. For visual checks of local PPTX, PDF or SVG use render=true. Use workspace=true for chat files.$PRIVATE_NOTE", {
+                string("path", "Shared storage path, or relative to the chat workspace with workspace=true", required = true)
+                bool("workspace", "Resolve inside the current chat workspace instead of /sdcard")
+                bool("render", "Return page images for PDF or approximate PPTX, or a rendered SVG. Omit for text/source.")
                 int("offset", "First line (0-based)")
                 int("limit", "Number of lines, default 400")
-                string("pages", "PDF only: page range like \"1-5\" (default the first 10 pages)")
+                string("pages", "1-based page or range like 2-4. Render defaults to page 1, up to 3 pages. PDF text defaults to 1-10.")
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = io {
-                val f = resolve(args.reqStr("path"))
-                if (!viaShell(f)) {
+                val path = args.reqStr("path")
+                val workspace = args.bool("workspace") == true
+                val f = if (workspace) {
+                    if (workspaces.binding(call.sessionId) == null) return@io ToolResult.error("workspace_unavailable", "No workspace bound to this chat.")
+                    workspaces.fileFor(call.sessionId, path)
+                } else resolve(path)
+                if (workspace || !viaShell(f)) {
                     if (!f.exists()) return@io ToolResult.error("path_unavailable", "File missing or inaccessible. Check its parent and storage access.")
                     if (!f.isFile) return@io ToolResult.error("wrong_file_type", "This path is not a regular file. List its parent first.")
                     if (!f.canRead()) return@io ToolResult.error("file_unreadable", "File access denied. Check storage access or share a readable copy.")
-                    return@io read(Src(f.extension, f.length(), f.describe(), { f.inputStream() }, { f }), args)
+                    return@io read(Src(f.extension, f.length(), if (workspace) path else f.describe(), { f.inputStream() }, { f }), args)
                 }
                 val svc = shell()
                 val row = svc.fsStat(f.path)?.let { ShellFiles.parseRow(it) }
@@ -280,6 +292,18 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                 val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: ""
                 val off = (args.int("offset") ?: 0).coerceAtLeast(0)
                 val lim = (args.int("limit") ?: 400).coerceIn(1, 4000)
+                if (args.bool("render") == true && ext in setOf("pdf", "pptx", "svg")) {
+                    val file = src.file()
+                    val range = pageRange(args.str("pages") ?: "1")
+                    try {
+                        return renderDocument(file, range.first, range.second) { charsetOf(src.open) }
+                    } catch (e: InvalidArgsException) {
+                        throw e
+                    } catch (_: Exception) {
+                        val fallback = Src(ext, src.size, src.described, { file.inputStream() }, { file })
+                        return read(fallback, JsonObject(args - "render")).prependText("Preview unavailable. Text only, layout unverified.")
+                    }
+                }
                 return when {
                     ext != "svg" && mime != "image/svg+xml" && (mime.startsWith("image/") || ext in setOf("heic", "heif", "avif")) -> {
                         val img = Images.downscale(src.file()) ?: return ToolResult.text("Image file (${mime.ifEmpty { ext }}), ${human(src.size)}, but Android could not decode it.")
@@ -299,7 +323,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     else -> {
                         val cs = charsetOf(src.open)
                         val lines = src.open().bufferedReader(cs).useLines { it.drop(off).take(lim + 1).toList() }
-                        val svgNote = if (ext == "svg" || mime == "image/svg+xml") "[SVG source text. This tool does not render or validate SVG. Open the file in the workspace preview for an image.]\n" else ""
+                        val svgNote = if (ext == "svg" || mime == "image/svg+xml") "[SVG source. Use render=true for an image.]\n" else ""
                         val note = svgNote + if (cs != Charsets.UTF_8) "[decoded as ${cs.name()}]\n" else ""
                         ToolResult.text(note + capChars(lines.take(lim).joinToString("\n"), off) + if (lines.size > lim) "\n… (more lines; use offset=${off + lim})" else "")
                     }

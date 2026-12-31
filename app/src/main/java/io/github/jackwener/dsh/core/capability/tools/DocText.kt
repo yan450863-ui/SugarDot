@@ -25,7 +25,7 @@ object DocText {
             val a = from.coerceIn(1, maxOf(n, 1)); val b = to.coerceIn(a, maxOf(n, 1))
             val text = PDFTextStripper().apply { startPage = a; endPage = b; sortByPosition = true }.getText(it).trim()
             val more = if (b < n) "; more pages: use pages=\"${b + 1}-${minOf(n, b + (b - a + 1))}\"" else ""
-            val scanned = if (text.isBlank()) " — no text layer (a scanned PDF); use screen tools on a viewer or ask the user" else ""
+            val scanned = if (text.isBlank()) " — no text layer (a scanned PDF). Use file_read with render=true" else ""
             return Extracted(text, "PDF, $n page(s), showing pages $a-$b$more$scanned")
         }
     }

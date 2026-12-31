@@ -6,6 +6,12 @@ import { readFileSync } from 'node:fs'
 import { screenSection, systemPromptSection, unattendedContext } from '../packages/plugin-guard/index.js'
 import { canvasSkill, temporaryVisualGuidance, visualSkill } from '../packages/prompts/reply-visual.js'
 
+test('workspace previews are advertised only with file_read', () => {
+  const tools = [{ name: 'file_read' }]
+  assert.match(systemPromptSection('zh-CN', tools), /workspace=true, render=true/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', []), /workspace=true, render=true/)
+})
+
 test('GitHub guide respects the scoped tool set and separates uploads from publication', () => {
   const all = ['github_release','browser_download','jian_download_status','linux_exec','browser_open'].map(name => ({ name }))
   const text = capabilityGuides(all).github
