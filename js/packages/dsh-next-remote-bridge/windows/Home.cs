@@ -169,7 +169,8 @@ partial class Bridge {
         hosts.Paint+=(s,e)=>e.Graphics.DrawLine(Pens.WhiteSmoke,18,hosts.Height/2,hosts.Width-18,hosts.Height/2);
         Glyph(hosts,16,12,0);Glyph(hosts,16,79,1);
         Caption(hosts,"Codex",72,7,144,26,11,ink,true);
-        codex=Caption(hosts,"",72,34,406,24,9,gray);
+        codex=Caption(hosts,"",72,34,298,24,9,gray);
+        desktopLink=ActionButton(hosts,"重启接入",374,15,100,OpenDesktop);
         desktop=Switch(hosts,"Codex",490,14,QuickCodex);
         Caption(hosts,"DSH NEXT",72,74,144,26,11,ink,true);
         dsh=Caption(hosts,"",72,101,288,24,9,gray);

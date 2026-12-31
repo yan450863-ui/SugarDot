@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.17")]
+[assembly: AssemblyVersion("1.13.0.18")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -34,7 +34,7 @@ partial class Bridge : ApplicationContext {
     readonly ContextMenuStrip devices=new ContextMenuStrip();
     ToolStripMenuItem codexDevices,dshMenu,lanMenu;
     bool firstRequest,dshTimeout;
-    Button desktop;
+    Button desktop, desktopLink;
     bool afterExit, writerConflict;
     DateTime lastReminder;
     string opening;
@@ -293,7 +293,7 @@ partial class Bridge : ApplicationContext {
     void Update(){
         if(joining && DateTime.UtcNow>deadline){joining=false;failure="桌面接入超时，请重试";}
         if(afterExit){
-            if(DateTime.UtcNow>deadline){afterExit=false;Show();}
+            if(DateTime.UtcNow>deadline){afterExit=false;failure="等待退出超时，请重试";Show();}
             else if(!DesktopRunning()){afterExit=false;StartDesktop();return;}
         }
         if(opening!=null){
@@ -320,11 +320,17 @@ partial class Bridge : ApplicationContext {
         bool pending=opening!=null || joining;
         bool running=child!=null;
         bool connected=running && status=="ready";
-        codex.Text=afterExit?"等待退出":pending?"正在接入 Codex 桌面":external?"请先关闭占用 2223 端口的旧服务":
-            failure!=""?failure:!running?"未连接":writerConflict?"对话正在使用，草稿已保留":
+        bool needsRestart=connected && !linked && terminalPort==0 && !pending && !afterExit && DesktopRunning();
+        bool problem=external || failure!="" || writerConflict || status=="busy" || status=="offline";
+        codex.Text=afterExit?"请完全退出 Codex，随后自动重开":pending?"正在接入 Codex 桌面…":
+            external?"端口 2223 被占用，请关闭旧服务":failure!=""?failure:!running?"未连接":
             status=="busy"?"端口被占用，正在重试":status=="offline"?"等待局域网连接":
-            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"已就绪")+" · "+online+" 台在线":"正在启动服务…";
-        codex.ForeColor=connected && !writerConflict && failure==""?Color.SeaGreen:gray;
+            writerConflict?(needsRestart?"对话被占用，需重启 Codex":"对话被占用，请先释放 · 草稿已保留"):
+            needsRestart?"桌面未接入，需重启 Codex · "+online+" 台在线":
+            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"手机服务已就绪")+" · "+online+" 台在线":"正在启动服务…";
+        codex.ForeColor=afterExit || pending?blue:problem?Color.Firebrick:needsRestart?Color.FromArgb(165,84,0):connected?Color.SeaGreen:gray;
+        desktopLink.Visible=afterExit || (connected && !linked && terminalPort==0 && !pending);
+        desktopLink.Text=afterExit?"取消等待":needsRestart?"重启接入":"接入桌面";
         desktop.Enabled=afterExit || (!pending && !external);
         desktop.Text=afterExit?"取消等待":pending?"正在连接…":running?"关闭连接":"启动连接";
         SetToggle(desktop,running || afterExit || pending);
@@ -481,11 +487,10 @@ partial class Bridge : ApplicationContext {
     void OpenDesktop(){
         if(afterExit){afterExit=false;Update();return;}
         if(!desktop.Enabled){Show();return;}
-        if(child!=null){Toggle();return;}
+        if(linked || child==null || status!="ready")return;
         failure="";if(!Directory.Exists(root)){Pick();if(!Directory.Exists(root))return;}
         if(DesktopRunning()){
-            string pluginNote="";
-            if(MessageBox.Show(panel,"请先保存工作，并在 10 分钟内完全退出 Codex。助手将自动重新打开并连接。"+pluginNote,title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+            if(MessageBox.Show(panel,"请保存工作，点击确定后在 10 分钟内完全退出 Codex。助手会自动重开 Codex 并接入桌面。",title,MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
             afterExit=true;deadline=DateTime.UtcNow.AddMinutes(10);Show();Update();return;
         }
         StartDesktop();
@@ -496,7 +501,7 @@ partial class Bridge : ApplicationContext {
         var info=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),"\""+Path.Combine(Runtime,"plugin","codex-host.js")+"\" --open-desktop "+opening){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Home};
         info.EnvironmentVariables.Remove("NODE_OPTIONS");info.EnvironmentVariables.Remove("NODE_PATH");
         info.EnvironmentVariables["SUGARDOT_INBOX"]=inbox;
-        try{Process.Start(info).Dispose();}catch(Exception e){opening=null;MessageBox.Show(panel,e.Message,title);}
+        try{Process.Start(info).Dispose();}catch(Exception e){opening=null;failure="启动 Codex 失败，请重试";MessageBox.Show(panel,e.Message,title);}
         Show();Update();
     }
     void OpenTerminal(){
@@ -536,13 +541,13 @@ partial class Bridge : ApplicationContext {
             if(ReceiveInvite(e.Data))return;
             var parts=e.Data.Split(':');if(parts.Length!=2)return;
             if(parts[0]=="linked" || parts[0]=="link-error"){
-                joining=false;linked=parts[0]=="linked";failure=linked?"":"桌面连接失败，可重试";Update();return;
+                joining=false;linked=parts[0]=="linked";if(linked)writerConflict=false;failure=linked?"":"桌面接入失败，请重试";Update();return;
             }
             if(parts[0]=="writer"){
                 writerConflict=parts[1]=="1";
                 if(writerConflict && !afterExit && (DateTime.UtcNow-lastReminder).TotalSeconds>60){
                     lastReminder=DateTime.UtcNow;
-                    tray.ShowBalloonTip(5000,"手机未接入对话",linked?"其他 Codex 进程仍在使用此对话。":"请在糖点连接助手中断开后重新连接 Codex。",ToolTipIcon.Warning);
+                    tray.ShowBalloonTip(5000,"手机未接入对话",linked?"其他 Codex 进程仍在使用此对话。":"请在糖点连接助手的 Codex 行接入桌面。",ToolTipIcon.Warning);
                 }
                 Update();return;
             }
@@ -553,11 +558,11 @@ partial class Bridge : ApplicationContext {
             status=parts[0];int.TryParse(parts[1],out online);Update();
         }));};
         p.ErrorDataReceived+=(s,e)=>{};
-        p.Exited+=(s,e)=>{if(!exiting)panel.BeginInvoke((Action)(()=>{if(child==p){joining=false;linked=false;child=null;if(failure=="")failure="服务已退出，请检查项目与配对存储";p.Dispose();Update();}}));};
-        try{child=p;p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();}catch(Exception e){child=null;p.Dispose();MessageBox.Show(e.Message,title);}
+        p.Exited+=(s,e)=>{if(!exiting)panel.BeginInvoke((Action)(()=>{if(child==p){if(failure=="")failure=linked?"桌面连接中断，请重新开启连接":joining?"桌面接入失败，请重新开启连接":"服务已退出，请检查项目与配对存储";joining=false;linked=false;child=null;p.Dispose();Update();}}));};
+        try{child=p;p.Start();p.BeginOutputReadLine();p.BeginErrorReadLine();}catch(Exception e){child=null;joining=false;failure="服务启动失败，请重试";p.Dispose();MessageBox.Show(e.Message,title);}
         Update();
     }
-    void Stop(){joining=false;linked=false;session=null;terminalPort=0;var p=child;if(p==null)return;Send("stop");child=null;try{p.StandardInput.Close();p.WaitForExit(3000);}catch(InvalidOperationException){}p.Dispose();}
+    void Stop(){writerConflict=false;status="";joining=false;linked=false;session=null;terminalPort=0;var p=child;if(p==null)return;Send("stop");child=null;try{p.StandardInput.Close();p.WaitForExit(3000);}catch(InvalidOperationException){}p.Dispose();}
     protected override void ExitThreadCore(){
         exiting=true;timer.Stop();
         if(waiting)try{File.Delete(request);}catch(IOException){}catch(UnauthorizedAccessException){}
