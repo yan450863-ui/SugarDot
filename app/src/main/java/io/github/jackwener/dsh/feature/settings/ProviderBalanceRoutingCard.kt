@@ -31,7 +31,7 @@ import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DMenu
-import io.github.jackwener.dsh.core.designsystem.DSwitch
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
@@ -147,12 +147,15 @@ fun RoutedProviderBalanceCard(provider: ProviderConfig, viewModel: RoutedProvide
             }
             error?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
         }
+        val feedback = rememberFeedback()
+        val saved = stringResource(R.string.saved)
         if (editor && rule != null) {
             BalanceManualDialog(provider, rule!!, viewModel.balances, onDismiss = { editor = false }, onSaved = {
                 rule = it
                 snapshot = null
                 error = null
                 editor = false
+                feedback.show(saved)
             })
         }
     }
@@ -248,6 +251,8 @@ private fun BalanceManualDialog(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     DDialog(onDismiss = { if (!busy) onDismiss() }, title = stringResource(R.string.routed_balance_manual), buttons = {
+        val dialogFeedback = rememberFeedback()
+        val failed = stringResource(R.string.routed_balance_save_failed)
         DButton(stringResource(R.string.cancel), onDismiss, variant = BtnVariant.Outline, enabled = !busy)
         DButton(stringResource(R.string.save), {
             val draft = BalanceRule(BalanceMethod.Manual, url, field, unit, multiplier.ifBlank { "1" }, separateKey)
@@ -261,34 +266,31 @@ private fun BalanceManualDialog(
                     throw cancel
                 } catch (failure: BalanceQueryException) {
                     error = failure.reason.label()
+                    dialogFeedback.show(failed, error = true)
                 } catch (_: Exception) {
                     error = R.string.routed_balance_save_failed
+                    dialogFeedback.show(failed, error = true)
                 } finally {
                     busy = false
                 }
             }
         }, enabled = !busy && url.isNotBlank() && field.isNotBlank())
     }) {
-        BalanceInput(R.string.routed_balance_url, url, { url = it }, "https://…/api/balance", KeyboardType.Uri)
-        BalanceInput(R.string.routed_balance_field, field, { field = it }, "data.balance")
-        BalanceInput(R.string.routed_balance_unit, unit, { unit = it }, "USD")
-        BalanceInput(R.string.routed_balance_multiplier, multiplier, { multiplier = it }, "1", KeyboardType.Decimal)
+        SettingsField(url, { url = it }, stringResource(R.string.routed_balance_url), enabled = !busy,
+            placeholder = "https://…/api/balance", keyboardType = KeyboardType.Uri)
+        SettingsField(field, { field = it }, stringResource(R.string.routed_balance_field), enabled = !busy, placeholder = "data.balance")
+        SettingsField(unit, { unit = it }, stringResource(R.string.routed_balance_unit), enabled = !busy, placeholder = "USD")
+        SettingsField(multiplier, { multiplier = it }, stringResource(R.string.routed_balance_multiplier), enabled = !busy,
+            placeholder = "1", keyboardType = KeyboardType.Decimal)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.routed_balance_separate_key), Modifier.weight(1f), style = DshType.xs13, color = colors.labelSecondary)
-            DSwitch(separateKey, { separateKey = it })
+            val label = stringResource(R.string.routed_balance_separate_key)
+            Text(label, Modifier.weight(1f), style = DshType.xs13, color = colors.labelSecondary)
+            ServiceToggle(label, separateKey, !busy) { separateKey = it }
         }
         if (separateKey) {
-            DInput(newKey, { newKey = it }, placeholder = stringResource(R.string.routed_balance_key_input), secret = true,
+            DInput(newKey, { newKey = it }, enabled = !busy, placeholder = stringResource(R.string.routed_balance_key_input), secret = true,
                 keyboardType = KeyboardType.Password)
         }
         error?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
-    }
-}
-
-@Composable
-private fun BalanceInput(@StringRes label: Int, value: String, onChange: (String) -> Unit, hint: String, type: KeyboardType = KeyboardType.Text) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(label), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-        DInput(value, onChange, placeholder = hint, keyboardType = type)
     }
 }
