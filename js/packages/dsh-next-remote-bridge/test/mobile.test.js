@@ -96,6 +96,19 @@ test('history and live tools keep phase, exit and bounded output, preserve legac
   assert.equal(mobileTool({type:'mcpToolCall',tool:'lookup'}).kind,'tool')
 })
 
+test('phone history distinguishes rejected and stopped tools from failures',async t=>{
+  const {call}=await fixture(t,[
+    {type:'commandExecution',command:'review',status:'declined',exitCode:1},
+    {type:'fileChange',status:'cancelled'},
+    {type:'dynamicToolCall',tool:'lookup',status:'canceled',success:false},
+    {type:'commandExecution',command:'check',status:'completed',exitCode:2},
+    {type:'mcpToolCall',tool:'lookup',status:'completed',result:{isError:true}},
+    {type:'commandExecution',command:'done',status:'completed',exitCode:0},
+  ])
+  const page=await call('read',{tools:1})
+  assert.deepEqual(page.messages.map(m=>m.tool.status),['rejected','stopped','stopped','failed','failed','done'])
+})
+
 test('image views stay distinct from file reads in history and live events',async t=>{
   const image={type:'imageView',id:'photo',path:'D:\\pics\\截图.png'}
   const read={type:'commandExecution',id:'read',commandActions:[{type:'read',name:'notes.txt'}]}

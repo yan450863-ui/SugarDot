@@ -39,7 +39,9 @@ export function mobileTool(item, running = false) {
   }
   const exit = Number.isInteger(item.exitCode) ? item.exitCode : undefined
   const status = running || item.status === 'inProgress' ? 'running' :
-    ['failed','declined','cancelled','canceled'].includes(item.status) || item.error || item.success === false || (exit != null && exit !== 0) ? 'failed' : 'done'
+    ['declined','rejected'].includes(item.status) ? 'rejected' :
+    ['cancelled','canceled','interrupted','stopped'].includes(item.status) ? 'stopped' :
+    ['failed','error'].includes(item.status) || item.error || item.result?.isError === true || item.success === false || (exit != null && exit !== 0) ? 'failed' : 'done'
   return { kind, status, exit, title:clean(title,300), detail:clean(detail,1500), output:clean(output,1800),
     ms: Number.isSafeInteger(item.durationMs) ? item.durationMs : undefined }
 }
