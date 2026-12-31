@@ -137,11 +137,14 @@ class CardRenderTest {
                     }
                 }
                 view.createComposition()
+                val root = view.getChildAt(0) as RootForTest
                 val main=shadowOf(android.os.Looper.getMainLooper())
                 fun layout(ms:Long=50) {
                     main.idleFor(Duration.ofMillis(ms))
                     view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                     view.layout(0, 0, width, height)
+                    // The fixed-size host can skip layout while newly composed rows still need a pass.
+                    root.measureAndLayoutForTest()
                 }
                 fun picture(name:String) {
                     val bitmap = Bitmap.createBitmap(width, when (name) { "folded", "live" -> 800; "delivery" -> 540; "transcript" -> 1060; else -> height }, Bitmap.Config.ARGB_8888)
@@ -150,7 +153,7 @@ class CardRenderTest {
                     File(folder, "$name-$width.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
                 layout(510)
-                val owner = (view.getChildAt(0) as RootForTest).semanticsOwner
+                val owner = root.semanticsOwner
                 fun all() = owner.getAllSemanticsNodes(mergingEnabled = true)
                 fun node(label:String) = all().single { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == label } == true }
                 fun click(label:String) {
@@ -174,26 +177,45 @@ class CardRenderTest {
                 waitForBody("文件可以正常打开")
                 check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "以下是正文" } == true })
                 picture("folded")
-                expanded[processExpansionKey(turn)] = true
+                fun processHeader() = all().single { row ->
+                    row.config.contains(SemanticsActions.OnClick) &&
+                        row.config.getOrNull(SemanticsProperties.Text)?.any { it.text.startsWith("已完成") } == true
+                }
+                val header = processHeader()
+                check(header.config[SemanticsActions.OnClick].action!!.invoke())
                 layout(510)
+                check(expanded[processExpansionKey(turn)] == true)
                 waitForBody("文件可以正常打开")
                 node("以下是正文")
-                // Find the disclosure from its label, then measure and click the same row.
-                val label = owner.getAllSemanticsNodes(mergingEnabled = false).single { candidate ->
-                    candidate.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "已运行 6 条命令" } == true
+                fun compactRow(title: String): SemanticsNode {
+                    val label = owner.getAllSemanticsNodes(mergingEnabled = false).single { candidate ->
+                        candidate.config.getOrNull(SemanticsProperties.Text)?.any { it.text == title } == true
+                    }
+                    val row = generateSequence(label) { it.parent }.first {
+                        it.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                            it.config.getOrNull(SemanticsActions.OnClick)?.action != null
+                    }
+                    check(row.size.width >= width - 50 && row.size.height in 64..72) {
+                        "$title at width $width measured ${row.size}, bounds=${row.boundsInRoot}"
+                    }
+                    return row
                 }
-                val groupRow = generateSequence(label) { it.parent }.first {
-                    it.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
-                        it.config.getOrNull(SemanticsActions.OnClick)?.action != null
+                val groupRow = compactRow("已运行 6 条命令")
+                val images = compactRow("已查看 2 张图像")
+                val summary = processHeader()
+                check(groupRow.boundsInRoot.top - summary.boundsInRoot.bottom in 0f..8f) {
+                    "Summary ${summary.boundsInRoot}, commands ${groupRow.boundsInRoot}"
                 }
-                val groupSize = groupRow.size
-                check(groupSize.width >= width - 50 && groupSize.height in 1..72) {
-                    "Command row at width $width measured $groupSize, bounds=${groupRow.boundsInRoot}"
+                check(images.boundsInRoot.top == groupRow.boundsInRoot.bottom) {
+                    "Commands ${groupRow.boundsInRoot}, images ${images.boundsInRoot}"
                 }
                 picture("transcript")
                 check(groupRow.config[SemanticsActions.OnClick].action!!.invoke())
                 layout()
                 check(expanded["turn/group/cmd0"] == true)
+                check(all().count { row ->
+                    row.config.getOrNull(SemanticsProperties.Text)?.any { "tail -n 100 logs/service.log" in it.text } == true
+                } == 6)
                 picture("group")
                 node("命令已在 23s 内运行完成")
                 node("已查看 2 张图像")
