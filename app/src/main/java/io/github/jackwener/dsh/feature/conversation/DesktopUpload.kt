@@ -80,24 +80,25 @@ internal suspend fun DesktopChat.transferFile(id: String, resolver: ContentResol
 }
 
 @Composable internal fun DesktopUploadChip(file: DesktopUpload, sent: Long?, busy: Boolean, remove: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Dsh.colors.bgModule, Radius.lg).padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (file.image) {
-            AsyncImage(model = Uri.parse(file.uri), contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(36.dp).clip(Radius.md))
-        } else DIcon(R.drawable.sugar_doc_outline, size = 21.dp, tint = Dsh.colors.link)
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(file.name, style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            val context = androidx.compose.ui.platform.LocalContext.current
-            fun bytes(n: Long) = android.text.format.Formatter.formatShortFileSize(context, n)
-            val label = when {
-                file.path != null -> file.path
-                sent != null -> bytes(sent) + if (file.size > 0) " / " + bytes(file.size) else ""
-                else -> (if (file.size >= 0) bytes(file.size) + " · " else "") + stringResource(R.string.desktop_upload_target)
+            Box(Modifier.size(98.dp).clip(Radius.lg)) {
+                AsyncImage(model = Uri.parse(file.uri), contentDescription = file.name, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize())
+                Box(Modifier.align(Alignment.TopEnd).background(Dsh.colors.bgModule, Radius.lg)) {
+                    IconBtn(R.drawable.dsw_close_outline, remove, enabled = !busy, size = 38.dp, iconSize = 15.dp,
+                        contentDescription = stringResource(R.string.remove_attachment))
+                }
             }
-            Text(label, style = DshType.xxs12, color = Dsh.colors.labelSecondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        } else DraftFileTile(file.name, enabled = !busy, remove = remove)
+        val context = androidx.compose.ui.platform.LocalContext.current
+        fun bytes(n: Long) = android.text.format.Formatter.formatShortFileSize(context, n)
+        val label = when {
+            file.path != null -> stringResource(R.string.desktop_referenced_file)
+            sent != null -> bytes(sent) + if (file.size > 0) " / " + bytes(file.size) else ""
+            else -> (if (file.size >= 0) bytes(file.size) + " · " else "") + stringResource(R.string.desktop_upload_target)
         }
-        IconBtn(R.drawable.dsw_close_outline, remove, enabled = !busy, size = 44.dp, iconSize = 17.dp,
-            contentDescription = stringResource(R.string.remove_attachment))
+        Text(label, style = DshType.xxs12, color = Dsh.colors.labelSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }

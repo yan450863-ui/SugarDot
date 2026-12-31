@@ -734,7 +734,7 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueueDock(live.queue, onEdit = { q ->
             vm.editQueued(q.id)?.let { text ->
-                composer.text = if (composer.text.isEmpty()) text else text + "\n\n" + composer.text
+                composer.restoreMessage(text)
                 composer.focusRequest++
             }
         }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
@@ -888,7 +888,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
     // Queued messages the run never sent (stopped / failed) come back into the composer.
     LaunchedEffect(live.sessionId, live.restoredDraft) {
         val draft = live.restoredDraft ?: return@LaunchedEffect
-        composer.text = listOf(draft, composer.text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        composer.restoreMessage(draft)
         vm.consumeRestoredDraft()
     }
     val modelNotice = if (needsModel) stringResource(R.string.sugar_select_model)
