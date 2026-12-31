@@ -114,6 +114,7 @@ import io.github.jackwener.dsh.nav.NotifAppsRoute
 import io.github.jackwener.dsh.nav.ProviderRoute
 import io.github.jackwener.dsh.nav.Route
 import io.github.jackwener.dsh.nav.SectionRoute
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
@@ -472,11 +473,8 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         ),
         R.string.set_more to listOf(
                 SettingsIndexEntry(stringResource(R.string.agent_project_site), keywords = "GitHub") {
-                    val uri = LocalUriHandler.current
                     PreferenceRow(stringResource(R.string.agent_project_site), null,
-                        R.drawable.dsw_globe_outline) {
-                        runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
-                    }
+                        R.drawable.dsw_globe_outline, onClick = projectLink())
                 },
                 settingsIndexEntry(SettingsSection.About, onOpen, summary = BuildConfig.VERSION_NAME,
                     keywords = "版本号 关于糖点"),
@@ -977,9 +975,19 @@ private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
 }
 
 @Composable
+private fun projectLink(): () -> Unit {
+    val uri = LocalUriHandler.current
+    val feedback = rememberFeedback()
+    val error = stringResource(R.string.optimization_open_error)
+    return {
+        runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
+            .onFailure { feedback.show(error, error = true) }
+    }
+}
+
+@Composable
 private fun AboutSection(vm: SettingsViewModel, onTop: Boolean, openGuide: () -> Unit, openUpdate: () -> Unit, openHistory: () -> Unit,
                          openNetwork: () -> Unit, openFeedback: () -> Unit) {
-    val uri = LocalUriHandler.current
     var showDiagnostics by remember(onTop) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -994,15 +1002,13 @@ private fun AboutSection(vm: SettingsViewModel, onTop: Boolean, openGuide: () ->
         SettingsCard {
             SettingsLink(stringResource(R.string.upd_app_title), icon = R.drawable.dsw_download_outline, divider = false, onClick = openUpdate)
             SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = openHistory)
-            SettingsLink(stringResource(R.string.getting_started), icon = SettingsSection.GettingStarted.icon, onClick = openGuide)
         }
         SettingsCard {
-            SettingsLink(stringResource(R.string.network_diagnosis_title), icon = R.drawable.dsw_inspect_outline, divider = false, onClick = openNetwork)
+            SettingsLink(stringResource(R.string.getting_started), icon = SettingsSection.GettingStarted.icon, divider = false, onClick = openGuide)
+            SettingsLink(stringResource(R.string.network_diagnosis_title), icon = R.drawable.dsw_inspect_outline, onClick = openNetwork)
             SettingsLink(stringResource(R.string.diag_generate), icon = R.drawable.dsw_checklist_outline) { showDiagnostics = true }
             SettingsLink(stringResource(R.string.optimization_feedback), icon = R.drawable.dsw_edit_outline, onClick = openFeedback)
-            SettingsLink("GitHub", icon = R.drawable.dsw_globe_outline, onClick = {
-                runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
-            })
+            SettingsLink("GitHub", icon = R.drawable.dsw_globe_outline, onClick = projectLink())
         }
         MaintenanceSettings(vm)
     }
@@ -1084,16 +1090,36 @@ private fun EngineOptionRows(vm: SettingsViewModel) {
     val desc = stringResource(R.string.engine_jitless_desc) + if (auto) "\n" + stringResource(R.string.engine_jitless_auto,
         java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(s.engineJitlessAutoAt))) else ""
     SettingsRow(stringResource(R.string.engine_jitless), desc, trailing = { DSwitch(s.engineJitlessOn, { vm.setEngineJitless(it) }) })
-    var text by remember(s.engineNodeOptions) { mutableStateOf(s.engineNodeOptions) }
+    val page = rememberFeedback()
+    val saved = stringResource(R.string.saved)
+    var text by rememberSaveable(s.engineNodeOptions) { mutableStateOf(s.engineNodeOptions) }
     SettingsDisclosure(R.string.set_engine_options, stringResource(R.string.set_engine_options), s.engineNodeOptions.ifEmpty { stringResource(R.string.set_engine_options_none) }) { close ->
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val rejected = EngineRuntimeEnv.rejectedNodeOptions(text)
+            val sheet = rememberFeedback()
+            val scope = rememberCoroutineScope()
+            val failed = stringResource(R.string.sugar_settings_save_failed)
+            var saving by remember { mutableStateOf(false) }
+            var failure by remember { mutableStateOf<String?>(null) }
             Text(stringResource(R.string.set_engine_options_desc), style = DshType.xxs12, color = c.labelTertiary)
-            DInput(text, { text = it }, placeholder = "--max-old-space-size=1024")
+            DInput(text, { text = it; failure = null }, placeholder = "--max-old-space-size=1024", enabled = !saving)
+            failure?.let { Text(it, style = DshType.xs13, color = c.error) }
             if (rejected.isNotEmpty()) Text(stringResource(R.string.set_engine_options_refused, rejected.joinToString(" ")), style = DshType.xxs12, color = c.error)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                DButton(stringResource(R.string.save), { vm.setEngineNodeOptions(text); close() }, size = BtnSize.Sm,
-                    enabled = rejected.isEmpty() && text.trim() != s.engineNodeOptions)
+                DButton(stringResource(R.string.save), {
+                    saving = true
+                    scope.launch {
+                        try {
+                            vm.setEngineNodeOptions(text)
+                            close()
+                            page.show(saved)
+                        } catch (e: java.io.IOException) {
+                            saving = false
+                            failure = e.localizedMessage ?: failed
+                            sheet.show(failed, error = true)
+                        }
+                    }
+                }, size = BtnSize.Sm, enabled = !saving && rejected.isEmpty() && text.trim() != s.engineNodeOptions)
             }
         }
     }

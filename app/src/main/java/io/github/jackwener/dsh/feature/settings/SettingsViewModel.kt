@@ -356,7 +356,9 @@ class SettingsViewModel @Inject constructor(
     fun setTaskIsland(on: Boolean) = viewModelScope.launch { repo.setTaskIsland(on) }
     fun setBallStatus(on: Boolean) = viewModelScope.launch { repo.setBallStatus(on) }
     suspend fun setLimits(daily: Long, session: Long) { repo.setLimits(daily, session) }
-    fun setEngineNodeOptions(raw: String) = viewModelScope.launch { repo.setEngineNodeOptions(EngineRuntimeEnv.parseExtraNodeOptions(raw).joinToString(" ")) }
+    suspend fun setEngineNodeOptions(raw: String) {
+        repo.setEngineNodeOptions(EngineRuntimeEnv.parseExtraNodeOptions(raw).joinToString(" "))
+    }
     /** The bundled engine's version (`engine-version.txt`, e.g. `0.2.1-rc.5-a3222e7ad23`), shown in 关于 (#79). */
     val engineVersion: String? by lazy { runCatching { context.assets.open("engine-version.txt").bufferedReader().use { it.readText().trim() } }.getOrNull() }
     fun setEngineJitless(on: Boolean) = viewModelScope.launch { repo.setEngineJitless(on) }
