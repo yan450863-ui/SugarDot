@@ -248,7 +248,6 @@ class ScreenTools @Inject constructor(
             // A focused view on a secondary display may still refer to the primary IME.
             if (connection() == null && activate != null && !activate()) return@withEditorFocus null
             val ime = DiveWait(service.diveSignals).until(1050, 75, ::connection) { it != null }
-
             if (ime == null) null else action(ime)
         }
     }
@@ -270,12 +269,12 @@ class ScreenTools @Inject constructor(
                 android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 android.graphics.PixelFormat.TRANSLUCENT)
-            try { wm.addView(anchor, params) } catch (e: android.view.WindowManager.BadTokenException) { android.util.Log.w("DiveEditor", "overlay", e); return@withContext false }
+            try { wm.addView(anchor, params) } catch (_: android.view.WindowManager.BadTokenException) { return@withContext false }
             try {
                 kotlinx.coroutines.withTimeoutOrNull(350) {
                     while (!anchor.hasWindowFocus()) kotlinx.coroutines.delay(20)
                 }
-            } finally { android.util.Log.i("DiveEditor", "anchor focused=${anchor.hasWindowFocus()}"); wm.removeViewImmediate(anchor) }
+            } finally { wm.removeViewImmediate(anchor) }
             true
         }
     }
@@ -787,7 +786,8 @@ class ScreenTools @Inject constructor(
                             } else null
                         if (draft == null) return DirectMessage.Issue.FIELD.result()
                         val size = metrics(d)
-                        VisualChat.check(lines, size.widthPixels, size.heightPixels, hit.x, hit.y, draft, agent.label(pkg), chatSend.text)?.let { return it.result() }
+                        val currentLines = if (editors.isEmpty() && t.agent) recognize(t) else lines
+                        VisualChat.check(currentLines, size.widthPixels, size.heightPixels, hit.x, hit.y, draft, agent.label(pkg), chatSend.text)?.let { return it.result() }
                         if (svc().launchPackage(d) != pkg || svc().snapshot(d).windowId != window) return DirectMessage.Issue.BUTTON_WINDOW.result()
                         EngineCalls.ensureCallActive()
                         if (!chatSend.claim()) return ToolResult.error("chat_send_inactive", "Request changed or Send was already attempted. Do not repeat.")
@@ -915,7 +915,6 @@ class ScreenTools @Inject constructor(
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
                     val field = VisualChat.composer(lines, size.widthPixels, size.heightPixels)
                     val out = withEditor(call, owner, activate = {
-
                         field != null && sameWindow(service.snapshot(d)) && activateComposer(call, owner, field)
                     }) { ime ->
                         if (ime === previousIme) return@withEditor null

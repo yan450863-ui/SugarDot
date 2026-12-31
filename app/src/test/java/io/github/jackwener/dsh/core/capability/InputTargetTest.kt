@@ -85,6 +85,9 @@ class InputTargetTest {
         fun check(sample: List<OcrLine> = lines, body: String = "678", y: Int = 930) =
             VisualChat.check(sample, 720, 1560, 650, y, body, "微信", "在后台打开微信，给文件传输助手发送678")
         assertNull(check())
+        assertSame(lines[1], VisualChat.composer(lines, 720, 1560))
+        assertNull(VisualChat.composer(lines + lines[1], 720, 1560))
+        assertNull(VisualChat.composer(lines.dropLast(1), 720, 1560))
         assertNull(check(lines + line("话音", 85, 935)))
         assertNull(check(lines.toMutableList().apply { set(1, line("678|", 195, 930)) }))
         assertEquals(DirectMessage.Issue.DRAFT, check(lines + line("其他", 321, 930)))
@@ -207,6 +210,15 @@ class InputTargetTest {
         val partial = bind(service, { draft }) { writes++; draft += it.take(1) }
         assertNull(requireNotNull(partial.write(service, owner, "文字", true, null, null) { true }).fieldText)
         assertEquals(3, writes)
+    }
+
+    @Test fun mainWindowCanLoseFocusDuringBackgroundEditing() = withEditor { _, service, _ ->
+        val main = service.windowsOnAllDisplays.get(0).single()
+        shadowOf(main).setFocused(false)
+        shadowOf(service).setWindowsOnDisplay(0, listOf(main))
+        assertEquals(owner, BackgroundIme.owner(service, info))
+        shadowOf(service).setWindowsOnDisplay(0, emptyList())
+        assertNull(BackgroundIme.owner(service, info))
     }
 
     @Test fun wrongDisplayWindowPackageAndExpiredSessionCannotWrite() = withEditor { _, service, editor ->
