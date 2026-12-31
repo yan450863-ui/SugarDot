@@ -28,22 +28,22 @@ input::placeholder{color:var(--weak)}
 to{clip-path:inset(0 round 24px)}}
 .scroll{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-padding:76px 0 24px}
 #page{padding:65px 16px max(42px,env(safe-area-inset-bottom))}
-.card,.tiles,.pick{border-radius:24px;background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden}
-.hero{padding:9px 15px 6px;margin-bottom:12px}
-.brand{display:flex;align-items:center;gap:9px;flex:1;border-radius:16px;min-height:54px}
+.card,.pick{border-radius:24px;background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden}
+.hero{padding:12px 16px;margin-bottom:12px}
+.brand{display:flex;align-items:center;gap:9px;flex:1;border-radius:16px;min-height:56px}
 .brand b{font-size:19px;letter-spacing:-.5px}
-.brand small{font-size:11.5px}
+.brand small,.state span{font-size:13px}
 .state{height:48px;border-radius:24px}
 .state span,.tag{display:flex;align-items:center;gap:5px;color:var(--green);font-size:12px;font-weight:600}
-.metrics{border-top:1px solid var(--line);margin-top:6px;display:grid;grid-template-columns:1.2fr 1fr;align-items:center}
-.metric{gap:9px;padding-left:14px;min-height:54px;font-size:13px;font-weight:600;border-radius:18px}
-.metric svg{color:var(--blue)}
-.metric small{font-size:11px;margin:0 0 1px}
-.metric+.metric:before{content:"";width:1px;height:30px;background:var(--line);position:absolute;left:0}
-.metric:first-child{padding-left:0}
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);padding:6px}
-.tileFace{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;min-height:84px;font-size:14px}
-.tile svg{color:var(--color)}
+.metrics{border-top:1px solid var(--line);margin-top:9px;padding-top:9px;display:grid;grid-template-columns:1.15fr 1fr}
+.metric{padding:0 4px;min-height:48px;font-size:16px;font-weight:600;border-radius:12px}
+.metric small{margin:0 0 3px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{border-radius:18px}
+.tileFace{display:flex;flex-direction:column;align-items:flex-start;height:100%;padding:13px 15px;background:var(--card);border-radius:inherit;font-size:16px}
+.tileFace>.flex{width:100%;justify-content:space-between;color:var(--color);margin-bottom:9px}
+.tileFace .arrow{color:var(--weak)}
+.tileFace small{font-size:13px;font-variant-numeric:tabular-nums}
 .group+.group{margin-top:16px}
 .row,.pick{position:relative;width:100%;gap:10px;padding:7px 13px 7px 12px;min-height:58px;font-weight:500}
 .row:not([hidden])~.row:before{content:"";height:1px;position:absolute;inset:0 12px auto 53px;background:var(--line)}
@@ -89,12 +89,12 @@ header{padding-top:calc(6px + env(safe-area-inset-top));height:calc(64px + env(s
 @media(max-width:370px){#page{padding-inline:12px}
 .brand{gap:5px}
 .row{gap:7px}
-.metric{padding-left:10px;gap:6px}
-.tiles{grid-template-columns:repeat(2,1fr)}}
+.tileFace{padding-inline:13px}}
 @media(max-width:320px){
 .segment{width:106px}
-.brand small{font-size:10px}
+.brand small{font-size:12px}
 .state span{padding-inline:7px}}
+@media(max-width:319px){.tiles{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body><main><div id="home">
@@ -123,7 +123,6 @@ find:'M17 17l4 4M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 1 0 15 0',
 close:'M6 6l12 12M18 6 6 18',
 arrow:'M9 5l7 7-7 7',
 model:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
-code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
 sliders:'M3 6h3m5 0h10M3 12h10m5 0h3M3 18h5m5 0h8M11 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M13 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
 chip:'M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m14 0h3M2 15h3m14 0h3',
 spark:'M10 4q1.5 7 8 9-6.5 1-8 8-1.5-7-8-8 6.5-2 8-9M18 2v6m-3-3h6',
@@ -142,14 +141,14 @@ shield:'M12 2l8 4v6q0 6-8 10-8-4-8-10V6zM8 12l3 3 5-6',
 info:'M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0M12 11v5m0-9v.4'}
 function icon(n,s=20){return '<svg class="'+n+'" width="'+s+'" height="'+s+'" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>'}
 for(const id of ['back','find','close']) $('#'+id).innerHTML=icon(id,22)
-all('.metric').forEach((m,i)=>m.insertAdjacentHTML('afterbegin',icon(i?'code':'model',18)))
 const groups=[['核心功能',['模型服务','供应商与模型','GPT-5.4'],['用量','请求与消耗','费用 token 余额'],['扩展','工具与技能','插件 安装'],['权限管理','手机与系统授权','系统权限 手机权限']],
  ['Agent 与自动化',['默认能力','sliders','c','功能模型'],['增强模块','chip','a','Linux 安装 编程工具 内置联网搜索'],['Agent 经验','spark','c','学习 记忆'],['自动化任务','clock','a','定时任务 计划任务 提醒'],['多应用联通','link','b']],
  ['工作区与会话',['系统指令','file','a','提示词 prompt'],['SugarDot 文件夹','folder','d','对话文件夹'],['远程主机','pc','a','SSH 服务器'],['忙时发送','send','a','繁忙时的发送行为 排队 插话']],
  ['偏好设置',['主题','night','c','夜间 深色 浅色 外观 dark light'],['语言','globe','a'],['长期记忆','memory','c'],['可视化回答','image','b'],['唤起方式','wake','a'],['存储与对话','model','a'],['隐私保护','shield','d']],['更多',['GitHub查看本项目','globe','a'],['关于','info','a','版本号 SugarDot']]]
 Object.assign(paths,{check:'M4 12l5 5L20 6',warning:'M12 3 2 20h20ZM12 9v4m0 3v.5',...["M12 2.5 22 8 12 13.5 2 8Z M2 12.2 12 17.7 22 12.2 M2 16.4 12 21.9 22 16.4","M10 3.1A9 9 0 1 0 20.9 14H10Z M14 2.5V10H21.5A9 9 0 0 0 14 2.5Z","M5 3H8Q10 3 10 5V8Q10 10 8 10H5Q3 10 3 8V5Q3 3 5 3Z M16 3H19Q21 3 21 5V8Q21 10 19 10H16Q14 10 14 8V5Q14 3 16 3Z M5 14H8Q10 14 10 16V19Q10 21 8 21H5Q3 21 3 19V16Q3 14 5 14Z M14 17.5H21 M17.5 14V21","M12 2 20.5 5.5V11Q20.5 18 12 22 3.5 18 3.5 11V5.5Z M8.5 11.7 11 14.2 15.8 9.4"]})
 $('.state span').insertAdjacentHTML('afterbegin',icon('check',17))
-function tile([name],i){return '<button data-name="'+name+'" class="tile" style="--color:var(--'+'abcd'[i]+')"><span class="tileFace">'+icon(i,28)+'<b>'+name+'</b></span></button>'}
+const summaries={'模型服务':'OpenAI','用量':'今日 12.5K Token','扩展':'已启用 6 / 8','权限管理':'已授权 9 / 12'}
+function tile([name],i){return '<button data-name="'+name+'" class="tile" style="--color:var(--'+'abcd'[i]+')"><span class="tileFace"><span class="flex">'+icon(i,26)+icon('arrow',15)+'</span><b>'+name+'</b><small>'+summaries[name]+'</small></span></button>'}
 const values={'主题':'跟随系统','语言':'简体中文','可视化回答':'智能','关于':'4.1.11'}
 function row([name,image]){
  const busy=name==='忙时发送', tag=busy?'div':'button',kit=name==='增强模块'
@@ -232,7 +231,8 @@ function renderControls(n){
  if(n==='关于'||n==='模型服务'||n==='增强模块'){
   controls.innerHTML=n==='关于'?line('SugarDot',values.关于):n==='模型服务'?line('当前模型','GPT-5.4'):line('运行环境','Linux v2');return
  }
- if(n==='用量'){controls.innerHTML=line('当前模型','GPT-5.4')+line('本月','12,480 tokens');return}
+ if(n==='用量'){controls.innerHTML=line('今日','12,480 Token');return}
+ if(n==='扩展'||n==='权限管理'){controls.innerHTML=line(n==='扩展'?'插件':'系统权限',summaries[n]);return}
  if(n==='可视化回答'){
   controls.innerHTML=['智能','始终','关闭'].map(v=>'<button class="pick" aria-pressed="'+(values[n]===v)+'">'+v+'</button>').join('')
   all('#controls .pick').forEach(b=>b.onclick=()=>{values[n]=b.textContent;source.querySelector('.value').textContent=values[n];renderControls(n);message(values[n])});return
@@ -279,7 +279,7 @@ for(const handle of [ret,$('#edge')]){
 ret.onclick=e=>{if(!e.detail)finish(true)}
 // The hit area stays fixed when a tile compresses. A new press can reverse the rebound.
 for(const btn of all('#home button, #close')){
- const face=btn.querySelector('.tileFace')||btn,down=btn.matches('.tile') ? .06 : btn.matches('.round') ? .1 : btn.matches('.row') ? .022 : .04
+ const face=btn.querySelector('.tileFace')||btn,down=btn.matches('.tile') ? .04 : btn.matches('.round') ? .1 : btn.matches('.row') ? .022 : .04
  let box,cancelled,release,dx=0,dy=0,time
  const press=spring(0,x=>{face.style.transform=x&&!reduce?'translate('+dx*x+'px,'+dy*x+'px) scale('+(1-down*x)+')':''})
  function lift(stop){cancelled=stop;box=null;release=setTimeout(()=>press(0),stop?0:Math.max(0,80-performance.now()+time))}

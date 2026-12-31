@@ -183,7 +183,6 @@ internal fun installationSummary(): Installation {
 
 @Composable
 internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Route) -> Unit) {
-    val c = Dsh.colors
     val remote by home.remote.collectAsStateWithLifecycle()
     val engine by home.engineState.collectAsStateWithLifecycle()
     val model by home.model.collectAsStateWithLifecycle()
@@ -200,30 +199,37 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Ro
             is EngineState.Failed -> R.string.overview_error
         }
     }
-    val ready = status == R.string.engine_ready || status == R.string.overview_connected
-    val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
-        status == R.string.overview_starting -> c.info; else -> c.labelSecondary }
-    val engineTitle = stringResource(R.string.engine)
     val hostLabel = if (remote == null) stringResource(R.string.remote_this_phone) else host?.displayName.orEmpty().ifBlank { stringResource(R.string.overview_unknown) }
     val modelName = if (remote != null) host?.model.orEmpty() else model.choice.let { it.provider?.modelNames?.get(it.model) ?: it.model }
     val env = when {
-        remote != null -> hostLabel
+        remote != null -> stringResource(R.string.set_remote)
         installed.linux -> "Linux v2"
         installed.message == R.string.overview_none -> stringResource(R.string.overview_native)
         else -> stringResource(installed.message ?: R.string.overview_unknown)
     }
-    Column(Modifier.fillMaxWidth().background(c.bgLayer1, homeShape).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    val displayModel = if (modelName == io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL) "—" else modelName
+    RuntimePanel(hostLabel, status, displayModel.ifBlank { stringResource(R.string.overview_unknown) }, env, remote != null, open)
+}
+
+@Composable
+internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env: String, remote: Boolean, open: (Route) -> Unit) {
+    val c = Dsh.colors
+    val ready = status == R.string.engine_ready || status == R.string.overview_connected
+    val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
+        status == R.string.overview_starting -> c.info; else -> c.labelSecondary }
+    val engineTitle = stringResource(R.string.engine)
+    Column(Modifier.fillMaxWidth().background(c.bgLayer1, homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 54.dp).homeClick(.96f) { open(SectionRoute(SettingsSection.Remote)) },
+            Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(SectionRoute(SettingsSection.Remote)) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(46.dp))
+                Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(48.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("SugarDot", style = DshType.base16m.copy(fontWeight = FontWeight.Bold), color = c.labelPrimary)
-                    Text(hostLabel, style = DshType.xxxs11, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("SugarDot", style = DshType.base16m.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold), color = c.labelPrimary)
+                    Text(hostLabel, style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Box(Modifier.heightIn(min = 48.dp).widthIn(max = 138.dp).homeClick(.94f, engineTitle) {
-                open(if (remote != null) SectionRoute(SettingsSection.Remote) else SectionRoute(SettingsSection.About, target = engineTitle, panel = engineTitle))
+                open(if (remote) SectionRoute(SettingsSection.Remote) else SectionRoute(SettingsSection.About, target = engineTitle, panel = engineTitle))
             }, contentAlignment = Alignment.Center) {
                 Row(Modifier.padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -233,30 +239,28 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Ro
                         status == R.string.overview_error -> DIcon(R.drawable.dsw_warning_triangle_outline, size = 16.dp, tint = tone)
                         else -> StateDot(DotKind.Idle)
                     }
-                    Text(stringResource(status), color = if (ready) c.positiveInk else lerp(tone, c.labelPrimary, .28f), style = DshType.xxs12m)
+                    Text(stringResource(status), color = if (ready) c.positiveInk else lerp(tone, c.labelPrimary, .28f), style = DshType.xs13m)
                 }
             }
         }
-        HDivider(Modifier.padding(vertical = 5.dp))
+        HDivider(Modifier.padding(vertical = 9.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RuntimeMetric(Modifier.weight(1.3f), R.drawable.dsw_database_outline, R.string.overview_model,
-                modelName.ifBlank { stringResource(R.string.overview_unknown) }) { open(SectionRoute(if (remote == null) SettingsSection.Model else SettingsSection.Remote)) }
-            Box(Modifier.width(1.dp).height(30.dp).background(c.borderL2))
-            RuntimeMetric(Modifier.weight(1f).padding(start = 10.dp), R.drawable.dsw_code_outline, R.string.overview_env, env) {
-                if (remote == null) LinuxExtension.requestManage() else open(SectionRoute(SettingsSection.Remote))
+            RuntimeMetric(Modifier.weight(1.15f), R.string.overview_model, modelName) {
+                open(SectionRoute(if (remote) SettingsSection.Remote else SettingsSection.Model))
+            }
+            RuntimeMetric(Modifier.weight(1f), R.string.overview_env, env) {
+                if (remote) open(SectionRoute(SettingsSection.Remote)) else LinuxExtension.requestManage()
             }
         }
     }
 }
 
 @Composable
-private fun RuntimeMetric(modifier: Modifier, icon: Int, label: Int, value: String, open: () -> Unit) {
-    Row(modifier.heightIn(min = 48.dp).homeClick(.96f, onClick = open), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        DIcon(icon, size = 18.dp, tint = Dsh.colors.categoryInk(Dsh.colors.kindMessages))
-        val description = stringResource(label)
-        Text(value, Modifier.weight(1f).semantics { contentDescription = "$description $value" }, color = Dsh.colors.labelPrimary,
-            style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun RuntimeMetric(modifier: Modifier, label: Int, value: String, open: () -> Unit) {
+    Column(modifier.heightIn(min = 48.dp).homeClick(.96f, onClick = open).padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+        Text(stringResource(label), color = Dsh.colors.labelSecondary, style = DshType.xxs12)
+        Text(value, color = Dsh.colors.labelPrimary, style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -268,29 +272,36 @@ internal fun DshColors.categoryInk(tone: Color): Color = if (isDark) lerp(tone, 
     else -> labelSecondary
 }
 
-private data class Tile(val section: SettingsSection, val tone: Color, val glyph: ShortcutGlyph)
+private data class Tile(val section: SettingsSection, val tone: Color, val glyph: ShortcutGlyph, val status: String)
 
 @Composable
-internal fun CoreTiles(open: (SettingsSection) -> Unit) {
+internal fun CoreTiles(provider: String = "—", usage: String = "—", extensions: String = "—", permissions: String = "—",
+                       open: (SettingsSection) -> Unit) {
     val c = Dsh.colors
     val tiles = listOf(
-        Tile(SettingsSection.Model, c.kindMessages, ShortcutGlyph.Layers),
-        Tile(SettingsSection.Usage, c.success, ShortcutGlyph.Usage),
-        Tile(SettingsSection.Extensions, c.kindTools, ShortcutGlyph.Modules),
-        Tile(SettingsSection.Phone, c.amber, ShortcutGlyph.Shield),
+        Tile(SettingsSection.Model, c.kindMessages, ShortcutGlyph.Layers, provider),
+        Tile(SettingsSection.Usage, c.success, ShortcutGlyph.Usage, usage),
+        Tile(SettingsSection.Extensions, c.kindTools, ShortcutGlyph.Modules, extensions),
+        Tile(SettingsSection.Phone, c.amber, ShortcutGlyph.Shield, permissions),
     )
-    val compact = LocalDensity.current.fontScale > 1.2f || LocalConfiguration.current.screenWidthDp < 350 || !isZh()
-    Spacer(Modifier.height(12.dp))
-    Column(Modifier.fillMaxWidth().background(c.bgLayer1, homeShape).padding(6.dp)) {
-        for (group in tiles.chunked(if (compact) 2 else 4)) Row(Modifier.height(IntrinsicSize.Min)) {
-            for ((section, tone, glyph) in group) {
-                Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 84.dp)
-                    .homeClick(.93f) { open(section) }.padding(vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    ShortcutIcon(glyph, c.categoryInk(tone), Modifier.size(28.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
-                        color = c.labelPrimary, style = DshType.s14m, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    val single = LocalConfiguration.current.screenWidthDp < 320 || LocalDensity.current.fontScale > 1.35f
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (pair in tiles.chunked(if (single) 1 else 2)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((section, tone, glyph, status) in pair) {
+                    Column(Modifier.weight(1f).fillMaxHeight().homeClick(.96f) { open(section) }
+                        .background(c.bgLayer1, card).padding(horizontal = 15.dp, vertical = 13.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            ShortcutIcon(glyph, c.categoryInk(tone), Modifier.size(26.dp))
+                            DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = c.labelTertiary)
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
+                            color = c.labelPrimary, style = DshType.base16m.copy(fontWeight = FontWeight.SemiBold))
+                        Spacer(Modifier.height(2.dp))
+                        Text(status, style = DshType.xs13, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

@@ -96,8 +96,8 @@ class GalleryTest {
             dispatch(MotionEvent.ACTION_MOVE, grid.right)
             dispatch(MotionEvent.ACTION_UP, grid.right)
             assertTrue(opened.isEmpty())
-            for (col in listOf(.125f, .375f, .625f, .875f)) {
-                tap(view, grid.left + grid.width * col, grid.center.y)
+            for (row in listOf(.25f, .75f)) for (col in listOf(.25f, .75f)) {
+                tap(view, grid.left + grid.width * col, grid.top + grid.height * row)
             }
             assertEquals(listOf(SettingsSection.Model, SettingsSection.Usage, SettingsSection.Extensions,
                 SettingsSection.Phone), opened)
@@ -234,7 +234,8 @@ class GalleryTest {
         CompositionLocalProvider(LocalDshColors provides colors, LocalSugarSettings provides true) {
             Column(Modifier.fillMaxWidth().background(colors.bgBase).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CoreTiles {}
+                RuntimePanel("本机", R.string.engine_ready, "GPT-5.4", "Linux v2", false) {}
+                CoreTiles("OpenAI", "今日 12.5K Token", "已启用 6 / 8", "已授权 9 / 12") {}
                 OverviewGroup {
                     OverviewRow("默认能力", SettingsSection.FunctionModels.icon, {})
                     HDivider(Modifier.padding(start = 50.dp))

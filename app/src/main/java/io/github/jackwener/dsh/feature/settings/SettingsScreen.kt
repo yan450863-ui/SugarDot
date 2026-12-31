@@ -3,7 +3,14 @@ package io.github.jackwener.dsh.feature.settings
 import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import io.github.jackwener.dsh.core.designsystem.pressable
+import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.produceState
+import io.github.jackwener.dsh.feature.extensions.ExtensionsViewModel
+import io.github.jackwener.dsh.core.extensions.ExtException
+import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
+import java.time.LocalDate
+import java.time.ZoneId
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
 import io.github.jackwener.dsh.core.platform.AppLanguage
 import android.net.Uri
@@ -369,6 +376,41 @@ fun ProviderScreen(route: ProviderRoute, onBack: () -> Unit, open: (Route) -> Un
 fun RemoteHostScreen(id: String?, onBack: () -> Unit, vm: RemoteViewModel = hiltViewModel()) =
     SettingsPage(stringResource(if (id == null) R.string.remote_add else R.string.remote_edit), onBack) { RemoteHostPage(vm, id, onDone = onBack) }
 
+private fun permissionStatuses(context: Context) =
+    PermissionCatalog.all.filter { it.available(context) }.map { item ->
+        val systemBlocked = item.runtime?.singleOrNull()?.let { PermissionCatalog.systemBlocked(context, it) } == true
+        Triple(item, item.check(context) && !systemBlocked, systemBlocked)
+    }
+
+@Composable
+private fun OverviewTiles(provider: String, open: (SettingsSection) -> Unit,
+                          usage: MagpieSettingsViewModel = hiltViewModel(), ext: ExtensionsViewModel = hiltViewModel()) {
+    val tick = resumeTick()
+    val context = LocalContext.current
+    val permissions = remember(context, tick) { permissionStatuses(context) }
+    val granted = stringResource(R.string.sugar_permissions_granted_count, permissions.count { it.second }, permissions.size)
+
+    val range = remember(tick) { UsageRange(UsagePeriod.Day, 0, LocalDate.now(), ZoneId.systemDefault()) }
+    val state by usage.usageState.collectAsStateWithLifecycle()
+    LaunchedEffect(tick) { if (tick > 0 && BuildConfig.HAS_MAGPIE) usage.refreshUsage(range) }
+    val total = state.report?.takeIf { state.range == range }?.total
+    val today = total?.let { data ->
+        val amount = data.tokens?.let { compactUsage(it.toDouble()) + " Token" } ?: usageAmount(UsageMetric.Calls, data.calls.toDouble())
+        stringResource(R.string.usage_cache_hit_today, amount)
+    } ?: "—"
+
+    val engine by ext.engineState.collectAsStateWithLifecycle()
+    val cached by ext.store.list.collectAsStateWithLifecycle()
+    val plugins by produceState(cached?.plugins, cached, engine, tick) {
+        value = cached?.plugins
+        if (engine == EngineState.Ready && tick > 0) {
+            try { value = ext.repo.client.list().plugins } catch (_: ExtException) { /* Keep the last known list. */ }
+        }
+    }
+    val enabled = plugins?.let { list -> stringResource(R.string.sugar_tools_enabled_count, list.count { it.enabled }, list.size) }
+    CoreTiles(provider, today, enabled ?: "—", granted, open)
+}
+
 @Composable
 private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Route) -> Unit, query: String) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -446,7 +488,9 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         return
     }
     RuntimeCard(home, installed, open)
-    CoreTiles(onOpen)
+    Spacer(Modifier.height(12.dp))
+    val provider = model.provider?.name ?: if (DEEPSEEK_MODELS.any { it.first == model.model }) "DeepSeek" else "—"
+    OverviewTiles(provider, onOpen)
     groups.drop(1).forEach { (_, group) ->
         if (group.isEmpty()) return@forEach
         Spacer(Modifier.height(16.dp))
@@ -733,10 +777,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
     }
     val screen = rememberScreenAccess()
     val permissions = remember(context, tick) {
-        PermissionCatalog.all.filter { it.available(context) }.map { item ->
-            val systemBlocked = item.runtime?.singleOrNull()?.let { PermissionCatalog.systemBlocked(context, it) } == true
-            Triple(item, item.check(context) && !systemBlocked, systemBlocked)
-        }.groupBy { it.first.displayGroup() }
+        permissionStatuses(context).groupBy { it.first.displayGroup() }
     }
     val allPermissions = permissions.values.flatten().associateBy { it.first.id }
     val legacyPanel = LocalSearchPanel.current == stringResource(R.string.set_capabilities)
