@@ -297,8 +297,11 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
     ReenableAfter(answered) { answered = false }
     /** "Don't ask again": the system dialog no longer shows, so 去授权 opens the app's settings page. */
     var blocked by remember(p.requestKey) { mutableStateOf(false) }
+    fun systemBlocked() = item?.runtime?.singleOrNull()?.let { PermissionCatalog.systemBlocked(context, it) } == true
+    var restricted by remember(p.requestKey) { mutableStateOf(systemBlocked()) }
     val runtime = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.any { it }) { answered = true; onAnswer(true) }
+        restricted = systemBlocked()
+        if (!restricted && res.values.any { it }) { answered = true; onAnswer(true) }
         else { launched = true; blocked = PermissionCatalog.permanentlyDenied(context, res.keys) }
     }
     val screen = if (item?.id == "accessibility") io.github.jackwener.dsh.feature.settings.rememberScreenAccess() else null
@@ -308,7 +311,10 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, item, launched) {
         val obs = LifecycleEventObserver { _, e ->
-            if (screen == null && e == Lifecycle.Event.ON_RESUME && launched && !answered && item?.check?.invoke(context) == true) { answered = true; onAnswer(true) }
+            if (screen == null && e == Lifecycle.Event.ON_RESUME && launched && !answered) {
+                restricted = systemBlocked()
+                if (!restricted && item?.check?.invoke(context) == true) { answered = true; onAnswer(true) }
+            }
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
@@ -317,7 +323,7 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
         Text(item?.title(zh) ?: p.what, style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
         Text(stringResource(R.string.perm_card_body, stringResource(ToolPresentation.info(p.toolName).title)), style = DshType.xs13, color = c.labelSecondary)
         (screen?.state?.hint?.let { stringResource(it) } ?: item?.why(zh))?.let { Text(it, style = DshType.xs13, color = c.labelTertiary) }
-        if (blocked) Text(stringResource(R.string.perm_denied_forever), style = DshType.xxs12, color = c.labelSecondary)
+        if (restricted || blocked) Text(stringResource(if (restricted) R.string.permission_system_blocked else R.string.perm_denied_forever), style = DshType.xxs12, color = c.labelSecondary)
         if (item?.restrictedSetting == true && screen?.state?.hint == null) Text(stringResource(R.string.restricted_hint), style = DshType.xxs12, color = c.labelSecondary)
         if (item == null) Text(stringResource(R.string.perm_card_manual), style = DshType.xxs12, color = c.labelSecondary)
     }) {
@@ -328,10 +334,9 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
                 launched = true
                 screen.open()
             }, enabled = !answered)
-        } else if (item != null) DButton(stringResource(if (blocked) R.string.open_system_settings else R.string.go_grant), {
+        } else if (item != null) DButton(stringResource(if (restricted || blocked) R.string.open_system_settings else R.string.go_grant), {
             val rt = item.runtime
-            if (rt != null && !blocked) runtime.launch(rt.toTypedArray())
-            else if (rt != null) runCatching { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            if (rt != null && !blocked && !restricted) runtime.launch(rt.toTypedArray())
             else (item.intent(context) ?: PermissionCatalog.appDetails(context)).let { i ->
                 runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

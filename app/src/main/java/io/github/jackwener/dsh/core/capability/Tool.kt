@@ -88,7 +88,7 @@ class ToolResult(
 }
 
 /** Thrown by tools when an Android permission or service is missing. */
-open class PermissionMissingException(val what: String) : Exception(what)
+open class PermissionMissingException(val what: String, val permissionId: String? = null) : Exception(what)
 class InvalidArgsException(message: String, val code: String = "invalid_args") : Exception(message)
 
 /** Optional annotations and usage counters must never replace an actual tool result. */

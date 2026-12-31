@@ -2206,12 +2206,13 @@ class SessionStore @Inject constructor(
      * A device tool needs an Android permission that is not granted. Shows the permission card in
      * the composer slot and suspends until the user grants (true, the call is retried) or declines.
      */
-    suspend fun requestPermission(sessionId: String, toolName: String, what: String): Boolean {
+    suspend fun requestPermission(sessionId: String, toolName: String, what: String, permissionId: String? = null): Boolean {
         val owner = rootOf(sessionId)
-        return systemPermissionRequests.request(owner, what) { deferred ->
+        val id = permissionId ?: permissionIdFor(what)
+        return systemPermissionRequests.request(owner, id ?: what) { deferred ->
             val key = UUID.randomUUID().toString()
             permissions[key] = deferred
-            awaitCard(owner, PendingPermission(key, owner, toolName, permissionIdFor(what), what), key, permissions, deferred) {
+            awaitCard(owner, PendingPermission(key, owner, toolName, id, what), key, permissions, deferred) {
                 if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.perm_card_strip), what)
             }
         }
@@ -2443,7 +2444,6 @@ class SessionStore @Inject constructor(
                 "modify system" in w -> "write_settings"
                 "shizuku" in w -> null
                 "termux" in w -> "termux"
-                listOf("contacts", "sms", "call log", "calendar").any { it in w } -> "comms"
                 "location" in w -> "location"
                 "bluetooth" in w -> "bluetooth"
                 else -> null

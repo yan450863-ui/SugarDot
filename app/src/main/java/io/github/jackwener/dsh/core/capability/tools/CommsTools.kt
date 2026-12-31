@@ -1,9 +1,7 @@
 package io.github.jackwener.dsh.core.capability.tools
 
-import android.Manifest
 import android.content.ContentValues
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.CalendarContract
 import android.provider.CallLog
@@ -25,6 +23,7 @@ import io.github.jackwener.dsh.core.capability.reqStr
 import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
+import io.github.jackwener.dsh.feature.settings.PermissionCatalog
 import kotlinx.serialization.json.JsonObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -46,8 +45,9 @@ class CommsTools @Inject constructor(
         const val EVENT_TYPE = "vnd.android.cursor.dir/event"
     }
 
-    private fun need(permission: String, label: String) {
-        if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) throw PermissionMissingException(label)
+    private fun need(id: String) {
+        val item = checkNotNull(PermissionCatalog.byId(id))
+        if (!item.check(context)) throw PermissionMissingException(item.titleEn, item.id)
     }
 
     private fun smsError(code: Int) = when (code) {
@@ -77,7 +77,7 @@ class CommsTools @Inject constructor(
             string("query", "Name or number fragment", required = true)
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
-                need(Manifest.permission.READ_CONTACTS, "Contacts")
+                need("contacts_read")
                 val query = args.reqStr("query")
                 val rows = mutableListOf<String>()
                 // The filter URI matches names and numbers regardless of formatting ("138 0013 8000" vs "13800138000").
@@ -91,7 +91,7 @@ class CommsTools @Inject constructor(
             string("query", "Filter on number or body"); int("limit", "Default 20")
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
-                need(Manifest.permission.READ_SMS, "SMS")
+                need("sms_read")
                 val q = args.str("query")
                 val rows = mutableListOf<String>()
                 cr.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
@@ -112,7 +112,7 @@ class CommsTools @Inject constructor(
         },
         object : Tool("call_log_read", ToolGroup.Comms, Risk.sensitive, false, "Recent calls.", { int("limit", "Default 20") }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
-                need(Manifest.permission.READ_CALL_LOG, "Call log")
+                need("call_log")
                 val rows = mutableListOf<String>()
                 cr.query(CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.TYPE, CallLog.Calls.DURATION),
                     null, null, "${CallLog.Calls.DATE} DESC")?.use { c ->
@@ -131,7 +131,7 @@ class CommsTools @Inject constructor(
             int("fromMs", "Start (epoch ms), alternative to from"); int("toMs", "End (epoch ms), alternative to to")
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
-                need(Manifest.permission.READ_CALENDAR, "Calendar")
+                need("calendar_read")
                 val from = time(args, "from", "fromMs") ?: System.currentTimeMillis()
                 val to = time(args, "to", "toMs") ?: (from + 7 * 86_400_000L)
                 val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().appendPath(from.toString()).appendPath(to.toString()).build()
@@ -151,7 +151,7 @@ class CommsTools @Inject constructor(
             string("location", ""); string("description", "")
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
-                need(Manifest.permission.WRITE_CALENDAR, "Calendar (write)")
+                need("calendar_write")
                 val allDay = args.str("start")?.trim()?.length == 10
                 // All-day events are stored at UTC midnight per the CalendarContract rules.
                 fun utcDay(k: String) = args.str(k)?.trim()?.takeIf { it.length == 10 }?.let {
@@ -163,6 +163,7 @@ class CommsTools @Inject constructor(
                 if (end < start) throw InvalidArgsException("end is before start")
                 // Writable (contributor+) and visible calendars only; prefer the primary one. The first row
                 // used to be Holidays / Birthdays / a subscription where the event fails or is invisible.
+                need("calendar_read")
                 val cal = cr.query(CalendarContract.Calendars.CONTENT_URI,
                     arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.ACCOUNT_NAME),
                     "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR} AND ${CalendarContract.Calendars.VISIBLE} = 1",
@@ -236,7 +237,7 @@ class CommsTools @Inject constructor(
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 if (call.unattended) return ToolResult.error("not_authorized", "Sending an SMS requires a person in chat. Automations cannot send SMS.")
-                need(Manifest.permission.SEND_SMS, "Send SMS")
+                need("sms_send")
                 val to = args.reqStr("to"); val text = args.reqStr("text")
                 @Suppress("DEPRECATION")
                 val sms = (if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else null) ?: SmsManager.getDefault()
