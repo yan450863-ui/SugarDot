@@ -95,7 +95,8 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
     var details by remember { mutableStateOf<LinuxExtension.Storage?>(null) }
     var failed by remember { mutableStateOf(false) }
     var refreshId by remember { mutableIntStateOf(0) }
-    LaunchedEffect(context, refreshId) {
+    var cleanupId by remember { mutableIntStateOf(0) }
+    LaunchedEffect(context, refreshId, cleanupId) {
         reading = true
         space = withContext(Dispatchers.IO) { readSpace(context) }
         val photos = withContext(Dispatchers.IO) { PhotoStore.usage(context) { ensureActive() } }
@@ -107,7 +108,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
         reading = false
     }
     // Clearing previews only changes cacheDir. Keep the separate filesDir scan and its result.
-    LaunchedEffect(context) {
+    LaunchedEffect(context, refreshId) {
         failed = false
         details = null
         details = try {
@@ -160,7 +161,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                         scope.launch {
                             val freed = withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
                             feedback?.show(context.getString(R.string.storage_released, size(freed)))
-                            refreshId++
+                            cleanupId++
                             clearing = false
                         }
                     }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !clearing && !reading && available > 0L)
