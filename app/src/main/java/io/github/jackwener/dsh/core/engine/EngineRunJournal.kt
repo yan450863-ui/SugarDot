@@ -68,8 +68,9 @@ internal object EngineRunJournal {
             .sortedBy { it.optLong("at") }
         if (events.isEmpty()) return@mapNotNull null
         buildString {
-            append(run.name.substringBefore('-')).append('\n')
+            append("run ").append(run.name.substringBefore('-')).append('\n')
             for (event in events) {
+                if (event.has("at")) append(java.time.Instant.ofEpochMilli(event.getLong("at"))).append(' ')
                 append(event.optString("phase"))
                 if (event.has("reason")) append(" · ").append(event.optString("reason"))
                 event.childExitCode()?.let { append(" · exit=").append(it) }
@@ -87,11 +88,11 @@ internal object EngineRunJournal {
         JSONObject(file.readText())
     }.getOrNull()
 
-    private fun readTail(file: File?): String? = runCatching {
+    internal fun readTail(file: File?, limit: Int = TAIL_BYTES): String? = runCatching {
         if (file == null || !file.isFile) return@runCatching null
         RandomAccessFile(file, "r").use { handle ->
             val size = handle.length()
-            val count = minOf(size, TAIL_BYTES.toLong()).toInt()
+            val count = minOf(size, limit.toLong()).toInt()
             handle.seek(size - count)
             val bytes = ByteArray(count).also(handle::readFully)
             val tail = String(bytes, Charsets.UTF_8)

@@ -28,6 +28,9 @@ class ReplyCardDiagnosticTest {
         for (bad in listOf("<script>x</script>", "<img src='x'>", "<svg onload='x'/>", "<iframe/>", "<meta http-equiv='refresh'>", "<div style='background:url(x)'>")) assertFalse(validFragment(bad))
     }
     @Test fun diagnosticsUseEvidenceAndNeverEchoSecrets() {
+        val interrupted = TurnError("engine_lost", "PermissionHelper", null, null)
+        assertTrue(diagnoseTurn(interrupted).cause.contains("尚未确认"))
+        assertEquals("Android", diagnoseTurn(interrupted.copy(code = "PERMISSION_CHANGE")).source)
         fun issue(code: String, text: String = "") = diagnoseTurn(TurnError("llm", text, code, null))
         assertEquals("原因待确认", issue("403").source)
         assertFalse(issue("409").retry)

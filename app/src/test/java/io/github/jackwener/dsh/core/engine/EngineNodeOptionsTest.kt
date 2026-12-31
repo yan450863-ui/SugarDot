@@ -60,5 +60,6 @@ class EngineNodeOptionsTest {
         val signaled = android.app.ApplicationExitInfo.REASON_SIGNALED
         assertEquals(listOf(true, true, true, false, false), listOf(11, 7, 4, 9, 15).map { EngineDiagnostics.isNativeCrash(signaled, it) })
         assertEquals(true, EngineDiagnostics.isNativeCrash(android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, 0))
+        assertEquals(false, EngineDiagnostics.isNativeCrash(android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE, 0))
     }
 }

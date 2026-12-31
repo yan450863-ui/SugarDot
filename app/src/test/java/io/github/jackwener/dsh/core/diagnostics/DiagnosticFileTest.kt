@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.core.diagnostics
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
@@ -14,11 +16,26 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder
 import org.robolectric.shadows.ShadowContentResolver
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class DiagnosticFileTest {
+    @Test fun permissionExitMustBeTheLatestMainProcessExit() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = shadowOf(context.getSystemService(ActivityManager::class.java))
+        fun exit(name: String, at: Long, reason: Int) = manager.addApplicationExitInfo(
+            ApplicationExitInfoBuilder.newBuilder().setProcessName(name).setTimestamp(at).setReason(reason).build())
+        exit(context.packageName + ":engine", 1L, ApplicationExitInfo.REASON_PERMISSION_CHANGE)
+        assertNull(EngineDiagnostics.lastPermissionExit(context))
+        exit(context.packageName, 2L, ApplicationExitInfo.REASON_PERMISSION_CHANGE)
+        assertEquals(2L, EngineDiagnostics.lastPermissionExit(context))
+        exit(context.packageName, 3L, ApplicationExitInfo.REASON_EXIT_SELF)
+        assertNull(EngineDiagnostics.lastPermissionExit(context))
+    }
+
     @Test fun publishesRedactedTurnAndRemovesFailedDownload() {
         val context = RuntimeEnvironment.getApplication()
         val file = File(context.cacheDir, "test-export.txt")
@@ -51,14 +68,16 @@ class DiagnosticFileTest {
         downloads.attachInfo(context, android.content.pm.ProviderInfo().apply { authority = "media" })
         ShadowContentResolver.registerProviderInternal("media", downloads)
         EngineDiagnostics.currentLog(context).writeText("exit status 1\nAuthorization: Bearer CANARY")
-        val path = DiagnosticsExport.export(context, "SD-E102", publicOnly = true)
+        EngineDiagnostics.rotateLogs(context).writeText("restarted\npassword=CANARY")
+        val path = DiagnosticsExport.export(context, "SD-E102")
         assertTrue(path.startsWith("Download/DSH-Android/dsh-diagnostics-"))
         assertFalse(pending)
         val text = file.readText()
         assertTrue(text.contains("SD-E102") && text.contains("exit status 1") && text.contains("Android process exits"))
+        assertTrue(text.contains("engine.log.1") && text.contains("restarted"))
         assertFalse(text.contains("CANARY"))
         reject = true
-        assertTrue(runCatching { DiagnosticsExport.export(context, "test", publicOnly = true) }.isFailure)
+        assertTrue(runCatching { DiagnosticsExport.export(context, "test") }.isFailure)
         assertFalse(pending)
     }
 }

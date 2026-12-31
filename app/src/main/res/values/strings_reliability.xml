@@ -13,6 +13,7 @@
     <string name="deferred_text">系统阻止了后台启动，点一下由你来启动这次自动化。授予“不受电池优化限制”可避免这种情况。</string>
     <string name="ime_label">SugarDot 输入法</string>
     <string name="ime_bar">SugarDot 输入法（供智能体输入文字）· 点此切回你的键盘</string>
-    <string name="engine_last_exit">上次引擎异常退出</string>
+    <string name="engine_last_exit">最近一次引擎退出记录</string>
+    <string name="err_interrupted_permission">Android 因权限变更结束了应用进程。请核对已执行的操作，再点“继续”。</string>
     <string name="err_open_doctor">前往「关于」</string>
 </resources>

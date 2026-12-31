@@ -23,6 +23,7 @@ import io.github.jackwener.dsh.core.data.SessionDao
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.engine.EngineBackgroundStartException
+import io.github.jackwener.dsh.core.engine.EngineDiagnostics
 import io.github.jackwener.dsh.core.engine.EngineManager
 import io.github.jackwener.dsh.core.engine.EngineMetrics
 import io.github.jackwener.dsh.core.engine.EngineState
@@ -266,10 +267,16 @@ class SessionStore @Inject constructor(
         // turn is gone, so show it as interrupted with 继续 rather than silently idle.
         scope.launch {
             try {
-                dao.running().forEach { row ->
+                val running = dao.running()
+                val permissionExit = if (running.isEmpty()) null else EngineDiagnostics.lastPermissionExit(context)
+                running.forEach { row ->
                     dao.setRunning(row.id, false)
                     if (row.parentId == null) appendLocal(row.id, "app/error", buildJsonObject {
-                        put("kind", "engine_lost"); put("message", context.getString(R.string.err_interrupted_previous))
+                        put("kind", "engine_lost")
+                        if (permissionExit != null && permissionExit >= row.updatedAt) {
+                            put("code", "PERMISSION_CHANGE")
+                            put("message", context.getString(R.string.err_interrupted_permission))
+                        } else put("message", context.getString(R.string.err_interrupted_previous))
                     })
                 }
                 removeSupersededEdits()

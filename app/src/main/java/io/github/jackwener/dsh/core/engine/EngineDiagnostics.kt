@@ -45,6 +45,16 @@ object EngineDiagnostics {
             .firstOrNull { it.exists() && it.length() > 0 }?.readText()?.let { Redactor.redactTail(it, chars) }?.trim()?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    // Rotation on restart moves the log that explains the interruption into engine.log.1.
+    internal fun exportLogs(context: Context, bytesPerRun: Int): String {
+        val dir = logsDir(context)
+        return listOf("engine.log", "engine.log.1").mapNotNull { name ->
+            val file = File(dir, name)
+            val tail = EngineRunJournal.readTail(file, bytesPerRun) ?: return@mapNotNull null
+            "$name (modified ${java.time.Instant.ofEpochMilli(file.lastModified())})\n$tail"
+        }.joinToString("\n\n")
+    }
+
     data class ExitRecord(val time: Long, val summary: String, val file: File)
 
     /** Newest saved exit records first. */
@@ -52,6 +62,17 @@ object EngineDiagnostics {
         logsDir(context).listFiles { f -> f.name.startsWith("exit-") && f.name.endsWith(".txt") }.orEmpty()
             .sortedByDescending { it.name }
             .map { f -> ExitRecord(f.name.removePrefix("exit-").removeSuffix(".txt").toLongOrNull() ?: f.lastModified(), f.useLines { it.firstOrNull() } ?: "", f) }
+
+    // An engine-only exit may be unrelated to a stale running flag from the previous app process.
+    internal fun lastPermissionExit(context: Context): Long? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return runCatching {
+            val main = context.packageName
+            context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(main, 0, 32)
+                .firstOrNull { it.processName == main }
+                ?.takeIf { it.reason == ApplicationExitInfo.REASON_PERMISSION_CHANGE }?.timestamp
+        }.getOrNull()
+    }
 
     /** Read on explicit export only; never add UI exits to the engine's recovery history. */
     @androidx.annotation.RequiresApi(30)
@@ -138,7 +159,7 @@ object EngineDiagnostics {
     internal fun isNativeCrash(reason: Int, status: Int) =
         reason == ApplicationExitInfo.REASON_SIGNALED && status in setOf(4, 7, 11) || reason == ApplicationExitInfo.REASON_CRASH_NATIVE
 
-    /** Writes the record of one exit; false for exits that are not crashes (nothing written). */
+    /** Keep system exits for diagnosis. Only native crashes count toward compatibility mode. */
     @androidx.annotation.RequiresApi(30)
     private fun save(dir: File, info: ApplicationExitInfo): Boolean {
         val ts = info.timestamp

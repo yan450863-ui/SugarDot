@@ -14,6 +14,7 @@
     <string name="deferred_text">Система заблокировала фоновый запуск — нажми, чтобы запустить эту автоматизацию самому. Чтобы этого не было, разреши работу без ограничений оптимизации батареи.</string>
     <string name="ime_label">Клавиатура SugarDot</string>
     <string name="ime_bar">Клавиатура SugarDot (для ввода текста агентом) · нажми, чтобы вернуться к своей клавиатуре</string>
-    <string name="engine_last_exit">Движок в прошлый раз завершился с ошибкой</string>
+    <string name="engine_last_exit">Последняя запись о завершении работы движка</string>
+    <string name="err_interrupted_permission">Android остановил приложение из-за изменения разрешений. Проверьте выполненные действия и нажмите «Продолжить».</string>
     <string name="err_open_doctor">Открыть «О программе»</string>
 </resources>

@@ -25,6 +25,7 @@ internal fun diagnoseTurn(e: TurnError): TurnDiagnostic {
     if (e.kind == RemoteErrors.KIND) return issue("远程连接", "SD-R01", "远程主机请求失败", "未能完成远程会话。", "检查主机状态和连接设置。", "Remote", true, true)
     if (e.kind in setOf(MODEL_ROUTE_ERROR, MODEL_SETTINGS_PENDING)) return config("模型配置尚不可用", "当前模型线路未就绪。", "请检查所选模型和供应商，再重新发起请求。")
     if (e.kind in setOf("no_credentials", "no_key")) return config("缺少访问凭据", "当前模型没有可用的登录信息或密钥。", "在模型设置中完成登录或填写密钥。")
+    if (e.kind == "engine_lost" && key == "PERMISSION_CHANGE") return issue("Android", "SD-E102", "权限变更中断了对话", "Android 因权限变更结束了应用进程。", "请核对已执行的操作，再点“继续”。", "About")
     if (e.kind == "engine_lost") return issue("SugarDot", "SD-E102", "引擎连接中断", "应用与运行引擎的连接已断开，退出原因尚未确认。", "请先检查执行记录，再查看引擎诊断。", "About")
     if (e.kind == "engine" && status == null) return issue("SugarDot", "SD-E101", "引擎请求未完成", "本地调用未成功，尚不能确定是否为程序故障。", "请检查引擎状态与自检结果。", "About", suspect = true)
     val network = NetDiagnose.ofEngineError(e.code, message)?.cause ?: NetDiagnose.causeOf(key)

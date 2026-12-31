@@ -14,5 +14,6 @@
     <string name="ime_label">SugarDot keyboard</string>
     <string name="ime_bar">SugarDot keyboard (lets the agent type) · tap to switch back to your keyboard</string>
     <string name="engine_last_exit">Last engine exit</string>
+    <string name="err_interrupted_permission">Android stopped the app after a permission change. Check completed actions before tapping Continue.</string>
     <string name="err_open_doctor">Open About</string>
 </resources>

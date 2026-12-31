@@ -795,7 +795,7 @@ private fun ErrorRow(turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onO
         if (details) {
             val report = diagnosticReport(issue, status, turn)
             SelectionContainer { Text(report, style = DshType.xxs12, color = c.labelSecondary) }
-            DiagnosticActions(report, onCopy = { copyText(context, report) })
+            io.github.jackwener.dsh.feature.DiagnosticActions(report)
         }
     }
 }
