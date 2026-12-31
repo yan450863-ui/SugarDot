@@ -13,7 +13,7 @@ if($LASTEXITCODE){throw 'Node extraction failed'}
 $stage=Join-Path $Cache ([Guid]::NewGuid().ToString('N'))
 $plugin=Join-Path $stage 'plugin'
 [void][IO.Directory]::CreateDirectory($plugin)
-Copy-Item $node,$Cache/LICENSE,$PSScriptRoot/codex.png,$PSScriptRoot/dsh-next.png $stage
+Copy-Item $node,$Cache/LICENSE,$PSScriptRoot/codex.png,$PSScriptRoot/dsh-next.png,$PSScriptRoot/plugin-manager.cjs $stage
 Push-Location $source
 try{
   $pack=& $node $NpmCli pack --silent --pack-destination $Output
@@ -60,6 +60,6 @@ try {
 $zip="$stage.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
 $csc="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-& $csc /nologo /target:winexe /r:System.Web.Extensions.dll /r:System.Security.dll /platform:x64 /optimize+ /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/win32icon:$Cache/bridge.ico" "/resource:$zip,runtime.zip" "/out:$Output/SugarDotBridge.exe" (Join-Path $PSScriptRoot 'Bridge.cs') (Join-Path $PSScriptRoot 'Dashboard.cs') (Join-Path $PSScriptRoot 'Home.cs') (Join-Path $PSScriptRoot 'Collaboration.cs') (Join-Path $PSScriptRoot 'ModelShare.cs') (Join-Path $PSScriptRoot 'ModelProfiles.cs') (Join-Path $PSScriptRoot 'ModelCatalog.cs') (Join-Path $PSScriptRoot 'ModelSources.cs')
+& $csc /nologo /target:winexe /r:System.Management.dll /r:System.Web.Extensions.dll /r:System.Security.dll /platform:x64 /optimize+ /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/win32icon:$Cache/bridge.ico" "/resource:$zip,runtime.zip" "/out:$Output/SugarDotBridge.exe" (Join-Path $PSScriptRoot 'Bridge.cs') (Join-Path $PSScriptRoot 'Dashboard.cs') (Join-Path $PSScriptRoot 'Home.cs') (Join-Path $PSScriptRoot 'Collaboration.cs') (Join-Path $PSScriptRoot 'ModelShare.cs') (Join-Path $PSScriptRoot 'ModelProfiles.cs') (Join-Path $PSScriptRoot 'ModelCatalog.cs') (Join-Path $PSScriptRoot 'ModelSources.cs')
 if($LASTEXITCODE){throw 'Compile failed'}
 Get-FileHash "$Output/SugarDotBridge.exe",(Join-Path $Output $pack)|Format-Table Hash

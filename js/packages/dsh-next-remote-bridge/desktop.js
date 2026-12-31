@@ -165,6 +165,23 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     const matching = items.filter(listable)
     const page = matching.slice(offset, offset + 40)
     const titles = await query.readTitleSnapshots(page.map(row => row.sessionId), signal)
+    const registry = ctx.get('workspaceRegistry')
+    const spaces = allSessions() ? registry.list?.() ?? [] : []
+    const defaultId = registry.defaultWorkspaceId ?? registry.state?.defaultWorkspaceId
+    const owners = new Map()
+    const label = space => space.title?.trim() || path.basename(space.path) || space.path
+    for (const space of spaces) {
+      if (space.id === defaultId || (!defaultId && label(space) === 'default-workspace')) continue
+      const name = label(space)
+      const same = spaces.filter(other => label(other) === name)
+      let project = name
+      if (same.length > 1) {
+        const parent = path.basename(path.dirname(space.path))
+        const unique = parent && !same.some(other => other !== space && path.basename(path.dirname(other.path)) === parent)
+        project += ' · ' + (unique ? parent : same.indexOf(space) + 1)
+      }
+      for (const id of space.sessionIds) owners.set(id, { project, projectId: space.id })
+    }
     const sessions = []
     for (const [index, row] of page.entries()) {
       const snapshot = titles[index]?.value
@@ -174,9 +191,9 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       } catch { continue }
       known.add(row.sessionId)
       const live = ctx.agents.get(row.sessionId)
-      sessions.push({ id: row.sessionId, title: snapshot.title?.title?.slice(0, 160) ?? '', running: live ? live.status === 'running' : Boolean(row.running),
-        project: allSessions() ? path.basename(snapshot.session.cwd) || snapshot.session.cwd
-          : path.relative(root, snapshot.session.cwd) || path.basename(root), updated: Number(new Date(row.updatedAt)) || 0 })
+      sessions.push({ id: row.sessionId, title: (snapshot.title?.title?.trim() || row.title?.trim() || '').slice(0, 160), running: live ? live.status === 'running' : Boolean(row.running),
+        ...(owners.get(row.sessionId) ?? { project: allSessions() ? '' : path.relative(root, snapshot.session.cwd) || path.basename(root) }),
+        updated: Number(new Date(row.updatedAt)) || 0 })
     }
     return { sessions, next: offset + page.length < matching.length ? offset + page.length : null }
   }

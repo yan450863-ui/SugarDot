@@ -126,9 +126,10 @@ internal fun DesktopPane(vm: HomeViewModel, host: RemoteHost, state: RemoteState
                     var query by remember { mutableStateOf("") }
                     DInput(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         placeholder = stringResource(R.string.search_sessions))
+                    val (folded, toggleFolder) = rememberSessionFolders(host.id)
                     val now = remember(feed.rows) { System.currentTimeMillis() }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)) {
-                        agentSessions(feed, query.trim(), now)
+                        agentSessions(feed, query.trim(), now, folded, toggleFolder)
                     }
                 }
                 id == null && feed != null -> DesktopEmpty(stringResource(R.string.remote_web_choose), Modifier.weight(1f)) {

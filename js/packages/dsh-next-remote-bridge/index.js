@@ -124,6 +124,7 @@ async function installSdkChannel(ctx, channel, variables, bufferedData, registry
 }
 
 export async function apply(ctx, config) {
+  const { version } = JSON.parse(await fs.readFile(new URL('./package.json', import.meta.url), 'utf8'))
   if (config.username === 'sugardot-codex' || !/^[A-Za-z0-9._-]{1,32}$/.test(config.username)) throw new Error('Username contains unsupported characters')
 
   const preferred = config.listenAddress.trim()
@@ -216,6 +217,13 @@ export async function apply(ctx, config) {
                     await fs.writeFile(paused,'1'); stopRelay?.(); stopRelay = null; await listener.pause()
                   } else if (payload.action==='start') {
                     await fs.rm(paused,{force:true}); await listener.resume(); startRelay()
+                  }
+                  if (payload.action === 'version') return pipe.end(version + '\n')
+                  if (payload.action === 'reload') {
+                    const hmr = ctx.get('hmr')
+                    pipe.end(hmr ? 'reloading\n' : 'unsupported\n')
+                    if (hmr) await hmr.runExclusive(() => hmr.reconcileProfile())
+                    return
                   }
                   if (payload.action === 'directory') return pipe.end(import.meta.dirname + '\n')
                   if (payload.action === 'permissions') {

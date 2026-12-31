@@ -112,29 +112,14 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
     }, open = open)
 }
 
+private fun DesktopRow.projectLabel() = if (assistant == "codex") project.removePrefix("Codex · ") else project
+
 internal fun desktopProjects(rows: List<DesktopRow>, query: String): Map<Pair<String, String>, List<DesktopRow>> =
     rows.asSequence().filter { it.title.contains(query, true) || it.project.contains(query, true) }
-        .sortedByDescending { it.updated }
-        .groupBy { it.assistant to if (it.assistant == "codex") it.project.removePrefix("Codex · ") else it.project }
-
-internal fun LazyListScope.agentSessions(feed: DesktopDrawer, query: String, now: Long) {
-    val matches = feed.rows.filter { it.title.contains(query, true) }
-    if (matches.isEmpty() && !feed.loading && feed.error == null && feed.connection is RemoteState.Connected) item {
-        Text(stringResource(when {
-            query.isNotEmpty() -> R.string.desktop_no_match
-            else -> R.string.desktop_empty
-        }),
-            Modifier.padding(10.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-    }
-    items(matches, key = { "desktop:session:" + it.id }) { row ->
-        SessionLine(row.title, row.updated, if (row.running) RowStatus.Running else RowStatus.Idle,
-            row.id == feed.selected, now, { feed.open(row) },
-            marker = if (row.running) Dsh.colors.info to R.string.desktop_active else null)
-    }
-}
+        .sortedWith(compareBy<DesktopRow> { it.project.isNotBlank() }.thenByDescending { it.updated })
+        .groupBy { it.assistant to it.projectId.ifBlank { it.projectLabel() } }
 
 internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, now: Long, folded: Set<String>, toggle: (String) -> Unit) {
-    val projects = if (feed.web) desktopProjects(feed.rows, query) else emptyMap()
     item("desktop:source") {
         val c = Dsh.colors
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -144,31 +129,36 @@ internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, n
             if (feed.connection !is RemoteState.Connected) Text(remoteStateText(feed.connection), style = DshType.xxs12, color = c.labelSecondary)
         }
         if (feed.error != null) DesktopWarning(feed.error)
-        else if (feed.web && !feed.loading && projects.isEmpty() && feed.connection is RemoteState.Connected) {
-            Text(stringResource(if (query.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match),
-                Modifier.padding(10.dp), style = DshType.xs13, color = c.labelSecondary)
-        }
     }
-    if (!feed.web) return agentSessions(feed, query, now)
+    agentSessions(feed, query, now, folded, toggle)
+}
+
+internal fun LazyListScope.agentSessions(feed: DesktopDrawer, query: String, now: Long, folded: Set<String>, toggle: (String) -> Unit) {
+    val projects = desktopProjects(feed.rows, query)
+    if (feed.error == null && !feed.loading && projects.isEmpty() && feed.connection is RemoteState.Connected) item {
+        Text(stringResource(if (query.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match),
+            Modifier.padding(10.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+    }
     val mixed = projects.keys.map { it.first }.distinct().size > 1
-    val duplicates = projects.keys.groupingBy { it.second.desktopFolder() }.eachCount()
+    val duplicates = projects.values.groupingBy { it.first().projectLabel().desktopFolder() }.eachCount()
     for ((source, entries) in projects) {
         val (assistant, path) = source
         val group = "$assistant:$path"
-        val leaf = path.desktopFolder()
-        val label = if ((duplicates[leaf] ?: 0) > 1) path else leaf
+        val project = entries.first().projectLabel()
+        val leaf = project.desktopFolder()
+        val label = if ((duplicates[leaf] ?: 0) > 1 || entries.first().projectId.isNotEmpty()) project else leaf
         val expanded = query.isNotEmpty() || group !in folded
         item("desktop:project:$group") {
-            val title = label.ifBlank { stringResource(R.string.remote_workspace) }
+            val title = label.ifBlank { stringResource(R.string.sugar_drawer_default_group) }
             val name = if (!mixed) title else (if (assistant == "codex") "Codex · " else "DSH · ") + title
-            if (query.isEmpty()) DrawerGroupHeader(name, expanded, { toggle(group) }) {
+            if (query.isEmpty()) DrawerGroupHeader(name, expanded, { toggle(group) }, branded = label.isBlank()) {
                 Text(entries.size.toString(), style = DshType.xxs12m, color = Dsh.colors.labelSecondary)
             } else Text("$name · "+entries.size, Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 style = DshType.xs13m, color = Dsh.colors.labelSecondary)
         }
         if (expanded) items(entries, key = { "desktop:session:" + it.id }) { row ->
             Box(Modifier.padding(start = 16.dp)) {
-                SessionLine(row.title, row.updated, if (row.running) RowStatus.Running else RowStatus.Idle,
+                SessionLine(row.title.ifBlank { stringResource(R.string.desktop_untitled) }, row.updated, if (row.running) RowStatus.Running else RowStatus.Idle,
                     row.id == feed.selected, now, { feed.open(row) },
                     marker = if (row.running) Dsh.colors.info to R.string.desktop_active else null)
             }

@@ -13,7 +13,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
 @Serializable
-internal data class DesktopRow(val id: String, val title: String, val project: String, val running: Boolean, val updated: Long, val assistant: String = "dsh")
+internal data class DesktopRow(val id: String, val title: String, val project: String, val running: Boolean, val updated: Long, val assistant: String = "dsh", val projectId: String = "")
 
 // The v2 multiplexer adds a source prefix. The Android header already names the source.
 internal fun DesktopRow.withoutBridgePrefix(): DesktopRow = if (assistant == "dsh")

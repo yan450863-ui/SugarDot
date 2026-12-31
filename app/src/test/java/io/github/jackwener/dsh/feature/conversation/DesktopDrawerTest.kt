@@ -20,6 +20,13 @@ class DesktopDrawerTest {
         assertEquals("b", desktopProjects(rows, "other").values.single().single().id)
     }
 
+    @Test fun defaultFirstAndDistinctWorkspaceIds() {
+        val rows = listOf(row("a").copy(project = "工作间", projectId = "1"),
+            row("b").copy(project = "工作间", projectId = "2"), row("c").copy(project = ""))
+        assertEquals(listOf("c", "a", "b"), desktopProjects(rows, "").values.map { it.single().id })
+        assertEquals(2, desktopProjects(rows, "工作间").size)
+    }
+
     @Test fun followsPaginationDeduplicatesAndExcludesCreateAction() = runBlocking {
         val calls = mutableListOf<Int>()
         val rows = readDesktopRows(true) { offset ->

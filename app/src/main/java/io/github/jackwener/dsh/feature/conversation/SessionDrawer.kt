@@ -110,6 +110,22 @@ import kotlinx.coroutines.launch
 private enum class ArchiveFilter { Hide, All, Only }
 
 @Composable
+internal fun rememberSessionFolders(workspaceId: String?): Pair<Set<String>, (String) -> Unit> {
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("session-drawer-folders", android.content.Context.MODE_PRIVATE) }
+    val folderKey = workspaceId?.let { "desktop:$it" } ?: "local"
+    var folders by remember(folderKey) {
+        mutableStateOf(preferences.getStringSet(folderKey, null)?.toSet()
+            ?: if (workspaceId == null) setOf("default") else emptySet())
+    }
+    return folders to { key: String ->
+        val next = if (key in folders) folders - key else folders + key
+        preferences.edit().putStringSet(folderKey, next).apply()
+        folders = next
+    }
+}
+
+@Composable
 internal fun SessionDrawer(
     layer: DrawerLayer,
     onRemoteHost: (String?) -> Unit,
@@ -169,18 +185,7 @@ internal fun SessionDrawer(
     var filterOpen by remember { mutableStateOf(false) }
     var chooseAssistant by remember(workspaceId, desktop?.connection, drawerOpen) { mutableStateOf(false) }
     val now = visibleClock(drawerOpen, 30_000L)
-    val context = LocalContext.current
-    val preferences = remember(context) { context.getSharedPreferences("session-drawer-folders", android.content.Context.MODE_PRIVATE) }
-    val folderKey = workspaceId?.let { "desktop:$it" } ?: "local"
-    var folders by remember(folderKey) {
-        mutableStateOf(preferences.getStringSet(folderKey, null)?.toSet()
-            ?: if (workspaceId == null) setOf("default") else emptySet())
-    }
-    fun toggleFolder(key: String) {
-        val next = if (key in folders) folders - key else folders + key
-        preferences.edit().putStringSet(folderKey, next).apply()
-        folders = next
-    }
+    val (folders, toggleFolder) = rememberSessionFolders(workspaceId)
     var moving by remember(workspaceId) { mutableStateOf<String?>(null) }
     val pickDestination: ((String) -> Unit)? = if (projectIndex == null) null else ({ moving = it })
     var browsing by remember { mutableStateOf(false) }
@@ -323,7 +328,7 @@ internal fun SessionDrawer(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { hit.results = it.boundsInRoot() },
                 state = if (needle.isEmpty()) treeState else resultState) {
                 if (desktop != null && filter != ArchiveFilter.Only) {
-                    desktopSessions(desktop, needle, now, folders, ::toggleFolder)
+                    desktopSessions(desktop, needle, now, folders, toggleFolder)
                     if (shown.isNotEmpty()) item("phone-origin") {
                         Text(stringResource(R.string.desktop_from_phone), Modifier.padding(start = 9.dp, top = 14.dp, bottom = 6.dp),
                             style = DshType.xs13m, color = c.labelSecondary)
