@@ -3,8 +3,6 @@ package io.github.jackwener.dsh.feature.settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.*
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*

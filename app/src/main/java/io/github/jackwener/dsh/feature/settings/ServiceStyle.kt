@@ -68,20 +68,24 @@ internal fun ServiceLabeledInput(label: String, value: String, hint: String = la
                                  change: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.widthIn(min = 76.dp, max = 96.dp), style = DshType.xs13m, color = serviceMuted)
+        Text(label, Modifier.width(88.dp), style = DshType.xs13m, color = serviceMuted)
         ServiceInput(label, value, hint, enabled, type, Modifier.weight(1f), change)
     }
 }
 
 @Composable
 internal fun ServiceIdentity(name: String, icon: String, amount: String?, checking: Boolean,
-                             enabled: Boolean, canEdit: Boolean, toggle: (Boolean) -> Unit) {
+                             enabled: Boolean, canEdit: Boolean, onBalance: () -> Unit, toggle: (Boolean) -> Unit) {
     val label = name.ifBlank { stringResource(R.string.ms_detail) }
     ServiceCard {
         SettingsRow(label, divider = false, leading = { ProviderMark(icon, label, 30.dp) },
             trailing = { ServiceToggle(label, enabled, canEdit, toggle) })
-        if (checking || amount != null) SettingsRow(stringResource(R.string.svc_balance), trailing = {
-            if (checking) Spinner(18.dp) else Text(amount.orEmpty(), style = DshType.s14m, color = serviceInk)
-        })
+        SettingsRow(stringResource(R.string.svc_balance), amount,
+            onClick = if (canEdit) onBalance else null,
+            leading = { SettingsRowIcon(R.drawable.dsw_gauge_outline) },
+            trailing = {
+                if (checking) Spinner(18.dp)
+                else DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
+            })
     }
 }
