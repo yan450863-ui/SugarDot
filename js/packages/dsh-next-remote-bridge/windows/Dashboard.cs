@@ -71,19 +71,6 @@ partial class Bridge {
             try{f.ShowDialog(panel);}finally{f.Controls.Remove(auto);}
         }
     }
-    void CodexOptions(){
-        using(var f=Sheet("Codex · 连接选项",272)){
-            Hint(f,"直接连接无需插件。同步桌面窗口需要先关闭电脑上的 Codex，再由助手重新打开。",20,56);
-            Item(f,"打开独立终端",22,88,200,()=>{f.Close();OpenTerminal();});
-            cloudButton=Item(f,"检查官方云端",234,88,206,OfficialCloud);
-            cloudStatus=Hint(f,"云端会话在官方界面查看。",145,38);
-            var sync=Item(f,"同步 Codex 桌面窗口",22,195,418,()=>{
-                f.Close();if(child!=null){Toggle();if(child!=null)return;}OpenDesktop();
-            },true);
-            sync.Enabled=!joining && opening==null && !afterExit && !linked;
-            f.ShowDialog(panel);
-        }
-    }
     void DshOptions(){
         using(var f=Sheet("DSH NEXT · 插件管理",204)){
             Hint(f,"在 DSH NEXT 中添加下方目录并启用插件。升级时请选新版目录并重载。配对和设备管理都在助手首页。",22,70);
@@ -142,10 +129,27 @@ partial class Bridge {
         for(int port=2222;port<=2224;port++)stamp=Math.Max(stamp,File.GetLastWriteTimeUtc(Path.Combine(Home,"qr-used-"+port)).Ticks);
         return stamp;
     }
+    void ShowScan(){
+        using(var f=Sheet("扫码连接",458)){
+            f.BackColor=Color.White;
+            picture=new PictureBox{BackColor=Color.White,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="糖点配对二维码"};
+            picture.SetBounds(85,14,292,292);f.Controls.Add(picture);
+            scanNote=Caption(f,"正在查找助手…",42,74,378,172,11,gray);
+            scanNote.TextAlign=ContentAlignment.MiddleCenter;scanNote.BringToFront();
+            scanHint=Caption(f,"请仅用自己的手机扫码。",22,308,418,82,10,gray);
+            scanHint.TextAlign=ContentAlignment.MiddleCenter;
+            ActionButton(f,"刷新二维码",89,400,136,ScanHosts).Tag=Color.White;
+            var close=ActionButton(f,"关闭",237,400,136,()=>f.Close(),true);
+            close.Tag=Color.White;f.CancelButton=close;
+            f.Shown+=(s,e)=>ScanHosts();
+            try{f.ShowDialog(panel);}finally{ClearScan();picture=null;}
+        }
+    }
     void ClearScan(){
+        if(picture==null)return;
         scanState=null;
         var old=picture.Image;picture.Image=null;if(old!=null)old.Dispose();
-        scanNote.Visible=true;
+        scanNote.Visible=true;scanHint.Text="请仅用自己的手机扫码。";
     }
     void ScanHosts(){
         ClearScan();
@@ -153,24 +157,24 @@ partial class Bridge {
         Update();
     }
     void UpdateScan(bool codexReady,bool dshReady){
+        if(picture==null || !picture.Visible)return;
         var used=LastScan();
         if(used!=lastScan){
             lastScan=used;
             ClearScan();
             // The phone pairs the selected assistant first, then the sharing service.
             refreshAfter=DateTime.UtcNow.AddSeconds(10);
-            scanNote.Text="二维码已使用，正在准备新二维码…";
         }
-        if(scanning || DateTime.UtcNow<refreshAfter)return;
+        if(DateTime.UtcNow<refreshAfter){scanNote.Text="二维码已使用，正在准备新二维码…";return;}
+        if(scanning)return;
         if(workStarting || (useCodex && child!=null && (status=="" || status=="starting"))){
             ClearScan();scanNote.Text="正在查找助手…";return;
         }
         var state=(codexReady?"c":"")+(dshReady?"d":"")+(workReady?SharingName():"");
         if(state==scanState && DateTime.UtcNow<expires)return;
         ClearScan();scanState=state;
-        scanHint.Text="请仅用自己的手机扫码。";
         if(!codexReady && !dshReady){
-            scanNote.Text=child==null && Listening(2223)?"请先关闭旧版连接助手，再开启 Codex。":"暂无可连接的助手。请打开右侧开关，或检查电脑网络。";
+            scanNote.Text=child==null && Listening(2223)?"请先关闭旧版连接助手，再开启 Codex。":"暂无可连接的助手。请返回主窗口开启助手，或检查电脑网络。";
             return;
         }
         GenerateScan(codexReady,dshReady);
@@ -180,7 +184,7 @@ partial class Bridge {
         expires=DateTime.UtcNow.AddSeconds(15);
         try{
             var codes=new List<string>();var names=new List<string>();
-            if(codexReady){var code=await Invite(child);if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("Codex");}}
+            if(codexReady){var code=await Invite(child);if(exiting || scanState==null)return;if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("Codex");}}
             if(dshReady){var code=await DshRequest("chat");if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("DSH NEXT");}}
             if(exiting || !panel.Visible || scanState==null)return;
             if(codes.Count==0){scanNote.Text="暂时无法连接。请检查网络或更新 DSH NEXT 插件。";return;}
@@ -190,6 +194,7 @@ partial class Bridge {
             }
             if(workReady && fileService!=null){
                 var work=await Invite(fileService);
+                if(exiting || scanState==null)return;
                 if(!work.StartsWith("SugarDot/1 ") || host(work)!=host(codes[0])){
                     scanNote.Text="共享服务尚未就绪，请检查网络后刷新。";return;
                 }
@@ -199,9 +204,9 @@ partial class Bridge {
             picture.Image=RenderCode(codes.Count==1?codes[0]:"SugarDotPair/1 "+json.Serialize(codes.ToArray()));
             scanNote.Visible=false;expires=DateTime.UtcNow.AddSeconds(285);
             scanHint.Text=(names.Count==2?"扫码后在手机上选择助手。":"扫码连接 "+names[0]+"。")+"仅限本人扫码。新设备可续聊全部未归档对话。"+
-                (codes.Count>names.Count?SharingName()+"已开启。":lanMenu.Enabled?"共享服务未就绪，请检查高级设置。":"")+
+                (codes.Count>names.Count?SharingName()+"已开启。":lanMenu.Enabled?"共享服务未就绪，请检查局域网共享。":"")+
                 (fileSharing?"可浏览本机磁盘。":"");
-        }catch{if(!exiting)scanNote.Text="生成失败，请刷新二维码。";}
+        }catch{if(!exiting && scanState!=null)scanNote.Text="生成失败，请刷新二维码。";}
         finally{scanning=false;}
     }
 }

@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.16")]
+[assembly: AssemblyVersion("1.13.0.17")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -31,12 +31,10 @@ partial class Bridge : ApplicationContext {
     readonly Color ink = Color.FromArgb(34,44,68), gray = Color.FromArgb(86,100,126), blue = Color.FromArgb(45,93,194);
     Label dsh, codex;
     Button dshDevices;
-    Label cloudStatus;
     readonly ContextMenuStrip devices=new ContextMenuStrip();
     ToolStripMenuItem codexDevices,dshMenu,lanMenu;
     bool firstRequest,dshTimeout;
     Button desktop;
-    Label desktopHint;
     bool afterExit, writerConflict;
     DateTime lastReminder;
     string opening;
@@ -222,7 +220,7 @@ partial class Bridge : ApplicationContext {
     void RenderFiles(){
         lanMenu.Enabled=fileSharing || fileTools;
         lanMenu.Text=fileService!=null?"局域网共享 · 管理设备":"局域网共享 · 扫码连接";
-        fileHint.Text=fileService!=null?"正在启动共享…":lanMenu.Enabled?"通过设备管理连接局域网共享":"文件共享和电脑工具已关闭";
+        fileHint.Text=fileService!=null?"正在启动共享…":lanMenu.Enabled?"等待共享服务启动":"文件共享和电脑工具已关闭";
         filesOnlyButton.AccessibleName=(fileSharing?"关闭":"开启")+"文件共享";
         fileButton.AccessibleName=(fileTools?"关闭":"开启")+"电脑工具";
         SetToggle(filesOnlyButton,fileSharing);
@@ -289,50 +287,6 @@ partial class Bridge : ApplicationContext {
             }catch{StopFiles();fileHint.Text="无法启动共享，请检查共享目录。";if(show)MessageBox.Show(panel,fileHint.Text,title);}
         }
     }
-    public sealed class CloudInfo {
-        public string binary {get;set;}
-        public string version {get;set;}
-        public bool browse {get;set;}
-        public bool follow {get;set;}
-        public bool signedIn {get;set;}
-    }
-    internal static CloudInfo DetectCloud(string runtime) {
-        var info=new ProcessStartInfo(Path.Combine(runtime,"node.exe"),"\""+Path.Combine(runtime,"plugin","official-cloud.js")+"\"") {
-            WorkingDirectory=runtime,UseShellExecute=false,CreateNoWindow=true,
-            RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8
-        };
-        using(var p=Process.Start(info)) {
-            var output=p.StandardOutput.ReadToEndAsync();
-            if(!p.WaitForExit(18000) || p.ExitCode!=0 || !output.Wait(1000))return null;
-            return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<CloudInfo>(output.Result);
-        }
-    }
-    Button cloudButton;
-    async void OfficialCloud(){
-        cloudButton.Enabled=false;
-        cloudButton.Text="检查中…";
-        CloudInfo found=null;
-        try{found=await System.Threading.Tasks.Task.Run(()=>DetectCloud(Runtime));}catch{}
-        if(exiting || panel.IsDisposed || cloudButton.IsDisposed)return;
-        cloudButton.Enabled=true;
-        cloudButton.Text="检查并打开";
-        cloudStatus.Text=found==null?"未检测到 Codex CLI":found.signedIn?"CLI 已登录 · 仅官方界面":"请先登录 Codex CLI";
-        if(!panel.Visible)return;
-        bool canBrowse=found!=null && found.browse && found.signedIn;
-        string detail=found==null?"未检测到兼容的 Codex CLI。":"CLI "+found.version+(found.signedIn?"  ·  已登录 ChatGPT":"  ·  未确认 ChatGPT 登录")+"\r\n"+
-            (found.browse?"支持云端浏览":"未检测到云端浏览")+(found.follow?"  ·  支持续聊参数":"");
-        using(var f=new Form {Text="Codex Cloud",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(480,240),BackColor=Color.White,Font=panel.Font,
-            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi}){
-            var state=new Label {Text=detail,ForeColor=ink};state.SetBounds(24,22,432,60);
-            var note=new Label {Text="云端会话在官方界面打开，不会同步到糖点手机列表。DSH NEXT 仍通过本机插件连接。",ForeColor=gray};note.SetBounds(24,92,432,74);
-            var web=new SoftButton {Text="打开官方网页",Tag="card"};web.SetBounds(24,176,206,42);StyleButton(web,false);
-            var cli=new SoftButton {Text="在终端浏览",Enabled=canBrowse,Tag="card"};cli.SetBounds(248,176,208,42);StyleButton(cli,true);
-            f.Controls.AddRange(new Control[]{state,note,web,cli});
-            web.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo("https://chatgpt.com/codex"){UseShellExecute=true});}catch{MessageBox.Show(f,"请在浏览器访问 https://chatgpt.com/codex",title);}};
-            cli.Click+=(s,e)=>{try{Process.Start(new ProcessStartInfo(found.binary,"agents --cloud"){UseShellExecute=true,WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)});}catch{MessageBox.Show(f,"无法打开 Codex 终端，请重新检查安装。",title);}};
-            f.ShowDialog(panel);
-        }
-    }
     static string StartupCommand(){return "\""+Exe+"\" --quiet";}
     void Show(){panel.Show();panel.WindowState=FormWindowState.Normal;panel.Activate();}
     static bool Listening(int port){return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p=>p.Port==port);}
@@ -366,8 +320,11 @@ partial class Bridge : ApplicationContext {
         bool pending=opening!=null || joining;
         bool running=child!=null;
         bool connected=running && status=="ready";
-        codex.Text=afterExit?"等待退出":pending?"连接中…":external?"端口被占用":connected?"已就绪 · "+online+" 台在线":running?"服务已开启":"未连接";
-        codex.ForeColor=connected?Color.SeaGreen:gray;
+        codex.Text=afterExit?"等待退出":pending?"正在接入 Codex 桌面":external?"请先关闭占用 2223 端口的旧服务":
+            failure!=""?failure:!running?"未连接":writerConflict?"对话正在使用，草稿已保留":
+            status=="busy"?"端口被占用，正在重试":status=="offline"?"等待局域网连接":
+            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"已就绪")+" · "+online+" 台在线":"正在启动服务…";
+        codex.ForeColor=connected && !writerConflict && failure==""?Color.SeaGreen:gray;
         desktop.Enabled=afterExit || (!pending && !external);
         desktop.Text=afterExit?"取消等待":pending?"正在连接…":running?"关闭连接":"启动连接";
         SetToggle(desktop,running || afterExit || pending);
@@ -376,10 +333,6 @@ partial class Bridge : ApplicationContext {
         codexDevices.Enabled=!pending && running && status=="ready";
         codexDevices.Text=codexDevices.Enabled?"Codex":"Codex · 请先连接";
         if(connected && pendingShow)pendingShow=false;
-        desktopHint.Text=afterExit?"完全退出 Codex 后会自动重新打开":pending?"正在接入 Codex 桌面":external?"请先关闭占用 2223 端口的旧服务":
-            failure!=""?failure:!running?"无需插件，扫码即可启动并配对":writerConflict?"对话正在使用，草稿已保留":
-            status=="busy"?"端口被占用，正在重试":status=="offline"?"等待局域网连接":
-            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"在手机上选择 Codex 即可继续聊天"):status=="ready"?"桌面未接入，请断开后重连":"正在启动服务…";
         if(panel.Visible && !exiting)UpdateScan(connected && useCodex,ready && useDsh);
     }
     void DshHelp(){Show();MessageBox.Show(panel,"请在 DSH NEXT 中启用「SugarDot 局域网连接」，更新后重新加载插件。\n回到糖点连接助手，打开 DSH NEXT 开关，点击「扫码连接」或「设备管理」。",title);}
