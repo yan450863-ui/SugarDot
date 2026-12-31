@@ -178,7 +178,7 @@ class ExtensionsViewModel @Inject constructor(
         stageFile(uri) { skills.preview(it) }
     }
 
-    private suspend fun stageFile(uri: Uri, preview: (String) -> Unit) {
+    private suspend fun stageFile(uri: Uri, preview: suspend (String) -> Unit) {
         fileError.value = null
         val file = try { repo.stage(uri) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
