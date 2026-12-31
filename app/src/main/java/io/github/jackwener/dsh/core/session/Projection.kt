@@ -462,7 +462,7 @@ object Projector {
         return requests
     }
 
-    private class OutputSample(val usage: Usage?, val measured: Long?, val request: Long?)
+    private class OutputSample(val usage: Usage?, val measured: Long?, val request: Long?, val start: Long?)
 
     private class TurnB(val key: String, var number: Int?, var start: Long) {
         var user: UserMsg? = null
@@ -485,14 +485,20 @@ object Projector {
 
         // Match the engine's token meter. A settlement may replace the last sample
         // for its step until a real retry begins. Never charge the same attempt twice.
-        fun settle(data: JsonObject, requestMs: Long?, replaces: Boolean): Usage? {
+        fun settle(data: JsonObject, requestStart: Long?, end: Long, replaces: Boolean): Usage? {
             val previous = pending?.takeIf { replaces }
             if (previous == null) finishSample()
             val reported = Usage.of(data.o("usage"))
             if (reported == null && previous?.usage != null) return null
             val sameOutput = previous?.takeIf { reported != null && it.usage?.output == reported.output }
-            pending = OutputSample(reported, data.l("outputDurationMs") ?: sameOutput?.measured,
-                requestMs ?: sameOutput?.request)
+            val start = requestStart ?: sameOutput?.start
+            val measured = data.l("outputDurationMs") ?: sameOutput?.measured
+            // Match Magpie's short-burst rule for buffered output after a long wait.
+            val first = data.l("firstTokenTime")
+            val burst = measured != null && measured in 1L..999L && start != null &&
+                first != null && first in start..end && first - start > 4 * measured
+            pending = OutputSample(reported, measured.takeUnless { burst },
+                requestStart?.let { end - it } ?: sameOutput?.request, start)
             return reported
         }
 
@@ -635,8 +641,8 @@ object Projector {
                     val attempt = e.type == "assistant/attempt"
                     val t = if (attempt) (open() ?: continue) else current(e.time, e.seq)
                     if (!attempt && t.retry != null && t.number == d.i("turn") && t.retry?.step == d.i("step")) t.retry = null
-                    val requestMs = clock.settle(e)?.let { e.time - it }
-                    val usage = t.settle(d, requestMs, clock.replaces)
+                    val requestStart = clock.settle(e)
+                    val usage = t.settle(d, requestStart, e.time, clock.replaces)
                     if (usage != null && usage.input > 0) { context = usage.input; estimated = false }
                     if (attempt) continue
                     t.recordFirstToken(d.l("firstTokenTime"), e.time)

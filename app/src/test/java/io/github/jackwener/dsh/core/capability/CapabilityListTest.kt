@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.core.capability
 
 import android.app.Application
+import android.Manifest.permission
+import android.app.AppOpsManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.github.jackwener.dsh.core.capability.tools.AppTools
@@ -15,6 +17,12 @@ import io.github.jackwener.dsh.core.capability.tools.RuleTools
 import io.github.jackwener.dsh.core.capability.tools.ScreenTools
 import io.github.jackwener.dsh.core.capability.tools.SystemTools
 import io.github.jackwener.dsh.core.engine.RpcJson
+import io.github.jackwener.dsh.feature.settings.PermissionCatalog
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.robolectric.Shadows.shadowOf
 import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,6 +58,32 @@ class CapabilityListTest {
         }
         @Suppress("UNCHECKED_CAST")
         return ctor.newInstance(*args.toTypedArray()) as T
+    }
+
+    @Test fun commsRequestsOnlyTheMissingPermission() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val tools = build(CommsTools::class.java).tools.associateBy { it.name }
+        val args = JsonObject(mapOf("startMs" to JsonPrimitive(1000)))
+        suspend fun missing(name: String, id: String, expected: String) {
+            val error = runCatching { tools.getValue(name).invoke(args, CallContext("s", "c", false)) }.exceptionOrNull()
+            assertTrue("$name: $error", error is PermissionMissingException)
+            assertEquals(id, (error as PermissionMissingException).permissionId)
+            assertEquals(listOf(expected), PermissionCatalog.byId(id)?.runtime)
+        }
+        shadowOf(app).denyPermissions(permission.READ_CONTACTS, permission.READ_SMS, permission.SEND_SMS,
+            permission.READ_CALL_LOG, permission.READ_CALENDAR, permission.WRITE_CALENDAR)
+        missing("contacts_search", "contacts_read", permission.READ_CONTACTS)
+        missing("sms_read", "sms_read", permission.READ_SMS)
+        missing("sms_send", "sms_send", permission.SEND_SMS)
+        missing("call_log_read", "call_log", permission.READ_CALL_LOG)
+        missing("calendar_read", "calendar_read", permission.READ_CALENDAR)
+        missing("calendar_add", "calendar_write", permission.WRITE_CALENDAR)
+        shadowOf(app).grantPermissions(permission.WRITE_CALENDAR, permission.READ_CONTACTS)
+        missing("calendar_add", "calendar_read", permission.READ_CALENDAR)
+        val ops = app.getSystemService(AppOpsManager::class.java)
+        shadowOf(ops).setMode(AppOpsManager.OPSTR_READ_CONTACTS, app.applicationInfo.uid, app.packageName, AppOpsManager.MODE_IGNORED)
+        missing("contacts_search", "contacts_read", permission.READ_CONTACTS)
+        assertEquals("not_authorized", tools.getValue("sms_send").invoke(args, CallContext("s", "c", true)).errorCode)
     }
 
     private fun listed(): List<ToolDescriptor> = listOf(

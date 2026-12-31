@@ -3,7 +3,7 @@
 //   node --test js/test/guard-ask.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../packages/plugin-guard/index.js'
@@ -21,6 +21,61 @@ function fakeContext(services) {
   }
   return { ctx, listeners }
 }
+
+test('only attended writable chats can write directly in their bound workspace', async t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'guard-workspace-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const root = join(dir, 'chat')
+  mkdirSync(root)
+  mkdirSync(join(dir, 'chat-other'))
+  symlinkSync(join(dir, 'chat-other'), join(root, 'link'), 'junction')
+  const agent = { session: { id: 'chat', header: {} } }
+  const { ctx, listeners } = fakeContext({ workingDirectory: { get: () => root },
+    androidWorkspace: { projectRoot: (a, cwd) => a === agent && cwd === root ? root : undefined } })
+  const env = process.env
+  try {
+    process.env = { ...env, HOME: join(dir, 'home'), TMPDIR: join(dir, 'tmp') }
+    apply(ctx, { ledgerPath: join(dir, 'budget.json') })
+  } finally { process.env = env }
+  const set = preset => listeners.get('sdk-extensions/resolve')[0]('android/session/permission')({ sessionId: 'chat', preset })
+  const run = (name, file_path) => listeners.get('tools/pre-execute')[0](
+    { agent, name, arguments: { file_path } }, async () => ({ kind: 'allow' }))
+  set('read-only')
+  assert.equal((await run('write', 'draft')).kind, 'deny')
+  for (const preset of ['workspace-write', 'danger-full-access']) {
+    set(preset)
+    assert.equal((await run('write', 'skill/SKILL.md')).kind, 'allow')
+    assert.equal((await run('edit', join(root, 'draft'))).kind, 'allow')
+    assert.equal((await run('write', '../chat-other/draft')).kind, 'ask')
+    assert.equal((await run('edit', 'link/draft')).kind, 'ask')
+  }
+  agent.session.id = 'auto_job'
+  assert.equal((await run('write', 'draft')).kind, 'ask')
+})
+
+test('extension changes follow the chat preset and only removal forces explicit confirmation', async () => {
+  const agent = { session: { id: 'chat', header: {} } }
+  const requests = []
+  const approval = { request: async r => { requests.push(r); return 'allowed-once' } }
+  const { ctx, listeners } = fakeContext({ approval, agents: { list: () => [agent] } })
+  apply(ctx, { ledgerPath: join(mkdtempSync(join(tmpdir(), 'guard-chat-')), 'budget.json') })
+  const set = preset => listeners.get('sdk-extensions/resolve')[0]('android/session/permission')({ sessionId: 'chat', preset })
+  const run = (action, name = 'extension_manage') => listeners.get('tools/pre-execute')[0](
+    { agent, name, arguments: { action, kind: 'plugin', name: 'demo' }, callId: 'one' }, async () => ({ kind: name === 'extension_query' ? 'allow' : 'ask' }))
+  set('read-only')
+  assert.equal((await run('list', 'extension_query')).kind, 'allow')
+  assert.equal((await run('install')).kind, 'deny')
+  assert.equal(requests.length, 0)
+  for (const preset of ['workspace-write', 'danger-full-access']) {
+    set(preset)
+    for (const action of ['install', 'update', 'enable', 'disable', 'remove']) {
+      assert.equal((await run(action)).kind, 'allow')
+      assert.equal(requests.at(-1).reason.startsWith('@sugardot/approval:extension-confirm/v1'), action === 'remove')
+    }
+  }
+  approval.request = async () => { set('read-only'); return 'allowed-once' }
+  assert.equal((await run('remove')).kind, 'deny')
+})
 
 test('saving project progress follows current permission and approval', async () => {
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'guard-project-progress-'))

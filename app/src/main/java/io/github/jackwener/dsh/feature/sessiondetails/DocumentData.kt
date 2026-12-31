@@ -10,8 +10,10 @@ import java.io.StringReader
 import java.util.zip.ZipFile
 import javax.xml.parsers.SAXParserFactory
 
-internal enum class DocumentKind { Pdf, Workbook, Archive }
+internal enum class DocumentKind { Pdf, Workbook, Archive, Word, Slides }
 internal fun documentKind(name: String, mime: String): DocumentKind? = when {
+    name.endsWith(".docx", true) || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> DocumentKind.Word
+    name.endsWith(".pptx", true) || mime == "application/vnd.openxmlformats-officedocument.presentationml.presentation" -> DocumentKind.Slides
     name.endsWith(".xlsx", true) || mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> DocumentKind.Workbook
     name.endsWith(".pdf", true) || mime == "application/pdf" -> DocumentKind.Pdf
     name.endsWith(".zip", true) || mime == "application/zip" -> DocumentKind.Archive
@@ -52,7 +54,7 @@ internal fun archiveIndex(file: File): ArchiveIndex = ZipFile(file).use { zip ->
 private const val maxRows = 1001
 private const val maxColumns = 48
 private const val maxCell = 2048
-private const val maxChars = 250_000
+internal const val maxChars = 250_000
 
 private fun sheet(rows: List<List<String>>, partial: Boolean): SheetPreview {
     val width = rows.maxOfOrNull { it.size } ?: 0
@@ -188,25 +190,62 @@ internal fun workbookPreview(file: File, ref: SheetRef): SheetPreview = ZipFile(
 }
 
 /** Read paragraph text in document or slide order without launching an office application. */
-internal fun officeText(file: File, slides: Boolean): String = ZipFile(file).use { zip ->
-    val parts = if (!slides) listOf("word/document.xml") else zip.entries().asSequence()
-        .map { it.name }.filter { it.matches(Regex("""ppt/slides/slide\d+\.xml""")) }
-        .sortedBy { it.substringAfterLast("slide").substringBefore('.').toInt() }.take(256).toList()
+internal data class OfficePreview(val text: String, val partial: Boolean)
+
+private val slidePath = Regex("""ppt/slides/slide\d+\.xml""")
+internal fun officeText(file: File, slides: Boolean): OfficePreview = ZipFile(file).use { zip ->
+    val parts = if (!slides) listOf("word/document.xml") else slideParts(zip)
     val text = StringBuilder()
-    for (part in parts) {
-        if (text.length >= maxChars) break
+    var partial = parts.size > 256
+    for (part in parts.take(256)) {
+        if (text.length >= maxChars) { partial = true; break }
         zip.parsePart(part, object : DefaultHandler() {
             var capture = false
-            override fun startElement(uri: String, name: String, q: String, a: Attributes) { capture = name == "t" }
+            override fun startElement(uri: String, name: String, q: String, a: Attributes) {
+                capture = name == "t"
+                if (text.length < maxChars) when (name) {
+                    "tab" -> text.append('\t')
+                    "br", "cr" -> text.appendLine()
+                }
+            }
             override fun characters(chars: CharArray, start: Int, length: Int) {
-                if (capture && text.length < maxChars) text.append(chars, start, minOf(length, maxChars - text.length))
+                if (!capture) return
+                val size = minOf(length, maxChars - text.length)
+                text.append(chars, start, size)
+                if (size < length) partial = true
             }
             override fun endElement(uri: String, name: String, q: String) {
                 capture = false
-                if (name == "p") text.appendLine()
+                if (name == "p" && text.length < maxChars) text.appendLine()
             }
         })
-        text.appendLine()
+        if (text.length < maxChars) text.appendLine()
     }
-    text.toString().trim().also { require(it.isNotEmpty()) }
+    OfficePreview(text.toString().trim().also { require(it.isNotEmpty()) }, partial)
+}
+
+// PowerPoint keeps the original part numbers when the user reorders slides.
+private fun slideParts(zip: ZipFile): List<String> {
+    if (zip.getEntry("ppt/presentation.xml") == null || zip.getEntry("ppt/_rels/presentation.xml.rels") == null) {
+        return zip.entries().asSequence().map { it.name }.filter(slidePath::matches)
+            .sortedBy { it.substringAfterLast("slide").substringBefore('.').toIntOrNull() }.take(257).toList()
+    }
+    val targets = mutableMapOf<String, String>()
+    zip.parsePart("ppt/_rels/presentation.xml.rels", object : DefaultHandler() {
+        override fun startElement(uri: String, name: String, q: String, a: Attributes) {
+            if (name != "Relationship" || a.getValue("TargetMode") == "External") return
+            val raw = a.getValue("Target") ?: return
+            val path = if (raw.startsWith('/')) raw.drop(1) else "ppt/$raw"
+            if (slidePath.matches(path)) targets[a.getValue("Id") ?: return] = path
+        }
+    })
+    val parts = mutableListOf<String>()
+    zip.parsePart("ppt/presentation.xml", object : DefaultHandler() {
+        override fun startElement(uri: String, name: String, q: String, a: Attributes) {
+            if (name != "sldId" || parts.size >= 257) return
+            val index = (0 until a.length).firstOrNull { a.getLocalName(it) == "id" && a.getURI(it).isNotEmpty() } ?: return
+            targets[a.getValue(index)]?.let { parts += it }
+        }
+    })
+    return parts
 }

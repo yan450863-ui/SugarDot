@@ -297,14 +297,18 @@ class SkillsState(private val client: ExtensionsClient, private val scope: Corou
 
     /** [input]: a staged file path, a raw SKILL.md URL or a GitHub repository / tree URL. */
     fun preview(input: String) {
-        _import.value = Import(loading = true)
+        closeImport()
+        val pending = Import(loading = true)
+        _import.value = pending
         scope.launch {
-            _import.value = try {
+            val result = try {
                 val p = client.skillPreview(input.trim())
                 if (p.error != null) Import(error = p.error)
                 // Valid and new ones are ticked; same-name ones wait for 覆盖 / 跳过.
                 else Import(preview = p, selected = p.skills.filter { it.valid }.map { it.name }.toSet())
             } catch (e: ExtException) { Import(error = e.error) }
+            if (_import.value !== pending) result.preview?.let { discard(it) }
+            else _import.value = result
         }
     }
 
@@ -319,17 +323,28 @@ class SkillsState(private val client: ExtensionsClient, private val scope: Corou
         val i = _import.value ?: return
         val p = i.preview ?: return
         val names = chosen(i)
-        _import.value = i.copy(loading = true)
+        val pending = i.copy(loading = true)
+        _import.value = pending
         scope.launch {
-            _import.value = try {
+            val result = try {
                 val r = client.skillImport(p.previewId, names, names.filter { it in i.overwrite })
                 load()
                 i.copy(loading = false, done = r.imported, error = r.error ?: r.errors.firstOrNull())
             } catch (e: ExtException) { i.copy(loading = false, error = e.error) }
+            if (_import.value === pending) _import.value = result
         }
     }
 
-    fun closeImport() { _import.value = null }
+    private suspend fun discard(p: SkillPreview) {
+        // Empty selection releases the staging directory without installing anything.
+        try { client.skillImport(p.previewId, emptyList(), emptyList()) } catch (_: ExtException) { }
+    }
+
+    fun closeImport() {
+        val i = _import.value ?: return
+        _import.value = null
+        if (!i.loading && i.done == null) i.preview?.let { scope.launch { discard(it) } }
+    }
 
     fun setEnabled(name: String, on: Boolean) = scope.launch {
         try {

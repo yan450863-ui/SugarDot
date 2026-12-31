@@ -20,6 +20,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import semver from 'semver'
+import { registerConversationExtensions } from './conversation.js'
 import { DEFAULT_INDEXES, bundlesOf, installedOf, isThirdParty, settleSafeMode, registryPlanFromEnv, paths as pathsOf, preparePnpmProject, readJson, readManifest, readState, removeTree, writeState } from './boot.js'
 import { packageRoot, readTar, subtree } from './archive.js'
 import { parseGithub, parseNpmSpec } from './sources.js'
@@ -385,6 +386,7 @@ export function apply(ctx) {
         ...pkg.author ? { publisher: typeof pkg.author === 'string' ? pkg.author : pkg.author.name } : {},
         enabled,
         status,
+        ...state.pendingRemoval.includes(nm) ? { pendingRemoval: true } : {},
         ...statusDetail ? { statusDetail } : {},
         rows,
         tools: tools.get(nm) ?? [],
@@ -453,17 +455,18 @@ export function apply(ctx) {
     try { rmSync(file, { force: true }) } catch {}
   }
 
-  function previousGitInstall(manifest, expected, version, pin) {
+  function previousArchive(manifest, expected, version, pin) {
     const { name } = expected
     const record = state.installedFrom[name]
     const original = record?.kind === 'github' && pinnedGithub(record.input)
-    if (!original || original.repo !== pin.repo || original.directory !== pin.directory ||
-        (record.repo && !matchesRepository({ repository: record.repo }, original))) {
+    if (pin && (!original || original.repo !== pin.repo || original.directory !== pin.directory ||
+        (record.repo && !matchesRepository({ repository: record.repo }, original)))) {
       return { error: refusal('source-mismatch', '无法确认插件来自同一 GitHub 仓库和目录，已停止更新。') }
     }
     const current = installedPackage(name)
-    if (!exactVersion(version) || !matchesPackage(current, { name, version }) || !matchesRepository(current, original) ||
-        original.commit === pin.commit || !semver.gt(expected.version, version)) {
+    if (!pin && record?.kind !== 'file') return { error: identityError() }
+    if (!exactVersion(version) || !matchesPackage(current, { name, version }) ||
+        (pin && (!matchesRepository(current, original) || original.commit === pin.commit)) || !semver.gt(expected.version, version)) {
       return { error: refusal('version-mismatch', '当前版本已变化，或新提交没有更高版本，请重新检查更新。') }
     }
     if (!fileDependency(p.profile, manifest.dependencies?.[name], record.spec)) return { error: archiveError() }
@@ -473,19 +476,19 @@ export function apply(ctx) {
       const validDigest = record.sha256 ? record.sha256 === digest : record.spec.endsWith(`-${digest.slice(0, 12)}.tgz`)
       if (!validDigest) return { error: archiveError() }
       const old = readBundleArchive(bytes).manifest
-      if (!matchesPackage(old, { name, version }) || !old.dsh?.bundle || !matchesRepository(old, original)) return { error: archiveError() }
+      if (!matchesPackage(old, { name, version }) || !old.dsh?.bundle || (pin && !matchesRepository(old, original))) return { error: archiveError() }
       return { previous: { spec: record.spec, version, input: record.input, sha256: digest, enabled: bundlesOf(manifest).includes(name) } }
     } catch { return { error: archiveError() } }
   }
 
-  function checkTarget(expected, pin, previousVersion) {
+  function checkTarget(expected, pin, previousVersion, local = false) {
     const { name } = expected
     const manifest = readManifest(p)
     const engine = readJson(profile.installAnchor)
     if (!manifest || !engine) return { error: userError('installer-broken') }
     if (!isThirdParty(name) || Object.hasOwn(engine.dependencies ?? {}, name)) return { error: userError('management-required', { name }) }
     if (state.pendingRemoval.includes(name)) return { error: refusal('pending-removal', '插件正在等待移除，请重启后再安装。') }
-    if (previousVersion != null && pin) return previousGitInstall(manifest, expected, previousVersion, pin)
+    if (previousVersion != null && (pin || local)) return previousArchive(manifest, expected, previousVersion, pin)
     if (hasPackage(manifest, name)) return { error: userError('already-installed', { name }) }
     return {}
   }
@@ -527,10 +530,10 @@ export function apply(ctx) {
       source = inspected.get(marketSpec)
       if (!source || input !== source.spec) return { error: previewError() }
     } else {
-      if (previousVersion != null) return { error: identityError() }
       const resolved = await resolveInput(input)
       if (resolved.error) return resolved
       source = resolved.source
+      if (previousVersion != null && (source.kind !== 'file' || !validName(expectedName) || !exactVersion(expectedVersion))) return { error: identityError() }
     }
     const pin = source.kind === 'github' && pinnedGithub(source.input)
     let expected
@@ -559,11 +562,11 @@ export function apply(ctx) {
     const { name, version } = expected
     if (!validName(name) || (expectedName != null && name !== expectedName) ||
         (expectedVersion != null && (!exactVersion(expectedVersion) || version !== expectedVersion))) return { error: identityError() }
-    const { previous, error } = checkTarget(expected, pin, previousVersion)
+    const { previous, error } = checkTarget(expected, pin, previousVersion, source.kind === 'file')
     if (error) return { error }
     if (marketSpec && source.previousInput !== previous?.input) return { error: previewError() }
     if (bytes) {
-      source = { ...source, spec: saveArchive(pin ? archiveDir : p.staging, bytes, source.sha256) }
+      source = { ...source, spec: saveArchive(pin || source.kind === 'file' ? archiveDir : p.staging, bytes, source.sha256) }
     }
     return { source, previous, expected }
   }
@@ -605,7 +608,7 @@ export function apply(ctx) {
       } else if (previous?.sha256) releaseArchive(previous.spec)
       return result
     } finally {
-      if (source.kind === 'github' && result?.application !== 'restart-required') releaseArchive(source.spec)
+      if (source.sha256 && result?.application !== 'restart-required') releaseArchive(source.spec)
       removeTree(p.store)
     }
   }
@@ -1086,10 +1089,17 @@ export function apply(ctx) {
     // skills
     'android/ext/skills/list': async () => {
       try {
-        const items = (await listedSkills()).map(s => {
+        const disabled = (await skills()).disabled()
+        const disabledNames = new Set(disabled.map(s => s.name))
+        // Files move immediately, while the filesystem catalog may still contain the old entry.
+        const items = (await listedSkills()).filter(s => !(disabledNames.has(s.name) &&
+          (s.source === 'user-dsh' || normalize(s.path ?? '').startsWith(p.skills + sep)))).map(s => {
           const path = s.path ?? ''
           const local = normalize(path)
-          const imported = local.startsWith(p.skills + sep)
+          // Android may report a canonical path instead of the mounted DSH_HOME alias.
+          const imported = local.startsWith(p.skills + sep) || (s.source === 'user-dsh' &&
+            /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s.name) &&
+            (existsSync(join(p.skills, s.name, 'SKILL.md')) || existsSync(join(p.skills, s.name + '.md'))))
           const plugin = local.includes(sep + 'node_modules' + sep)
           const agents = local.includes(sep + '.agents' + sep + 'skills' + sep)
           let scripts = []
@@ -1097,7 +1107,7 @@ export function apply(ctx) {
           const source = imported ? 'imported' : plugin ? 'plugin' : agents ? 'agents' : s.source ?? s.provider ?? 'builtin'
           return { name: s.name, description: localizedString(s.description), scripts, source, enabled: true, removable: imported || agentsSkillDir(path) !== undefined, ...path ? { path } : {} }
         })
-        return { skills: [...items, ...(await skills()).disabled()] }
+        return { skills: [...items, ...disabled] }
       } catch (error) { return { error: skillError(error) } }
     },
     'android/ext/skills/preview': async params => { try { return await (await skills()).preview(need(params, 'input')) } catch (error) { return { error: skillError(error) } } },
@@ -1140,6 +1150,7 @@ export function apply(ctx) {
   }
 
   ctx.on('sdk-extensions/resolve', method => methods.get(method))
+  registerConversationExtensions(ctx, (method, params) => methods.get('android/ext/' + method)(params))
   ctx.on('plugin-manager/changed', () => { void computeRowOwners() })
 
   // A first boot creates the profile inside dsh's boot, after main.mjs prepared it.

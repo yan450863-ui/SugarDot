@@ -263,3 +263,11 @@ test('an existing chat sees media registration and removal on its next turn', as
     assert.equal(hasImage(h.agent(`new-${Math.random()}`)), enabled)
   }
 })
+
+test('extension creation instructions stay behind the writable Linux guide', () => {
+  const tools = [{ name: 'linux_exec', group: 'files' }]
+  const prompt = permissionPreset => systemPromptSection('zh-CN', tools, { guide: true, permissionPreset })
+  assert.match(prompt('workspace-write'), /extensions: .*SKILL.md/)
+  assert.doesNotMatch(prompt('workspace-write'), /package.json dsh.bundle/)
+  assert.doesNotMatch(prompt('read-only'), /extensions: .*SKILL.md/)
+})

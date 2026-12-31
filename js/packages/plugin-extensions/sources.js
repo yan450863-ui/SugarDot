@@ -226,7 +226,8 @@ function githubOf(text) {
 
 async function resolveGithub(gh, options) {
   const ep = endpoints(options.env)
-  if (gh.pinned) return stageGithubCommit(gh, options, ep, gh.ref)
+  // Explicit revisions must never be replaced with the registry or release latest.
+  if (gh.ref !== undefined) return stageGithubCommit(gh, options, ep, gh.ref)
   const fetchImpl = options.fetchImpl
   const repoKey = `${gh.owner}/${gh.repo}`.toLowerCase()
   const registry = (options.registry ?? 'https://registry.npmjs.org/').replace(/\/?$/, '/')

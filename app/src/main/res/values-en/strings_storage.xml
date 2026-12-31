@@ -1,0 +1,33 @@
+<resources>
+    <string name="storage_title">Storage and chats</string>
+    <string name="storage_used">Space used</string>
+    <string name="storage_app">App</string>
+    <string name="storage_data">User data</string>
+    <string name="storage_cache">Cache</string>
+    <string name="storage_cache_details">Cache details</string>
+    <string name="storage_cache_engine">Engine compilation</string>
+    <string name="storage_cache_install">Installers and updates</string>
+    <string name="storage_cache_temp">Runtime temporary files</string>
+    <string name="storage_cache_images">Image previews</string>
+    <string name="storage_cache_files">Other app cache files</string>
+    <string name="storage_cache_code">Code cache</string>
+    <string name="storage_cache_other">Other and system cache</string>
+    <string name="storage_unknown">Storage stats unavailable. Tap refresh to retry.</string>
+    <string name="storage_cleanup">Auto-clean image previews</string>
+    <string name="storage_policy">Based on last view, up to 1 GB. Chats and original files are kept.</string>
+    <string name="storage_days">%1$d days</string>
+    <string name="storage_clear">Clear previews · %1$s</string>
+    <string name="storage_released">Freed %1$s</string>
+    <string name="storage_archived">Archived chats</string>
+    <string name="storage_busy">Finish the task first</string>
+    <string name="history_select">Select</string>
+    <string name="history_selected">Selected · %1$d</string>
+    <string name="history_delete">Delete %1$d chats?</string>
+    <string name="storage_keep">Workspace files and engine logs are kept. Only empty, unshared default export folders created by the app are removed.</string>
+    <string name="storage_details">Data storage</string>
+    <string name="storage_counting">Calculating file sizes…</string>
+    <string name="storage_linux">Linux environment</string>
+    <string name="storage_kit">Developer tools</string>
+    <string name="storage_media">Attachments and screenshots</string>
+    <string name="storage_logs">Runtime logs</string>
+</resources>

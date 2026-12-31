@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.feature.extensions
 
 import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
+import androidx.compose.ui.res.stringResource
+import io.github.jackwener.dsh.core.extensions.ExtensionDraft
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -150,7 +152,7 @@ internal fun ExtensionFilters(tab: Int, market: MarketState.State, enabledOnly: 
     }
 }
 
-private enum class ExtMenu { Add, More, SkillLink, PluginLink }
+private enum class ExtMenu { Add, More, Create, SkillLink, PluginLink }
 
 @Composable
 internal fun ExtensionActions(vm: ExtensionsViewModel = hiltViewModel()) {
@@ -175,6 +177,7 @@ internal fun ExtensionActions(vm: ExtensionsViewModel = hiltViewModel()) {
                     leading = { SettingsRowIcon(R.drawable.dsw_link_outline) }, onClick = { menu = ExtMenu.SkillLink })
                 SettingsRow("从链接安装插件", "支持插件包名或仓库链接",
                     leading = { SettingsRowIcon(R.drawable.dsw_cordis_plugin_outline) }, onClick = { menu = ExtMenu.PluginLink })
+                SettingsRow(stringResource(R.string.ext_create), leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) }, onClick = { menu = ExtMenu.Create })
             }
         }
         ExtMenu.More -> ExtensionSheet("扩展管理", { menu = null }) {
@@ -187,6 +190,32 @@ internal fun ExtensionActions(vm: ExtensionsViewModel = hiltViewModel()) {
             }
             Text("推荐只收录糖点在安卓上验证过的版本。社区插件由各自的作者维护，安装前请核对来源。",
                 color = Dsh.colors.labelSecondary, style = DshType.xs13)
+        }
+        ExtMenu.Create -> {
+            var plugin by rememberSaveable { mutableStateOf(false) }
+            var name by rememberSaveable { mutableStateOf("") }
+            var description by rememberSaveable { mutableStateOf("") }
+            var reply by rememberSaveable { mutableStateOf("") }
+            var instructions by rememberSaveable { mutableStateOf("") }
+            val body = if (plugin) reply else instructions
+            val draft = ExtensionDraft(name.trim(), description, body, plugin)
+            val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+                if (uri != null) {
+                    vm.exportDraft(uri, draft)
+                    menu = null
+                }
+            }
+            ExtensionSheet(stringResource(R.string.ext_create), { menu = null }) {
+                Segmented(listOf(stringResource(R.string.ext_skills), stringResource(R.string.ext_plugin_template)),
+                    if (plugin) 1 else 0, { plugin = it == 1 })
+                DInput(name, { name = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.ext_draft_name),
+                    isError = name.isNotBlank() && !draft.validName)
+                DInput(description, { description = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.ext_draft_description))
+                DInput(body, { if (plugin) reply = it else instructions = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 3, maxLines = 8,
+                    placeholder = stringResource(if (plugin) R.string.ext_tool_reply else R.string.ext_instructions))
+                Text(stringResource(R.string.ext_draft_hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                DButton(stringResource(R.string.ext_export_zip), { save.launch(draft.name + ".zip") }, Modifier.fillMaxWidth(), enabled = draft.valid)
+            }
         }
         ExtMenu.SkillLink -> LinkDialog({ menu = null }, { menu = null; vm.tab.value = 1; vm.skills.preview(it) },
             title = "从链接导入技能", hint = "粘贴仓库或 SKILL.md 链接")

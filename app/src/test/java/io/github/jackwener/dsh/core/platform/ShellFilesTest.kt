@@ -11,9 +11,31 @@ import java.nio.file.Files
 
 class ShellFilesTest {
     private val root: File = Files.createTempDirectory("shellfiles").toFile().canonicalFile
-    private val fs = ShellFiles(allowed = { it == root.path || it.startsWith(root.path + "/") })
+    private val fs = ShellFiles(allowed = { it == root.path || it.startsWith(root.path + File.separator) })
     private fun f(rel: String) = File(root, rel)
     private fun write(rel: String, text: String) = f(rel).apply { parentFile.mkdirs(); writeText(text) }
+
+    @Test fun directoryStatsCountsNestedFilesOnce() {
+        write("stats/empty", "")
+        write("stats/sub/one", "hello")
+        write("stats/sub/two", "abc")
+        assertEquals(8L to 3, ShellFiles.directoryStats(f("stats")))
+        assertEquals(5L to 1, ShellFiles.directoryStats(f("stats/sub/one")))
+        assertEquals(0L to 0, ShellFiles.directoryStats(f("stats/missing")))
+    }
+
+    @Test fun directoryStatsSkipsLinkedFilesAndDirectories() {
+        val file = write("stats/item", "abc")
+        val outside = write("outside/other", "1234")
+        try {
+            Files.createSymbolicLink(f("stats/alias").toPath(), file.toPath())
+            Files.createSymbolicLink(f("stats/linked").toPath(), outside.parentFile!!.toPath())
+        } catch (e: java.nio.file.FileSystemException) {
+            org.junit.Assume.assumeNoException(e)
+        }
+        assertEquals(3L to 1, ShellFiles.directoryStats(f("stats")))
+        assertEquals(0L to 0, ShellFiles.directoryStats(f("stats/linked")))
+    }
 
     @Test fun statAndList() {
         write("pkg/files/a.txt", "hello")

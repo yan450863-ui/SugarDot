@@ -1,0 +1,33 @@
+<resources>
+    <string name="storage_title">存储与对话</string>
+    <string name="storage_used">占用空间</string>
+    <string name="storage_app">应用本体</string>
+    <string name="storage_data">用户数据</string>
+    <string name="storage_cache">缓存</string>
+    <string name="storage_cache_details">缓存明细</string>
+    <string name="storage_cache_engine">引擎编译</string>
+    <string name="storage_cache_install">安装与更新包</string>
+    <string name="storage_cache_temp">运行临时文件</string>
+    <string name="storage_cache_images">图片预览</string>
+    <string name="storage_cache_files">应用缓存文件</string>
+    <string name="storage_cache_code">代码缓存</string>
+    <string name="storage_cache_other">其他与系统缓存</string>
+    <string name="storage_unknown">无法读取系统统计，点刷新重试</string>
+    <string name="storage_cleanup">自动清理图片预览</string>
+    <string name="storage_policy">按闲置天数清理，保留对话和原图。上限 1 GB。</string>
+    <string name="storage_days">%1$d 天</string>
+    <string name="storage_clear">清理预览 · %1$s</string>
+    <string name="storage_released">已释放 %1$s</string>
+    <string name="storage_archived">已归档对话</string>
+    <string name="storage_busy">请先结束当前任务</string>
+    <string name="history_select">多选</string>
+    <string name="history_selected">已选 %1$d 项</string>
+    <string name="history_delete">删除这 %1$d 条对话？</string>
+    <string name="storage_keep">保留工作区文件和引擎日志。只清理应用创建、已空且不再共用的默认导出目录。</string>
+    <string name="storage_details">数据占用</string>
+    <string name="storage_counting">正在统计文件大小…</string>
+    <string name="storage_linux">Linux 环境</string>
+    <string name="storage_kit">编程工具</string>
+    <string name="storage_media">对话附件与截图</string>
+    <string name="storage_logs">运行日志</string>
+</resources>

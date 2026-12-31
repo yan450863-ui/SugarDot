@@ -9,6 +9,7 @@
   "files": [
     "package.json",
     "index.js",
+    "conversation.js",
     "boot.js",
     "errors.js",
     "sources.js",

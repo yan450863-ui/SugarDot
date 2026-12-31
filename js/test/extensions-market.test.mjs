@@ -22,6 +22,7 @@ registerHooks({
     return next(specifier, context)
   },
 })
+const { snapshotJsonValue } = await import(pathToFileURL(fromStage.resolve('@deepseek-ai/dsh-util-values')).href)
 const { apply, fetchIndexResponse } = await import('../packages/plugin-extensions/index.js')
 const { createSkills } = await import('../packages/plugin-extensions/skills.js')
 
@@ -49,7 +50,7 @@ function temporaryHome(context) {
   return paths({ DSH_HOME: join(root, 'home'), DSH_ANDROID_CACHE_DIR: join(root, 'cache') })
 }
 
-async function fixture(context, { setup } = {}) {
+async function fixture(context, { setup, startedBundles } = {}) {
   const dirs = temporaryHome(context)
   const oldEnv = { DSH_HOME: process.env.DSH_HOME, DSH_ANDROID_CACHE_DIR: process.env.DSH_ANDROID_CACHE_DIR }
   Object.assign(process.env, { DSH_HOME: dirs.home, DSH_ANDROID_CACHE_DIR: dirs.cache })
@@ -122,14 +123,21 @@ async function fixture(context, { setup } = {}) {
       return { application: 'restart-required' }
     },
   }
+  const tools = new Map(), skills = new Map()
   let rpc
   let market
   const ready = Promise.withResolvers()
   apply({
-    profileContext: { dir: dirs.profile, installAnchor: anchor },
+    profileContext: { dir: dirs.profile, installAnchor: anchor, startedBundles },
     loader: { entries: () => [] },
-    get: key => ({ pluginManager: manager, pluginMarket: market })[key],
+    get: key => ({ pluginManager: manager, pluginMarket: market, workingDirectory: { get: session => session.cwd },
+      skills: { list: () => [...skills.values()] } })[key],
     provide() {},
+    inject([service], callback) {
+      const registry = service === 'skills' ? skills : tools
+      const api = { register: item => registry.set(item.name, item) }
+      callback({ [service]: api, get: () => api })
+    },
     plugin(plugin, config) {
       assert.deepEqual(config.indexes, [DEFAULT_INDEX])
       market = {
@@ -148,8 +156,70 @@ async function fixture(context, { setup } = {}) {
     input: preview.spec, marketSpec: preview.marketSpec, expectedName: name, expectedVersion: preview.version,
     previousVersion, requestId: 'market-install', ...overrides,
   })).result
-  return { call, inspect, install, dirs, manager, calls, requests, installed, downloads, packageDir, profileFile }
+  return { tools, skills, call, inspect, install, dirs, manager, calls, requests, installed, downloads, packageDir, profileFile }
 }
+
+test('conversation tools install and update local bundles and skills', async context => {
+  const { tools, skills, dirs, installed, manager, profileFile } = await fixture(context)
+  assert.deepEqual([...skills.keys()], ['skill-creator', 'plugin-creator', 'extension-manager'])
+  const input = join(dirs.home, 'local').replaceAll('\\', '/').replace(/^[A-Z]:/i, '')
+  mkdirSync(input)
+  const pkg = version => writeJson(join(input, 'package.json'), { name, version, dsh: { bundle: { patch: './plugin.yml' } } })
+  writeFileSync(join(input, 'plugin.yml'), '- id: web\n  disabled: true')
+  const invoke = async (tool, args) => {
+    const definition = tools.get(tool)
+    const result = await definition.execute(args, { agent: { session: { cwd: input.slice(0, -6) } } })
+    assert.equal(snapshotJsonValue(result), result)
+    const [block] = definition.output.render(args, result)
+    return JSON.parse(block.text)
+  }
+  const manage = (action, args = {}) => invoke('extension_manage', { kind: 'plugin', name, action, ...args })
+  pkg('1.0.0')
+  const first = await manage('install', { input: './local', version: '1.0.0' })
+  assert.ok(!first.error, JSON.stringify(first))
+  const query = (kind, name) => invoke('extension_query', { action: 'list', kind, name })
+  const [managerSkill] = (await query('skill', 'extension-manager')).entries
+  assert.equal(managerSkill.name, 'extension-manager')
+  assert.equal(managerSkill.description, skills.get('extension-manager').description)
+  assert.deepEqual((await query('skill', 'opt5-check-731')).entries, [])
+  assert.equal((await query('plugin')).entries.find(item => item.name === name).version, '1.0.0')
+  assert.equal((await query('skill')).entries.length, 3)
+  await manage('disable')
+  pkg('1.1.0')
+  const next = { input, version: '1.1.0', previousVersion: '1.0.0' }
+  manager.failNext = new Error('failed install')
+  assert.ok((await manage('update', next)).error)
+  assert.equal(installed().version, '1.0.0')
+  const updated = await manage('update', next)
+  assert.ok(!updated.error, JSON.stringify(updated))
+  assert.equal(installed().version, '1.1.0')
+  assert.deepEqual(readJson(profileFile).dsh.profile.bundles, [])
+  assert.ok((await manage('update', next)).error)
+  await manage('enable')
+  assert.deepEqual(readJson(profileFile).dsh.profile.bundles, [name])
+  await manage('remove')
+  assert.ok(!installed())
+  const skill = { kind: 'skill', name: 'conversation-demo', input: 'local/SKILL.md' }
+  writeFileSync(join(input, 'SKILL.md'), '---\nname: conversation-demo\ndescription: Test skill\n---\nHello')
+  for (const action of ['install', 'update']) {
+    const result = await manage(action, skill)
+    assert.deepEqual(result.imported, [skill.name], JSON.stringify(result))
+  }
+  for (const action of ['disable', 'enable', 'remove']) assert.ok(!(await manage(action, skill)).error)
+  assert.equal(existsSync(join(dirs.skills, skill.name)), false)
+})
+
+test('conversation queries distinguish deferred removal from an ordinary disabled plugin', async context => {
+  const startedBundles = []
+  const { tools, inspect, install, call } = await fixture(context, { startedBundles })
+  await install(await inspect(oldSpec))
+  const query = async () => JSON.parse(await tools.get('extension_query').execute({ action: 'list', kind: 'plugin', name })).entries[0]
+  startedBundles.push(name)
+  await call('setEnabled', { name, enabled: false })
+  assert.equal((await query()).pendingRemoval, undefined)
+  assert.equal((await call('remove', { name })).deferred, true)
+  assert.equal((await query()).pendingRemoval, true)
+})
 
 test('only DSH can be listed, fetched, searched or selected, and legacy settings survive', async context => {
   const { call, requests, dirs } = await fixture(context)

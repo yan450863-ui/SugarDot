@@ -8,7 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { cpSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -200,7 +200,7 @@ const stageNm = process.env.DSH_STAGE_NM
 async function skillsModule() {
   const root = tmp()
   cpSync(join(HERE, '../packages/plugin-extensions'), join(root, 'pkg'), { recursive: true })
-  symlinkSync(stageNm, join(root, 'node_modules'))
+  symlinkSync(stageNm, join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   return import(pathToFileURL(join(root, 'pkg/skills.js')).href)
 }
 
@@ -270,3 +270,17 @@ test('skills: listing unreachable → the codeload archive; both unreachable →
   }
 })
 
+
+test('skills: invalid and dismissed previews leave no staged files', { skip: !stageNm }, async () => {
+  const { createSkills } = await skillsModule()
+  const home = tmp()
+  const paths = { skills: join(home, 'skills'), skillsDisabled: join(home, 'disabled'), staging: join(home, 'staging') }
+  const skills = createSkills({ paths })
+  const file = join(home, 'demo.md')
+  writeFileSync(file, 'no frontmatter')
+  await assert.rejects(skills.preview(file), /skill-invalid/)
+  writeFileSync(file, SKILL)
+  const p = await skills.preview(file)
+  assert.deepEqual(skills.import(p.previewId, []).imported, [])
+  assert.deepEqual(readdirSync(join(paths.staging, 'skills')), [])
+})

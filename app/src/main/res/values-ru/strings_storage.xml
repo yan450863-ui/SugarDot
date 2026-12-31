@@ -1,0 +1,33 @@
+<resources>
+    <string name="storage_title">Память и чаты</string>
+    <string name="storage_used">Занято</string>
+    <string name="storage_app">Приложение</string>
+    <string name="storage_data">Данные</string>
+    <string name="storage_cache">Кэш</string>
+    <string name="storage_cache_details">Состав кэша</string>
+    <string name="storage_cache_engine">Компиляция движка</string>
+    <string name="storage_cache_install">Установка и обновления</string>
+    <string name="storage_cache_temp">Временные файлы</string>
+    <string name="storage_cache_images">Превью изображений</string>
+    <string name="storage_cache_files">Другие файлы кэша приложения</string>
+    <string name="storage_cache_code">Кэш кода</string>
+    <string name="storage_cache_other">Прочий и системный кэш</string>
+    <string name="storage_unknown">Нет данных о памяти. Нажмите «Обновить».</string>
+    <string name="storage_cleanup">Автоочистка превью</string>
+    <string name="storage_policy">Срок с последнего просмотра. Лимит 1 ГБ. Чаты и оригиналы сохраняются.</string>
+    <string name="storage_days">%1$d дн.</string>
+    <string name="storage_clear">Очистить превью · %1$s</string>
+    <string name="storage_released">Освобождено %1$s</string>
+    <string name="storage_archived">Архив чатов</string>
+    <string name="storage_busy">Сначала завершите задачу</string>
+    <string name="history_select">Выбрать</string>
+    <string name="history_selected">Выбрано · %1$d</string>
+    <string name="history_delete">Удалить чаты (%1$d)?</string>
+    <string name="storage_keep">Файлы рабочей области и журналы движка сохраняются. Удаляются только пустые папки экспорта по умолчанию, созданные приложением и не используемые другими чатами.</string>
+    <string name="storage_details">Занято данными</string>
+    <string name="storage_counting">Подсчёт размера файлов…</string>
+    <string name="storage_linux">Среда Linux</string>
+    <string name="storage_kit">Средства разработки</string>
+    <string name="storage_media">Вложения и снимки экрана</string>
+    <string name="storage_logs">Журналы работы</string>
+</resources>

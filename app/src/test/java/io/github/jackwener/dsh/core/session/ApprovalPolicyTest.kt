@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ApprovalPolicyTest {
+    @Test fun extensionChangesArePerActionAndRemovalAlwaysAsks() {
+        val tool = "extension_manage"
+        assertEquals(false, automaticToolApproval(ReadOnly, tool, Risk.write))
+        assertNull(automaticToolApproval(Ask, tool, Risk.write))
+        assertEquals(true, automaticToolApproval(Full, tool, Risk.write))
+        assertNull(automaticToolApproval(Full, tool, Risk.write, explicitAsk = true))
+        assertFalse(canGrantToolForSession(tool, Risk.write, explicitAsk = false))
+    }
+
     @Test fun fullAppliesToBrowserShellAndAuthorizedFileTransfers() {
         for (name in listOf("bash", "adb_shell", "jian_browser_click", "file_export_to_agent", "file_move_to_agent")) {
             assertEquals(name, true, automaticToolApproval(Full, name, Risk.dangerous))

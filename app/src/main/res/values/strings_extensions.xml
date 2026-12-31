@@ -202,4 +202,13 @@
     <string name="ext_indexes_add">添加</string>
     <string name="ext_indexes_remove">移除</string>
     <string name="ext_indexes_restore">恢复默认索引</string>
+    <string name="ext_create">制作扩展</string>
+    <string name="ext_plugin_template">插件模板</string>
+    <string name="ext_draft_name">英文小写开头，可用数字和连字符，如 my-tool</string>
+    <string name="ext_draft_description">用途和使用时机</string>
+    <string name="ext_tool_reply">调用工具时返回的固定文本</string>
+    <string name="ext_instructions">技能的操作步骤</string>
+    <string name="ext_draft_hint">保存后可从“添加扩展”导入技能或安装本地插件。</string>
+    <string name="ext_export_zip">保存为 ZIP</string>
+    <string name="ext_export_failed">无法保存扩展包，请检查保存位置。</string>
 </resources>

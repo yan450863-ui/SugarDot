@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.copyText
 import io.github.jackwener.dsh.core.designsystem.DshTheme
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.CapsuleMenuItem as MenuItem
@@ -69,6 +70,10 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
     FilePreviewWindow(document?.name ?: name, text != null, format != null, render, wrap,
         { renderChoice = it }, { wrapChoice = it }, onClose, menuActions = { closeMenu ->
                 menuActions(closeMenu)
+                if (text?.truncated == false) MenuItem(stringResource(R.string.file_preview_copy_source), {
+                    closeMenu()
+                    copyText(context, text.text)
+                }, R.drawable.dsw_copy_outline)
                 if (browserUri != null && document != null && browserMime != null) {
                         MenuItem(stringResource(R.string.file_preview_open_browser), {
                             closeMenu()
@@ -84,7 +89,7 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
                 }
         }) {
         if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val kind = document?.let { documentKind(it.name, it.mime) }
+        val kind = document?.takeIf { text == null }?.let { documentKind(it.name, it.mime) }
         if (kind != null) Column(Modifier.weight(1f).fillMaxWidth()) {
             DocumentPreview(kind, document.file, document.stream)
         } else if (result != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth(), document?.name.orEmpty()) {

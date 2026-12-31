@@ -132,6 +132,34 @@ class AgentExport @Inject constructor(
         return (listOf(selection.label) + hierarchy(binding, root, agentExportSegments(path))).joinToString("/")
     }
 
+    // Serialize unbinding with exports so a queued transfer cannot recreate a deleted chat's folder.
+    internal suspend fun removeSession(sessionId: String) = withContext(Dispatchers.IO) {
+        transfers.withLock {
+            val binding = workspaces.removeSession(sessionId) ?: return@withLock
+            val source = binding.defaultRoot ?: binding.rootPath.takeIf { binding.projectId == null && !binding.legacy }
+                ?: return@withLock
+            val workspace = File(source)
+            if (workspace.parentFile != workspaces.defaultChatsDirectory()) return@withLock
+            val key = "created_export/" + workspace.name
+            val identity = prefs.getString(key, null) ?: return@withLock
+            val remaining = workspaces.state.value
+            if (remaining.bindings.values.any { it.rootPath == source || it.defaultRoot == source }) return@withLock
+            prefs.edit().remove(key).apply()
+            synchronized(destinationLock) {
+                runCatching {
+                    if (destination()?.tree == autoTree) {
+                        val folder = File(File(defaultRoot, DEFAULT_GROUP), workspace.name)
+                        if (canReleaseExport(folder, identity, exportDirectoryIdentity(folder), workspace, remaining)) {
+                            // rmdir is directory-only even if another app replaces the path after our check.
+                            ProcessBuilder("/system/bin/rmdir", folder.path).start().waitFor()
+                        }
+                    }
+                }
+            }
+            Unit
+        }
+    }
+
     suspend fun export(
         sessionId: String, path: String, expectedBinding: WorkspaceBinding, move: Boolean = false,
         expectedDestination: AgentExportDestination? = null, expectedDirectory: String? = null,
@@ -196,7 +224,12 @@ class AgentExport @Inject constructor(
         }
         val local = if (selection.tree == autoTree) {
             requireAgentExportDestination(selection, destination())
-            reserveExportFile(defaultRoot, hierarchy, relative.last())
+            reserveExportFile(defaultRoot, hierarchy, relative.last()) { created ->
+                if (binding.projectId == null && !binding.legacy && root.parentFile == workspaces.defaultChatsDirectory() &&
+                    created == File(File(defaultRoot, DEFAULT_GROUP), root.name)) {
+                    prefs.edit().putString("created_export/" + root.name, exportDirectoryIdentity(created)).apply()
+                }
+            }
         } else null
         val document = if (local == null) createDocument(tree, selection, hierarchy, relative.last()) else null
         val displayPath = local?.let { (listOf(selection.label) + hierarchy + it.name).joinToString("/") }
@@ -498,14 +531,30 @@ private fun fitAgentExportName(stem: String, tail: String): String {
     return name
 }
 
-internal fun ensureExportDirectory(folder: File): File {
-    if (!folder.mkdir() && !Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS)) throw IOException("无法创建目录 ${folder.name}")
+private fun exportDirectoryIdentity(folder: File): String? = runCatching {
+    val stat = Os.lstat(folder.path)
+    if (OsConstants.S_ISDIR(stat.st_mode) && stat.st_ino > 0 && folder.canonicalFile == folder.absoluteFile)
+        "${stat.st_dev}:${stat.st_ino}" else null
+}.getOrNull()
+
+internal fun canReleaseExport(folder: File, recorded: String, current: String?, workspace: File, remaining: WorkspaceIndex): Boolean {
+    if (current != recorded || remaining.error != null) return false
+    fun protected(path: String) = path.equals(workspace.path, true) || path.equals(folder.path, true) ||
+        folder.path.startsWith(path.trimEnd(File.separatorChar) + File.separator, ignoreCase = true)
+    return remaining.projects.none { protected(it.path) } &&
+        remaining.bindings.values.none { protected(it.rootPath) || it.defaultRoot?.let(::protected) == true } &&
+        folder.list()?.isEmpty() == true
+}
+
+internal fun ensureExportDirectory(folder: File, onCreated: (File) -> Unit = {}): File {
+    if (folder.mkdir()) onCreated(folder)
+    else if (!Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS)) throw IOException("无法创建目录 ${folder.name}")
     return folder
 }
 
-internal fun reserveExportFile(root: File, hierarchy: List<String>, name: String): File {
+internal fun reserveExportFile(root: File, hierarchy: List<String>, name: String, onCreated: (File) -> Unit = {}): File {
     var parent = ensureExportDirectory(root)
-    for (part in hierarchy) parent = ensureExportDirectory(File(parent, WorkspaceFiles.validName(part)))
+    for (part in hierarchy) parent = ensureExportDirectory(File(parent, WorkspaceFiles.validName(part)), onCreated)
     val occupied = parent.list()?.toSet() ?: throw IOException("无法读取导出目录")
     val file = File(parent, nextAgentExportName(WorkspaceFiles.validName(name), occupied))
     if (!file.createNewFile()) throw IOException("文件已存在，请重试")

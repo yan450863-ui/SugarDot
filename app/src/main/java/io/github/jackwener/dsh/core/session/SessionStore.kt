@@ -61,6 +61,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -143,6 +145,7 @@ class SessionStore @Inject constructor(
     /** Remote mode (#51): conversations of a host run on that computer's dsh, everything else on [engine]. */
     private val remotes: RemoteEngines,
     val workspaces: io.github.jackwener.dsh.core.workspace.WorkspaceRepository,
+    private val agentExport: io.github.jackwener.dsh.core.workspace.AgentExport,
     val workspaceChanges: io.github.jackwener.dsh.core.workspace.WorkspaceChanges,
     val conversationInstructions: io.github.jackwener.dsh.core.workspace.ConversationInstructions,
     private val checkpoints: SessionCheckpoints,
@@ -223,7 +226,9 @@ class SessionStore @Inject constructor(
     val status: StateFlow<Map<String, RowStatus>> = _status.asStateFlow()
 
     /** The session list (drawer, quick panel): [SessionVisibility.listed], the rule notifications share. */
-    val conversations: Flow<List<SessionEntity>> = dao.observeTopLevel().map { rows -> Forks.listed(rows.filter(SessionVisibility::listed)) }
+    val conversations: Flow<List<SessionEntity>> = dao.observeTopLevel()
+        .map { rows -> Forks.listed(rows.filter(SessionVisibility::listed)) }
+        .shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
     private val taskStates = MutableStateFlow<Map<String, TaskPhase?>>(emptyMap())
     private val recoveryReady = CompletableDeferred<Unit>()
     private val queueSizes = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -350,7 +355,7 @@ class SessionStore @Inject constructor(
                 state.update { it.copy(preset = default) }
                 syncActivePermission(state.value)
                 // Changing a global default must not approve an already displayed action.
-                if (default == PermissionPreset.ReadOnly) revokeSessionApprovals(state.value)
+                revokeSessionApprovals(state.value)
             }
         }
     }
@@ -1180,6 +1185,8 @@ class SessionStore @Inject constructor(
     suspend fun setPinned(sessionId: String, pinned: Boolean) {
         dao.setPinned(sessionId, pinned)
     }
+    internal suspend fun historyEntry(id: String) = dao.get(id)
+
     suspend fun setArchived(sessionId: String, archived: Boolean) {
         dao.setArchived(sessionId, archived)
     }
@@ -1192,7 +1199,7 @@ class SessionStore @Inject constructor(
             if (dao.get(sessionId) != null) dao.setPreset(sessionId, preset?.id)
             state.update { it.copy(preset = actual, presetOverride = preset) }
             syncActivePermission(state.value)
-            if (actual == PermissionPreset.ReadOnly) revokeSessionApprovals(state.value)
+            if (actual != live.preset) revokeSessionApprovals(state.value)
         }
     }
 
@@ -1320,7 +1327,10 @@ class SessionStore @Inject constructor(
             val live = state.value
             val actual = if (usesLocalPermissionDefault(sessionId, live.hostId) && live.presetOverride == null)
                 settings.defaultPermission() else live.preset
-            if (actual != live.preset) state.update { it.copy(preset = actual) }
+            if (actual != live.preset) {
+                state.update { it.copy(preset = actual) }
+                revokeSessionApprovals(state.value)
+            }
             val generation = engine.generation
             check(sendPreset(sdk, sessionId, actual) && sdk === engine.sdkIfReady() && generation == engine.generation) {
                 context.getString(R.string.permission_sync_failed)
@@ -1329,7 +1339,7 @@ class SessionStore @Inject constructor(
         }
     }
 
-    // A switch to read-only revokes the previous per-tool grants, even after switching back.
+    // A preset change invalidates previous grants and pending cards, even after switching back.
     private fun revokeSessionApprovals(live: SessionLive) {
         sessionGrants.remove(live.sessionId)
         for (card in live.approvals) approvals[card.requestKey]?.complete(ApprovalOutcome.Reject)
@@ -1496,7 +1506,9 @@ class SessionStore @Inject constructor(
         if ('/' !in sessionId) capabilities.releaseScreenAfterTurn(sessionId) { true }
         dao.children(sessionId).forEach {
             dao.delete(it.id); dao.deleteEvents(it.id); capabilities.forgetSoftwareSkills(it.id)
+            withContext(Dispatchers.IO) { ShotStore.deleteSession(context, it.id) }
             checkpoints.remove(it.id)
+            agentExport.removeSession(it.id)
             io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, it.id)
         }
         dao.get(sessionId)?.hostId?.let { phoneModels.forget(it, sessionId) }
@@ -1506,12 +1518,12 @@ class SessionStore @Inject constructor(
         io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, sessionId)
         taskStates.update { it - sessionId }
         capabilities.forgetSoftwareSkills(sessionId)
-        ShotStore.deleteSession(context, sessionId)
+        withContext(Dispatchers.IO) { ShotStore.deleteSession(context, sessionId) }
         _status.update { it - sessionId }
         // The engine keeps the session's log: its id must not come back as a new conversation (#57).
         resumedIn.remove(sessionId); permissionGeneration.remove(sessionId); sessionGrants.remove(sessionId); logSeqs.forget(sessionId)
         memoryTurns.remove(sessionId)
-        workspaces.removeSession(sessionId)
+        agentExport.removeSession(sessionId)
         clearConversationInstructions(sessionId)
         settings.setSessionSubagent(sessionId, null)
         PanelSession.forget(context, sessionId)
@@ -1835,7 +1847,7 @@ class SessionStore @Inject constructor(
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         android.util.Log.i(TAG, "approval $tool answered $outcome; preset now ${flowOf(sessionId).value.preset.id}")
-        if (currentPermission(sessionId) == PermissionPreset.ReadOnly) return "rejected"
+        if (currentPermission(sessionId) != preset) return "rejected"
         return when (outcome) {
             ApprovalOutcome.AllowOnce -> "allowed-once"
             ApprovalOutcome.AllowSession -> if (allowSession) {
@@ -2197,12 +2209,13 @@ class SessionStore @Inject constructor(
      * A device tool needs an Android permission that is not granted. Shows the permission card in
      * the composer slot and suspends until the user grants (true, the call is retried) or declines.
      */
-    suspend fun requestPermission(sessionId: String, toolName: String, what: String): Boolean {
+    suspend fun requestPermission(sessionId: String, toolName: String, what: String, permissionId: String? = null): Boolean {
         val owner = rootOf(sessionId)
-        return systemPermissionRequests.request(owner, what) { deferred ->
+        val id = permissionId ?: permissionIdFor(what)
+        return systemPermissionRequests.request(owner, id ?: what) { deferred ->
             val key = UUID.randomUUID().toString()
             permissions[key] = deferred
-            awaitCard(owner, PendingPermission(key, owner, toolName, permissionIdFor(what), what), key, permissions, deferred) {
+            awaitCard(owner, PendingPermission(key, owner, toolName, id, what), key, permissions, deferred) {
                 if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.perm_card_strip), what)
             }
         }
@@ -2434,7 +2447,6 @@ class SessionStore @Inject constructor(
                 "modify system" in w -> "write_settings"
                 "shizuku" in w -> null
                 "termux" in w -> "termux"
-                listOf("contacts", "sms", "call log", "calendar").any { it in w } -> "comms"
                 "location" in w -> "location"
                 "bluetooth" in w -> "bluetooth"
                 else -> null

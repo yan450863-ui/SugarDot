@@ -9,4 +9,14 @@
     <string name="data_chart_partial">Showing %1$s of %2$s items</string>
     <string name="data_chart_skipped">Skipped %1$s blank or invalid rows</string>
     <string name="data_chart_unavailable">The chart could not be displayed</string>
+    <string name="data_table_find">Search table</string>
+    <string name="data_table_all">All columns</string>
+    <string name="data_table_sort">Sort</string>
+    <string name="data_table_unsorted">Unsorted</string>
+    <string name="data_table_desc">Descending</string>
+    <string name="data_table_asc">Ascending</string>
+    <string name="data_table_empty">No matching rows</string>
+    <string name="data_table_rows">Rows: %1$s</string>
+    <string name="data_table_filter">Search and filter</string>
+    <string name="data_table_copy">Copy table</string>
 </resources>

@@ -111,7 +111,7 @@
     <string name="preset_ask">操作需确认</string>
     <string name="preset_full">完全访问</string>
     <string name="preset_read_only_desc">只读取信息，拒绝所有改动手机的操作</string>
-    <string name="preset_ask_desc">直接读取、后台打开应用和滚动，可写入应用主目录和临时目录。其他更改通常需要确认。</string>
+    <string name="preset_ask_desc">直接读取、后台打开应用和滚动，可写入当前工作区、应用主目录和临时目录。其他更改通常需要确认。</string>
     <string name="preset_full_desc">已授权的常规操作直接执行。支付、公开发布、敏感发送等仍需确认。</string>
     <string name="full_confirm_title">启用完全访问？</string>
     <string name="full_confirm_body">可直接操作网页、修改文件、执行命令，并在核对应用、收件人和原文后发送普通聊天消息。短信、通知回复、公开发布、高风险操作及系统授权仍需确认。</string>

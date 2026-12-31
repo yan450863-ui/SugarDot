@@ -20,10 +20,23 @@ internal val shellApprovalTools = setOf("bash", "shell", "pwsh", "adb_shell", "t
 internal fun approvalDisplayArgs(tool: String, arguments: String?, reason: String?): JsonObject? {
     val raw = arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" }
     if (raw != null) return io.github.jackwener.dsh.core.session.parseArgs(raw)
-    if (tool !in setOf("write", "file_write", "edit", "str_replace_editor")) return null
+    if (tool !in setOf("write", "file_write", "edit", "str_replace_editor", "extension_manage")) return null
     val message = reason?.trim()?.takeIf { it.startsWith("$tool:") } ?: return null
     return io.github.jackwener.dsh.core.session.parseArgs(message.removePrefix("$tool:").trim())
 }
+
+internal fun extensionApprovalAction(args: JsonObject?): Int? = when (args?.approvalString("action")) {
+    "install" -> R.string.ext_install
+    "update" -> R.string.upd_update
+    "enable" -> R.string.ext_enable
+    "disable" -> R.string.ext_disable
+    "remove" -> R.string.ext_uninstall
+    else -> null
+}
+
+internal fun extensionApprovalTarget(args: JsonObject): String = listOfNotNull(
+    args.approvalString("name"), args.approvalString("version")
+).joinToString(" · ")
 
 internal fun approvalFileSummary(tool: String, args: JsonObject?): ApprovalSummary? {
     args ?: return null

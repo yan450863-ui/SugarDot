@@ -1,6 +1,12 @@
 package io.github.jackwener.dsh.core.platform
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.TimeUnit
 
 /**
@@ -33,8 +39,7 @@ internal class ShellFiles(
         when {
             !f.exists() -> null
             f.isDirectory -> {
-                var size = 0L; var count = 0
-                f.walkTopDown().filter { it.isFile }.forEach { size += it.length(); count++ }
+                val (size, count) = directoryStats(f)
                 "d\t$size\t${f.lastModified()}\t${f.path}\t$count"
             }
             else -> row(f)
@@ -144,6 +149,31 @@ internal class ShellFiles(
     }
 
     companion object {
+        fun directoryStats(root: File, checkActive: () -> Unit = {}): Pair<Long, Int> {
+            var size = 0L
+            var count = 0
+            // Reuse the walk's no-follow metadata. Cache entries may disappear during the scan.
+            Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    checkActive()
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    checkActive()
+                    if (attrs.isRegularFile) {
+                        size += attrs.size()
+                        count++
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+                override fun postVisitDirectory(dir: Path, exc: IOException?) = FileVisitResult.CONTINUE
+            })
+            return size to count
+        }
+
         const val MAX_ROWS = 2000
         const val MAX_HITS = 20_000
         const val MAX_SEARCH_BYTES = 32L shl 20

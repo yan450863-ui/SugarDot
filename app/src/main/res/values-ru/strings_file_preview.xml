@@ -9,6 +9,10 @@
     <string name="file_preview_wrap">Перенос</string>
     <string name="file_preview_layout">Строки</string>
     <string name="file_preview_copy_source">Копировать исходный текст</string>
+    <string name="file_preview_copy_page">Копировать текст страницы</string>
+    <string name="file_preview_page_empty">На этой странице нет текста для копирования</string>
+    <string name="file_preview_page_large">Слишком много текста для копирования всей страницы</string>
+    <string name="file_preview_page_number">Страница %1$d</string>
     <string name="file_preview_zoom">Увеличить изображение</string>
     <string name="file_preview_image_unavailable">Не удалось показать изображение. Откройте его в другом приложении.</string>
     <string name="file_preview_markdown_image">[Изображение не загружено]</string>

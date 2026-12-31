@@ -165,11 +165,18 @@ fun ApprovalCard(a: PendingApproval, preset: io.github.jackwener.dsh.core.model.
     val plainReason = reason?.takeUnless { it == technicalReason || it.startsWith('{') || it.startsWith('[') }
     val raw = a.arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" } ?: reason?.takeUnless { it == plainReason }
     val pseudo = Block.Tool("", a.callId ?: "", a.toolName, a.arguments.orEmpty(), args, ToolState.Running, null, null, null, 0, null)
-    val summary = if (!shell && files == null && args != null) ToolPresentation.summary(context, pseudo) else null
+    val extensionAction = if (a.toolName == "extension_manage") extensionApprovalAction(args) else null
+    val summary = when {
+        extensionAction != null && args != null -> extensionApprovalTarget(args)
+        !shell && files == null && args != null -> ToolPresentation.summary(context, pseudo)
+        else -> null
+    }
     var draft by remember(a.requestKey) { mutableStateOf("") }
     var expired by remember(a.requestKey) { mutableStateOf(false) }
     val title = when {
         files != null -> stringResource(files.action) + " · ${files.paths.size} 项"
+        extensionAction != null -> stringResource(extensionAction) + " · " +
+            stringResource(if (args?.approvalString("kind") == "skill") R.string.ext_skills else R.string.sugar_plugins)
         shell -> stringResource(R.string.approval_run_command)
         else -> stringResource(info.title)
     }
@@ -297,8 +304,11 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
     ReenableAfter(answered) { answered = false }
     /** "Don't ask again": the system dialog no longer shows, so 去授权 opens the app's settings page. */
     var blocked by remember(p.requestKey) { mutableStateOf(false) }
+    fun systemBlocked() = item?.runtime?.singleOrNull()?.let { PermissionCatalog.systemBlocked(context, it) } == true
+    var restricted by remember(p.requestKey) { mutableStateOf(systemBlocked()) }
     val runtime = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.any { it }) { answered = true; onAnswer(true) }
+        restricted = systemBlocked()
+        if (!restricted && res.values.any { it }) { answered = true; onAnswer(true) }
         else { launched = true; blocked = PermissionCatalog.permanentlyDenied(context, res.keys) }
     }
     val screen = if (item?.id == "accessibility") io.github.jackwener.dsh.feature.settings.rememberScreenAccess() else null
@@ -308,7 +318,10 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, item, launched) {
         val obs = LifecycleEventObserver { _, e ->
-            if (screen == null && e == Lifecycle.Event.ON_RESUME && launched && !answered && item?.check?.invoke(context) == true) { answered = true; onAnswer(true) }
+            if (screen == null && e == Lifecycle.Event.ON_RESUME && launched && !answered) {
+                restricted = systemBlocked()
+                if (!restricted && item?.check?.invoke(context) == true) { answered = true; onAnswer(true) }
+            }
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
@@ -317,7 +330,7 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
         Text(item?.title(zh) ?: p.what, style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
         Text(stringResource(R.string.perm_card_body, stringResource(ToolPresentation.info(p.toolName).title)), style = DshType.xs13, color = c.labelSecondary)
         (screen?.state?.hint?.let { stringResource(it) } ?: item?.why(zh))?.let { Text(it, style = DshType.xs13, color = c.labelTertiary) }
-        if (blocked) Text(stringResource(R.string.perm_denied_forever), style = DshType.xxs12, color = c.labelSecondary)
+        if (restricted || blocked) Text(stringResource(if (restricted) R.string.permission_system_blocked else R.string.perm_denied_forever), style = DshType.xxs12, color = c.labelSecondary)
         if (item?.restrictedSetting == true && screen?.state?.hint == null) Text(stringResource(R.string.restricted_hint), style = DshType.xxs12, color = c.labelSecondary)
         if (item == null) Text(stringResource(R.string.perm_card_manual), style = DshType.xxs12, color = c.labelSecondary)
     }) {
@@ -328,10 +341,9 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
                 launched = true
                 screen.open()
             }, enabled = !answered)
-        } else if (item != null) DButton(stringResource(if (blocked) R.string.open_system_settings else R.string.go_grant), {
+        } else if (item != null) DButton(stringResource(if (restricted || blocked) R.string.open_system_settings else R.string.go_grant), {
             val rt = item.runtime
-            if (rt != null && !blocked) runtime.launch(rt.toTypedArray())
-            else if (rt != null) runCatching { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            if (rt != null && !blocked && !restricted) runtime.launch(rt.toTypedArray())
             else (item.intent(context) ?: PermissionCatalog.appDetails(context)).let { i ->
                 runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

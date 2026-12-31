@@ -88,7 +88,9 @@ async function githubListing(gh, dir, fetchImpl, env) {
         writeEntries([{ path: path.slice(prefix.length - 1), data: bytes }], dir)
       }
     }
-    await Promise.all(Array.from({ length: 4 }, worker))
+    // Finish outstanding writes before a failed mirror is cleaned up.
+    const failed = (await Promise.allSettled(Array.from({ length: 4 }, worker))).find(r => r.status === 'rejected')
+    if (failed) throw failed.reason
     return
   }
   throw last
@@ -178,7 +180,14 @@ function findSkills(root) {
 
 function filesOf(dir) {
   const out = []
-  const walk = d => { for (const e of readdirSync(d, { withFileTypes: true })) { const f = join(d, e.name); if (e.isDirectory()) walk(f); else out.push(relative(dir, f)) } }
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.name === 'node_modules' || e.name === '.git') continue
+      const f = join(d, e.name)
+      if (e.isDirectory()) walk(f)
+      else if (e.isFile()) out.push(relative(dir, f))
+    }
+  }
   walk(dir)
   return out
 }
@@ -224,22 +233,27 @@ export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
     async preview(input) {
       const previewId = randomUUID()
       const dir = join(paths.staging, 'skills', previewId)
-      await stageInput(input, dir, fetchImpl, env)
-      const skills = findSkills(dir).map(({ file, dir: owner }) => {
-        const parsed = parseSkill(readFileSync(file, 'utf8'))
-        const files = owner === undefined ? [basename(file)] : filesOf(owner)
-        const scripts = [...new Set(files.map(f => SCRIPT_EXT.exec(f)?.[1]?.toLowerCase()).filter(Boolean))]
-        const name = parsed.name ?? basename(owner ?? file, '.md')
-        return {
-          name, description: parsed.description ?? '', path: relative(dir, file), files: files.length, scripts,
-          valid: parsed.problem === undefined, ...parsed.problem ? { problem: parsed.problem } : {}, exists: parsed.problem === undefined && existing(name).length > 0,
-          _file: file, _dir: owner,
-        }
-      })
-      if (skills.length === 0) throw new SkillError('skill-invalid', { file: String(input), missing: 'SKILL.md' })
-      previews.set(previewId, { dir, skills, at: Date.now() })
-      for (const [id, p] of previews) if (Date.now() - p.at > 3600_000) { previews.delete(id); rmSync(p.dir, { recursive: true, force: true }) }
-      return { previewId, skills: skills.map(({ _file, _dir, ...s }) => s) }
+      try {
+        await stageInput(input, dir, fetchImpl, env)
+        const skills = findSkills(dir).map(({ file, dir: owner }) => {
+          const parsed = parseSkill(readFileSync(file, 'utf8'))
+          const files = owner === undefined ? [basename(file)] : filesOf(owner)
+          const scripts = [...new Set(files.map(f => SCRIPT_EXT.exec(f)?.[1]?.toLowerCase()).filter(Boolean))]
+          const name = parsed.name ?? basename(owner ?? file, '.md')
+          return {
+            name, description: parsed.description ?? '', path: relative(dir, file), files: files.length, scripts,
+            valid: parsed.problem === undefined, ...parsed.problem ? { problem: parsed.problem } : {}, exists: parsed.problem === undefined && existing(name).length > 0,
+            _file: file, _dir: owner,
+          }
+        })
+        if (skills.length === 0) throw new SkillError('skill-invalid', { file: String(input), missing: 'SKILL.md' })
+        previews.set(previewId, { dir, skills, at: Date.now() })
+        for (const [id, p] of previews) if (Date.now() - p.at > 3600_000) { previews.delete(id); rmSync(p.dir, { recursive: true, force: true }) }
+        return { previewId, skills: skills.map(({ _file, _dir, ...s }) => s) }
+      } catch (error) {
+        rmSync(dir, { recursive: true, force: true })
+        throw error
+      }
     },
     import(previewId, names, overwrite = []) {
       const p = previews.get(previewId)

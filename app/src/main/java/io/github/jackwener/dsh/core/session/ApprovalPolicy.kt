@@ -20,7 +20,7 @@ internal fun needsTransactionReview(tool: String) = requiresAttendedSend(tool) |
 
 internal fun canGrantToolForSession(tool: String, risk: Risk, explicitAsk: Boolean): Boolean =
     // A new computer can be selected in the same chat. An Ask response belongs to the shown target.
-    !explicitAsk && risk != Risk.dangerous && !needsTransactionReview(tool) && tool !in setOf("peer_send", "lan_fetch", "lan_run", "lan_cancel")
+    !explicitAsk && risk != Risk.dangerous && !needsTransactionReview(tool) && tool !in setOf("extension_manage", "peer_send", "lan_fetch", "lan_run", "lan_cancel")
 
 /** Null means ask. Explicit refusals and system permissions are handled separately. */
 internal fun automaticToolApproval(preset: PermissionPreset, tool: String, risk: Risk, explicitAsk: Boolean = false): Boolean? = when {

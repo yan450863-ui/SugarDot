@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,7 @@ private fun TableAction(icon: Int, label: String, enabled: Boolean = true, actio
 }
 
 @Composable
-internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Boolean) -> Unit) {
+internal fun InteractiveTable(data: TableData, alwaysShowActions: Boolean = false, render: @Composable (Int, Int, Boolean) -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
     val headings = data.headings
@@ -54,14 +55,14 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
         Column(Modifier.fillMaxWidth()) {
             if (filter) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DInput(query, { query = it.take(128); page = 0 }, Modifier.weight(1f), "搜索表格")
-                    DButton("收起", ::toggleFilter, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                    DInput(query, { query = it.take(128); page = 0 }, Modifier.weight(1f), stringResource(R.string.data_table_find))
+                    DButton(stringResource(R.string.user_msg_collapse), ::toggleFilter, variant = BtnVariant.Ghost, size = BtnSize.Sm)
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (i in -1..headings.lastIndex) {
                         val active = i == field
-                        Text(headings.getOrNull(i) ?: "全部列", Modifier.clip(Radius.md)
+                        Text(headings.getOrNull(i) ?: stringResource(R.string.data_table_all), Modifier.clip(Radius.md)
                             .then(if (active) Modifier.background(c.selectedFill) else Modifier)
                             .clickable { field = i; page = 0 }.padding(horizontal = 10.dp, vertical = 7.dp),
                             color = if (active) c.selectedInk else c.labelSecondary, style = DshType.xs13m)
@@ -74,7 +75,7 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
                 val source = if (r == 0) -1 else visible[r - 1]
                 val numeric = data.numeric(col)
                 val active = sort == col
-                val click = if (r != 0) Modifier else Modifier.clickable(onClickLabel = "排序") {
+                val click = if (r != 0) Modifier else Modifier.clickable(onClickLabel = stringResource(R.string.data_table_sort)) {
                     val reset = active && descending
                     descending = active && !descending
                     sort = if (reset) -1 else col
@@ -87,25 +88,27 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
                     if (r == 0) {
                         val icon = if (!active) R.drawable.dsw_chevrons_up_down_outline else if (descending)
                             R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_up_outline
-                        DIcon(icon, Modifier.padding(start = 3.dp).semantics {
-                            stateDescription = if (!active) "未排序" else if (descending) "降序" else "升序"
-                        }, size = 12.dp, tint = if (active) c.selectionAccent else c.labelTertiary)
+                        val order = stringResource(if (!active) R.string.data_table_unsorted else if (descending)
+                            R.string.data_table_desc else R.string.data_table_asc)
+                        DIcon(icon, Modifier.padding(start = 3.dp).semantics { stateDescription = order },
+                            size = 12.dp, tint = if (active) c.selectionAccent else c.labelTertiary)
                     }
                 }
             }
-            if (indices.isEmpty()) Text("没有匹配的记录", Modifier.padding(vertical = 10.dp), style = DshType.s14, color = c.labelSecondary)
-            if (data.rows.size > 4 || filter || scroll.maxValue > 0) {
+            if (indices.isEmpty()) Text(stringResource(R.string.data_table_empty), Modifier.padding(vertical = 10.dp), style = DshType.s14, color = c.labelSecondary)
+            if (alwaysShowActions || data.rows.size > 4 || filter || scroll.maxValue > 0) {
                 HDivider()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (query.isBlank()) "${indices.size} 行" else "${indices.size} / ${data.rows.size} 行",
+                    val count = if (query.isBlank()) indices.size.toString() else "${indices.size} / ${data.rows.size}"
+                    Text(stringResource(R.string.data_table_rows, count),
                         Modifier.weight(1f), style = DshType.xxs12, color = c.labelSecondary)
                     if (last > 0) {
-                        TableAction(R.drawable.dsw_chevron_left_outline, "上一页", current > 0) { page = current - 1 }
+                        TableAction(R.drawable.dsw_chevron_left_outline, stringResource(R.string.data_chart_previous), current > 0) { page = current - 1 }
                         Text("${current + 1} / ${last + 1}", style = DshType.xs13m, color = c.labelPrimary)
-                        TableAction(R.drawable.dsw_chevron_right_outline, "下一页", current < last) { page = current + 1 }
+                        TableAction(R.drawable.dsw_chevron_right_outline, stringResource(R.string.data_chart_next), current < last) { page = current + 1 }
                     }
-                    if (!filter) TableAction(R.drawable.dsw_search_outline, "搜索和筛选", action = ::toggleFilter)
-                    TableAction(R.drawable.dsw_copy_outline, "复制表格") { copy(data.tsv(indices)) }
+                    if (!filter) TableAction(R.drawable.dsw_search_outline, stringResource(R.string.data_table_filter), action = ::toggleFilter)
+                    TableAction(R.drawable.dsw_copy_outline, stringResource(R.string.data_table_copy)) { copy(data.tsv(indices)) }
                 }
             }
         }

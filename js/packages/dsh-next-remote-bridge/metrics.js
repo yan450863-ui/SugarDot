@@ -11,7 +11,7 @@ const hasUsage = u => u != null && typeof u === 'object' && counters.some(key =>
 function add(total, u) {
   for (const key of fields) total[key] += u[key]
 }
-function sample(data, at, start) {
+function sample(data, at, start, previous) {
   const stream = Array.isArray(data.stream) ? data.stream : []
   const raw = hasUsage(data.usage) ? data.usage :
     stream.findLast(r => r?.type === 'chunk' && r.chunk?.type === 'usage' && hasUsage(r.chunk.usage))?.chunk.usage
@@ -35,11 +35,14 @@ function sample(data, at, start) {
     last = Math.max(last ?? end, end)
   }
   const measured = positive(data.outputDurationMs) ?? (!invalid && (!u.reasoning || reasoning) ? positive(last - first) : undefined)
-  const exact = measured != null && measured >= 250
-  const duration = exact ? measured : positive(at - start)
   const firstAt = positive(data.firstTokenTime) ?? first
+  const requestStart = start ?? (previous?.u.output === u.output ? previous.requestStart : undefined)
+  // Same short-burst rule as Magpie and the Android reply footer.
+  const burst = measured < 1000 && firstAt <= at && firstAt - requestStart > 4 * measured
+  const exact = measured >= 250 && !burst
+  const duration = exact ? measured : positive(at - start)
   return { u, at: positive(at), first: firstAt <= at ? firstAt : undefined, duration: duration >= 250 ? duration : undefined,
-    estimate: !exact, reported: raw != null }
+    requestStart, estimate: !exact, reported: raw != null }
 }
 
 // Same boundaries as DSH's durable token meter. A settlement can replace the last
@@ -120,7 +123,8 @@ export function desktopMetrics(events, values, messages, zone) {
       if (!turn) begin(step?.time, d.turn)
       const key = count(d.turn) != null && count(d.step) != null ? d.turn + ':' + d.step : undefined
       const start = key && step?.turn === d.turn && step?.step === d.step ? step.time : undefined
-      const s = sample(d, time, start)
+      const previous = key && key === turn.previous ? turn.samples.at(-1) : undefined
+      const s = sample(d, time, start, previous)
       // Failed attempts can have a partial stream that never reached the transcript.
       // Only the first settled assistant message can report turn latency.
       if (type === 'assistant/message' && !Object.hasOwn(turn, 'firstToken')) turn.firstToken = s.first
@@ -128,8 +132,7 @@ export function desktopMetrics(events, values, messages, zone) {
       if (typeof source?.provider === 'string' && typeof source.model === 'string' &&
         [source.provider, source.model].every(value => value && value.length <= 128 && !value.includes('://')))
         turn.route = { provider: source.provider, model: source.model }
-      if (key && key === turn.previous) {
-        const previous = turn.samples.at(-1)
+      if (previous) {
         if (s.reported || !previous.reported) {
           if (s.duration == null && s.u.output === previous.u.output) {
             s.duration = previous.duration
