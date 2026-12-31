@@ -61,7 +61,9 @@ class DshAccessibilityService : AccessibilityService() {
     override fun onCreateInputMethod(): android.accessibilityservice.InputMethod = object : android.accessibilityservice.InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             backgroundIme = null
-            val owner = backgroundOwner(attribute) ?: return
+            val owner = backgroundOwner(attribute)
+            android.util.Log.i("DiveEditor", "started display=${owner?.display}")
+            if (owner == null) return
             val ic = currentInputConnection ?: return
             backgroundIme = BackgroundIme(owner, attribute, "a11y_ime",
                 { currentInputStarted && currentInputEditorInfo === attribute },

@@ -425,7 +425,22 @@ class ScreenTools @Inject constructor(
     private suspend fun touch(call: CallContext, t: ScreenTarget, x: Int, y: Int,
                               toX: Int = x, toY: Int = y, duration: Int = 0): Boolean {
         EngineCalls.ensureCallActive()
-        if (t.agent) return agent.gesture(call.sessionId, t.displayId, x, y, toX, toY, duration)
+        if (t.agent) {
+            val d = t.displayId
+            if (duration == 0 && Build.VERSION.SDK_INT >= 34 && !svc().windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } &&
+                !svc().snapshot().nodes.any { it.isEditable && it.isFocused }) {
+                val size = metrics(d)
+                val key = VisualChat.keyboard(view(call, d).ocr, size.widthPixels, size.heightPixels)
+                if (key?.bounds?.contains(x, y) == true) {
+                    return agent.withEditorFocus(call.sessionId, d) {
+                        val ok = agent.gesture(call.sessionId, d, x, y)
+                        if (ok) DiveWait(svc().diveSignals).until(850, 70, { BackgroundIme.current(svc())?.owner?.display }) { it == d }
+                        ok
+                    } ?: false
+                }
+            }
+            return agent.gesture(call.sessionId, d, x, y, toX, toY, duration)
+        }
         return if (duration == 0) svc().tap(x.toFloat(), y.toFloat(), 60, t.displayId)
             else svc().swipe(x.toFloat(), y.toFloat(), toX.toFloat(), toY.toFloat(), duration.toLong(), t.displayId)
     }
@@ -879,12 +894,13 @@ class ScreenTools @Inject constructor(
                     val owner = BackgroundIme.Owner(d, window, pkg)
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
                     val field = lines.singleOrNull { line ->
-                        line.text in setOf("输入消息", "输入信息", "Type a message") &&
+                        line.text.trim().trimStart('|', '丨', '｜') in setOf("输入消息", "输入信息", "Type a message") &&
                             line.x in size.widthPixels / 5..size.widthPixels * 3 / 4 && line.y > size.heightPixels / 2 &&
-                            lines.any { ScreenDecision.plainSend(it.text) && it.x > size.widthPixels * 3 / 4 &&
+                            lines.any { ScreenDecision.plainSend(it.text) && it.x > size.widthPixels * 2 / 3 &&
                                 kotlin.math.abs(it.y - line.y) <= size.widthPixels / 22 }
                     }
                     val out = withEditor(call, owner, activate = {
+                        android.util.Log.i("DiveEditor", "field=${field != null} size=${size.widthPixels} rows=${lines.map { it.x to it.y }}")
                         field == null || sameWindow(service.snapshot(d)) && touch(call, t, field.x, field.y)
                     }) { ime ->
                         if (ime === previousIme) return@withEditor null
