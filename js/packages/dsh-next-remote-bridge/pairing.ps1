@@ -72,6 +72,13 @@ $tips.SetToolTip($folders, '开启可浏览本机磁盘，关闭仍可打开默�
 $folders.Add_Click({ Send-PairChange 'folders' ($script:snapshot.allFolders -notcontains (Get-PairDevice)) })
 $terminal = Add-PairControl $actions Button '开启 SSH' 0 0 132 35
 $tips.SetToolTip($terminal, '手机 PowerShell · 自动使用配对信息，关闭即断开终端')
+$remote = Add-PairControl $actions Button '允许远程协作' 0 0 132 35
+$tips.SetToolTip($remote, '仅限此设备。开启后请在局域网连接一次，跨网时自动使用加密中继。')
+$remote.Add_Click({
+    $enable = $script:snapshot.remote -notcontains (Get-PairDevice)
+    $question = if ($enable) { '允许这台手机通过加密中继使用已授权功能？开启后请先在局域网重新连接一次。' } else { '' }
+    Send-PairChange 'remote' $enable '' $question '允许远程协作'
+})
 $share = Add-PairControl $actions Button '共享对话' 0 0 132 35
 $allShare = Add-PairControl $actions Button '共享全部对话' 0 0 132 35
 $completeShare = Add-PairControl $actions Button '补全共享' 0 0 132 35
@@ -154,6 +161,7 @@ function Update-PairDevice {
     $files.Text = if (!$state.filesEnabled) { '首页已关闭共享' } elseif (!$preview) { '文件共享：关' } elseif ($state.uploads -contains $device) { '文件共享：开' } else { '文件共享：只读' }
     $folders.Visible = $desktop -and $preview
     $folders.Text = if ($state.allFolders -contains $device) { '全部文件夹：开' } else { '全部文件夹：关' }
+    $remote.Text = if ($state.remote -contains $device) { '关闭远程协作' } else { '允许远程协作' }
     $terminal.Visible = $desktop
     $terminal.Text = if ($state.terminals -contains $device) { '关闭 SSH' } else { '开启 SSH' }
     $share.Visible = $desktop
@@ -197,6 +205,7 @@ function Update-PairDevice {
     }
     if ($state.terminals -contains $device) { $features = @('SSH 已开启') + $features }
     if ($cooperating) { $features += '协作' }
+    if ($state.remote -contains $device) { $features = @('远程协作已开启') + $features }
     $summary.Text = $features -join ' · '
 }
 $devices.Add_SelectedIndexChanged({ Update-PairDevice })

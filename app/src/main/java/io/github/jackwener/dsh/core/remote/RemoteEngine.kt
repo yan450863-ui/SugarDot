@@ -43,7 +43,7 @@ sealed interface RemoteState {
     data object Connecting : RemoteState
     data class Connected(val cwd: String, val desktop: Boolean = false, val generation: Int = 0,
                          val phoneModels: Boolean = false, val assistants: Boolean = false,
-                         val metrics: Boolean = false, val web: Boolean = false) : RemoteState
+                         val metrics: Boolean = false, val web: Boolean = false, val relayed: Boolean = false) : RemoteState
     /** The last connection attempt failed, or the link dropped ([RemoteException.Kind.Disconnected]). */
     data class Failed(val error: RemoteException) : RemoteState
 }
@@ -81,7 +81,28 @@ class RemoteEngine internal constructor(
     @Volatile private var recovery: Job? = null
     @Volatile private var paused = false
     @Volatile private var paired = false
+    @Volatile private var keepAlive = false
+    private fun active() = foreground() || keepAlive
     private val restarts = RestartPolicy()
+
+    internal fun backgroundMode(enabled: Boolean) {
+        keepAlive = enabled
+        if (enabled && paired && !paused) {
+            RemoteService.start(context)
+            restore()
+        } else if (!active()) background()
+    }
+
+    internal fun background() {
+        if (!paired || keepAlive) return
+        scope.launch {
+            mutex.withLock {
+                if (active() || !paired || sessions.get().hasRunning(hostId)) return@withLock
+                recovery?.cancel()
+                if (runtime != null) teardown(generation)
+            }
+        }
+    }
     private var idleJob: Job? = null
     private val stopEpoch = AtomicLong()
     @Volatile private var connecting: Job? = null
@@ -105,7 +126,7 @@ class RemoteEngine internal constructor(
     private suspend fun sdk(epoch: Long, automatic: Boolean, selecting: Boolean = false): JsonRpcPeer {
         return mutex.withLock {
             if (epoch != stopEpoch.get()) throw CancellationException("Remote connection cancelled")
-            if (automatic && (hosts.restoreId() != hostId || !recoveryAllowed(epoch, stopEpoch.get(), paused, foreground(), state.value)))
+            if (automatic && (hosts.restoreId() != hostId || !recoveryAllowed(epoch, stopEpoch.get(), paused, active(), state.value)))
                 throw CancellationException("Automatic recovery disabled")
             if (!automatic) paused = false
             sdkIfReady()?.let { peer ->
@@ -205,21 +226,23 @@ class RemoteEngine internal constructor(
 
     @Synchronized
     internal fun restore(checkLive: Boolean = false, delayMs: Long = 0) {
-        if (paused || !foreground() || recovery?.isActive == true || !state.value.mayReconnect()) return
+        if (paused || !active() || recovery?.isActive == true || !state.value.mayReconnect()) return
         val epoch = stopEpoch.get()
         recovery = scope.launch {
             if (delayMs > 0) delay(delayMs)
             if (epoch != stopEpoch.get() || paused || hosts.restoreId() != hostId) return@launch
             if (checkLive) probe(epoch)
-            for (wait in listOf(0L, 1_000L, 3_000L, 8_000L)) {
+            var wait = 0L
+            while (isActive) {
                 if (wait > 0) delay(wait)
-                if (!recoveryAllowed(epoch, stopEpoch.get(), paused, foreground(), state.value)) return@launch
+                if (!recoveryAllowed(epoch, stopEpoch.get(), paused, active(), state.value)) return@launch
                 try {
                     sdk(epoch, true)
                     if (!sessions.get().hasRunning(hostId)) scheduleIdleShutdown()
                     return@launch
                 } catch (e: RemoteException) {
                     if (!e.kind.transientLinkError()) return@launch
+                    wait = (wait * 2 + 1000).coerceAtMost(30_000L)
                 }
             }
         }
@@ -232,6 +255,7 @@ class RemoteEngine internal constructor(
         if (host.webHost) throw RemoteException(RemoteException.Kind.Initialize, "DSH Web")
         setState(RemoteState.Connecting)
         paired = host.canRestoreDsh()
+        keepAlive = paired && host.keepAlive
         val gen = ++nextGeneration
         try {
             awaitNetwork()
@@ -256,10 +280,11 @@ class RemoteEngine internal constructor(
             connectedHost = host
             generation = gen
             Log.i(TAG, "host $hostId gen $gen connected in ${System.currentTimeMillis() - t0} ms (cwd ${rt.cwd})")
-            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen, rt.phoneModels, rt.assistants, rt.metrics))
+            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen, rt.phoneModels, rt.assistants, rt.metrics, relayed = rt.relayed))
             scope.launch { hosts.rememberProject(host, rt.cwd) }
             watchNetwork()
-            RemoteService.start(context)
+            if (!paired || keepAlive) RemoteService.start(context)
+            if (rt.relayed) watchLan(rt, host)
             scope.launch { delay(RestartPolicy.STABLE_MS); if (generation == gen && runtime === rt) restarts.recordHealthy() }
             return rt.peer
         } catch (e: RemoteException) {
@@ -268,6 +293,7 @@ class RemoteEngine internal constructor(
             if (paired && !e.kind.transientLinkError()) hosts.forgetConnection(hostId)
             if (paired && e.kind.transientLinkError() && netCallback == null) watchNetwork()
             setState(RemoteState.Failed(e))
+            if (paired && e.kind.transientLinkError()) restore(delayMs = 1000L)
             throw e
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) { setState(RemoteState.Idle); throw e }
@@ -275,6 +301,26 @@ class RemoteEngine internal constructor(
             if (paired) hosts.forgetConnection(hostId)
             setState(RemoteState.Failed(r))
             throw r
+        }
+    }
+
+    // Probe with the saved SSH key before replacing a working relay on the same network.
+    private fun watchLan(rt: RemoteRuntime, host: RemoteHost) = scope.launch(Dispatchers.IO) {
+        while (runtime === rt && isActive) {
+            delay(30_000)
+            if (runtime !== rt || !active() || hosts.restoreId() != hostId) return@launch
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: continue
+            if (cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true) continue
+            val local = hosts.target(host).copy(relayGrant = null)
+            val verified = runCatching {
+                SshConnection.open(local, "sugardot/check-v1").use { it.stdout.readNBytes(3).decodeToString() == "OK\n" }
+            }.getOrDefault(false)
+            if (verified) mutex.withLock {
+                if (runtime === rt && active() && !paused) {
+                    networkChanged = true
+                    lostLocked(generation)
+                }
+            }
         }
     }
 
@@ -349,7 +395,7 @@ class RemoteEngine internal constructor(
             setState(RemoteState.Failed(RemoteException(RemoteException.Kind.Unreachable, "connection lost")))
             if (paired && !paused) {
                 watchNetwork()
-                if (recover && delayMs != null) restore(delayMs = delayMs)
+                if (recover) restore(delayMs = delayMs ?: 30_000L)
             }
         }
     }
@@ -372,8 +418,8 @@ class RemoteEngine internal constructor(
         idleJob = scope.launch {
             delay(IDLE_MS)
             if (sessions.get().hasRunning(hostId)) return@launch
-            // Keep the selected paired desktop available only while the UI is active.
-            if (paired && foreground() && hosts.restoreId() == hostId) {
+            // Also retain the selected desktop when background operation is enabled.
+            if (paired && active() && hosts.restoreId() == hostId) {
                 scheduleIdleShutdown()
                 return@launch
             }
@@ -395,7 +441,7 @@ class RemoteEngine internal constructor(
         if (idleJob != currentCoroutineContext()[Job]) cancelIdleShutdown()
         if (manual) cancelRecovery()
         mutex.withLock {
-            if (!manual && (sessions.get().hasRunning(hostId) || paired && foreground() && hosts.restoreId() == hostId)) return@withLock
+            if (!manual && (sessions.get().hasRunning(hostId) || paired && active() && hosts.restoreId() == hostId)) return@withLock
             if (manual) hosts.forgetConnection(hostId)
             webClient?.close()
             webClient = null
@@ -403,7 +449,7 @@ class RemoteEngine internal constructor(
             val rt = runtime
             if (rt != null) {
                 expectedExit = generation
-                runCatching { withTimeout(3_000) { rt.peer.request("shutdown") } }
+                if (!paired) runCatching { withTimeout(3_000) { rt.peer.request("shutdown") } }
                 teardown(generation)
             }
             setState(RemoteState.Idle)
@@ -437,7 +483,11 @@ class RemoteEngines @Inject constructor(
         foreground = true
         scope.launch { hosts.restoreId()?.let { engine(it).restore(checkLive = true) } }
     }
-    fun onBackground() { foreground = false }
+    internal val inForeground get() = foreground
+    fun onBackground() {
+        foreground = false
+        engines.values.forEach { it.background() }
+    }
     private val _states = MutableStateFlow<Map<String, RemoteState>>(emptyMap())
     /** Connection state per host id (the drawer's and the top bar's status). */
     val states: StateFlow<Map<String, RemoteState>> = _states.asStateFlow()

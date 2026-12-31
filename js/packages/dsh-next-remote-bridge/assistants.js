@@ -99,6 +99,7 @@ export function assistants(ctx, cwd, manager, username, signal) {
     allowed:mode=> !signal.aborted && manager.root===root && manager.canCooperate?.(username)===true &&
       (mode==='mcp' || (!manager.coopOnly && (ctx ? dshAllowed() : codexAllowed()) && manager.canControl?.(username)===true)),
     dispatch:(action,params)=>route(action,params)})
+  route.busy = () => codex.busy()
   return route
   async function route(action, params = {}) {
     if (action === 'coop') return cooperate(params)

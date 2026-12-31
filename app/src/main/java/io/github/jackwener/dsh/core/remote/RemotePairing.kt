@@ -22,7 +22,7 @@ internal class RemotePairing(
         val saved = previous?.takeIf { it.displayKind == kind && it.filesOnly == filesOnly && it.workspaceTools == workspaceTools && it.coopOnly == coopOnly && it.id == id && it.hostKeyFingerprint == fingerprint }
         val customName = saved?.name?.takeUnless { it == "$label · ${saved.host}" }
         return RemoteHost(id, customName ?: "$label · $host", host, port, username, shareApiKey = false,
-            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, coopOnly = coopOnly, filesOnly = filesOnly, workspaceTools = workspaceTools, lastProject = saved?.lastProject.orEmpty())
+            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, keepAlive = saved?.keepAlive == true, coopOnly = coopOnly, filesOnly = filesOnly, workspaceTools = workspaceTools, lastProject = saved?.lastProject.orEmpty())
     }
 
     companion object {

@@ -66,14 +66,14 @@ function rejectChannel(channel, kind, error) {
   channel.end(`DSH-REMOTE-ERR ${kind} ${detail}\n`)
 }
 
-export function connectClient(sshClient, install, manager, clients, registry, localPeer = false) {
+export function connectClient(sshClient, install, manager, clients, registry, localPeer = false, relay = null) {
   let identity
   sshClient.on('authentication', auth => {
-    if (!clients.has(sshClient)) return auth.reject()
+    if (!clients.has(sshClient) || relay && (!relay.valid() || auth.username !== relay.user)) return auth.reject()
     if (auth.method === 'password' && typeof auth.password === 'string') {
       identity = manager.authenticate(auth.username, auth.password)
     }
-    if (!identity) return auth.reject(['password'])
+    if (!identity || relay && identity.ticket) return auth.reject(['password'])
     clients.set(sshClient, identity.username)
     auth.accept()
   })
@@ -90,8 +90,14 @@ export function connectClient(sshClient, install, manager, clients, registry, lo
       session.on('shell', (_accept, decline) => decline?.())
       session.on('subsystem', (_accept, decline) => decline?.())
       session.on('exec', (acceptExec, rejectExec, info) => {
-        if (!clients.has(sshClient)) return rejectExec?.()
+        if (!clients.has(sshClient) || relay && !relay.valid()) return rejectExec?.()
         const command = typeof info.command === 'string' ? info.command : ''
+        if (command === 'sugardot/check-v1' && !identity.ticket && !relay && localPeer) {
+          const channel = acceptExec()
+          channel.on('error', () => channel.destroy())
+          channel.end('OK\n')
+          return
+        }
         if (identity.ticket) {
           if (command !== 'sugardot-pair-v1') return rejectExec?.()
           const channel = acceptExec()
@@ -101,13 +107,14 @@ export function connectClient(sshClient, install, manager, clients, registry, lo
         }
         if (phoneName) void manager.rememberName(identity.username, phoneName)
         if (command === 'sugardot-powershell-v1') {
-          if (!localPeer || !manager.canTerminal(identity.username)) return rejectExec?.()
+          if ((!localPeer && !relay) || !manager.canTerminal(identity.username)) return rejectExec?.()
           manager.openTerminal(identity.username, acceptExec())
           return
         }
         if (command.startsWith('sugardot-resume-v1 ')) {
           const channel = acceptExec()
           channel.on('error', () => channel.destroy())
+          if (relay) return channel.close()
           channel.end(manager.resume(identity.username, command.slice('sugardot-resume-v1 '.length)) ? 'OK\n' : 'EXPIRED\n')
           return
         }
@@ -119,7 +126,7 @@ export function connectClient(sshClient, install, manager, clients, registry, lo
         channel.on('error', () => channel.destroy())
         readPreamble(channel, (variables, extra) => {
           install(channel, variables, extra, registry, manager, identity.username,
-            () => clients.get(sshClient) === identity.username && manager.paired(identity.username))
+            () => clients.get(sshClient) === identity.username && manager.paired(identity.username) && (!relay || relay.valid()))
             .catch(error => rejectChannel(channel, 'workdir', error))
         }, error => rejectChannel(channel, 'nodsh', error))
       })

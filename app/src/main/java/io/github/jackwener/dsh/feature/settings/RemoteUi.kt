@@ -130,6 +130,10 @@ class RemoteViewModel @Inject constructor(
     }
     fun reconnectWeb(id: String) { remotes.engine(id).connect() }
     fun disconnect(id: String) { remotes.disconnect(id) }
+    fun keepAlive(host: RemoteHost, enabled: Boolean) = viewModelScope.launch {
+        store.setKeepAlive(host.id, enabled)
+        remotes.existing(host.id)?.backgroundMode(enabled)
+    }
     fun pairedTarget(host: RemoteHost) = store.target(host)
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
@@ -182,7 +186,7 @@ class RemoteViewModel @Inject constructor(
     fun save(id: String, d: RemoteDraft, existing: RemoteHost?, onDone: () -> Unit) = viewModelScope.launch {
         val draftHost = host(id, d)
         val sameTarget = existing != null && existing.host == draftHost.host && existing.port == draftHost.port && existing.user == draftHost.user
-        val h = if (sameTarget && existing != null) draftHost.copy(kind = existing.displayKind,
+        val h = if (sameTarget && existing != null) draftHost.copy(kind = existing.displayKind, keepAlive = existing.keepAlive,
             lastProject = existing.lastProject.takeIf { existing.workdir == draftHost.workdir }.orEmpty()) else draftHost
         store.save(h, RemoteSecrets(
             password = if (d.auth == RemoteAuth.Password) d.password.ifEmpty { null } else "",
@@ -536,7 +540,16 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         var terminal by remember(existing) { mutableStateOf(false) }
         SettingsGroupTitle(existing.displayName)
         SettingsCard {
-            SettingsRow("PowerShell", stringResource(R.string.pc_ps_saved), divider = false,
+            val states by vm.states.collectAsStateWithLifecycle()
+            val relayed = (states[existing.id] as? RemoteState.Connected)?.relayed == true
+            SettingsRow(stringResource(R.string.remote_keep_alive), stringResource(R.string.remote_keep_detail), divider = false,
+                trailing = { DSwitch(existing.keepAlive, { vm.keepAlive(existing, it) }) })
+            SettingsRow(stringResource(R.string.remote_access), stringResource(when {
+                relayed -> R.string.remote_relayed
+                vm.hasSecret(existing, RemoteHost.Secret.Relay) -> R.string.remote_registered
+                else -> R.string.remote_registration
+            }))
+            SettingsRow("PowerShell", stringResource(R.string.pc_ps_saved),
                 onClick = { terminal = true }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         }
         if (terminal) PcTerminal(remember(existing) { vm.pairedTarget(existing) }, { terminal = false })

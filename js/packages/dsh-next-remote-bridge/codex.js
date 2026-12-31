@@ -253,7 +253,6 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
   }
   function finish(entry, decision) {
     if (!pending.delete(entry.view.key)) return
-    clearTimeout(entry.timer)
     entry.state.revision++
     if (decision) entry.respond(decision)
   }
@@ -277,8 +276,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
       network: params.networkApprovalContext ? JSON.stringify(params.networkApprovalContext) : '',
       session: !params.networkApprovalContext && !params.grantRoot && (!command || (params.kind ?? 'command') === 'command') }
     const entry = { state, view, turn: params.turnId, itemId: params.itemId, ...request }
-    entry.timer = setTimeout(() => finish(entry, 'decline'), 300000)
-    entry.timer.unref()
+    // Explicit decisions, turn completion and revocation resolve approvals, not link loss.
     pending.set(view.key, entry)
     state.revision++
     return true
@@ -906,7 +904,8 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
         if (state.observed !== state.lastRead) state.revision++
       }
       reconcile(thread, state, latest, previous)
-      return { filesAllowed: !!preview(), uploadAllowed: !!uploads(), controlsAllowed: canEdit(), fullAllowed: !!(canEdit() && fullAllowed()), running: state.running, cursor: Number(thread.updatedAt) * 1000 + state.revision }
+      return { approval: canEdit() ? [...pending.values()].find(e => e.state === state)?.view : undefined,
+        filesAllowed: !!preview(), uploadAllowed: !!uploads(), controlsAllowed: canEdit(), fullAllowed: !!(canEdit() && fullAllowed()), running: state.running, cursor: Number(thread.updatedAt) * 1000 + state.revision }
     }
     if (!['send', 'select'].includes(action)) throw new CodexError('unsupported')
 
@@ -992,7 +991,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     }
   }
 
-  return async (action, params = {}) => {
+  const dispatch = async (action, params = {}) => {
     try {
       const response = await run(action, params)
       check()
@@ -1002,4 +1001,6 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
       return { error: authorized() ? 'unavailable' : 'locked' }
     }
   }
+  dispatch.busy = () => writing.size > 0 || pending.size > 0 || [...known.values()].some(s => s.running && (s.turn || s.echo))
+  return dispatch
 }

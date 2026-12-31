@@ -33,6 +33,7 @@ class RemoteRuntime private constructor(
     val metrics: Boolean,
     val filesOnly: Boolean,
 ) : Closeable {
+    internal val relayed get() = connection.relayed
     val isOpen: Boolean get() = connection.isOpen
 
     /** stderr of the remote dsh (its boot errors), for a failure's detail. */
@@ -110,6 +111,9 @@ class RemoteRuntime private constructor(
                     throw RemoteException(RemoteException.Kind.Initialize, e.message ?: "initialize failed", cause = e)
                 }
                 val caps = initialization as? JsonObject
+                if (!connection.relayed && caps != null) {
+                    target.onGrant?.invoke((caps["sugarDotRelay"] as? JsonPrimitive)?.content.orEmpty())
+                }
                 return RemoteRuntime(connection, peer, cwd, caps?.get("sugarDotDesktop") == JsonPrimitive(1),
                     supportsPhoneModels(caps), caps?.get("sugarDotAssistants") == JsonPrimitive(2),
                     caps?.get("sugarDotMetrics") == JsonPrimitive(1), caps?.get("sugarDotFiles") == JsonPrimitive(1))

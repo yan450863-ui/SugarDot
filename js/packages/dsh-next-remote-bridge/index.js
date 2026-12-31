@@ -2,6 +2,7 @@ import { createConnection } from 'node:net'
 import { createHash } from 'node:crypto'
 import { pairingManager, consumeTrayRequest } from './pairing.js'
 import { assistants, phoneModels } from './assistants.js'
+import { relayListener } from './relay.js'
 import { channelRegistry, lanListener } from './connections.js'
 import { promises as fs, watch } from 'node:fs'
 import os from 'node:os'
@@ -93,7 +94,7 @@ async function installSdkChannel(ctx, channel, variables, bufferedData, registry
         params = { ...params, ...ctx.get('agentDefaultModel')?.currentSelection(), cwd, approvalRequests: true }
         const result = await sdk.handleRequest(method, params)
         initialized = true
-        return { ...result, sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1, sugarDotMetrics: 1 }
+        return { ...result, sugarDotRelay: manager.remoteGrant(username) ?? '', sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1, sugarDotMetrics: 1 }
       }
       if (initialized && method === 'phone/models') return desktop('phoneModels')
       if (initialized && method === 'phone/select') {
@@ -131,7 +132,7 @@ export async function apply(ctx, config) {
   const clients = new Map()
 
   await ctx.effect(async () => {
-    let trayWatcher, controls=Promise.resolve()
+    let stopRelay, trayWatcher, controls=Promise.resolve()
     let listener
     let manager
     const registry = channelRegistry((username, active) => manager.connected(username, active))
@@ -193,7 +194,10 @@ export async function apply(ctx, config) {
       })
       const home = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,'SugarDot','Bridge')
       const paused = home && path.join(home,'dsh-paused.flag')
-      await listener.start(Boolean(paused && await fs.stat(paused).catch(()=>false)))
+      const startRelay = () => { stopRelay ??= relayListener(manager, record.privateKey, installSdkChannel.bind(null, ctx), clients, registry) }
+      const disabled = Boolean(paused && await fs.stat(paused).catch(()=>false))
+      await listener.start(disabled)
+      if (!disabled) startRelay()
       // A local first-run request may suggest one project. It never carries a grant.
       if (process.env.LOCALAPPDATA && !process.env.NODE_TEST_CONTEXT) {
         try {
@@ -215,10 +219,10 @@ export async function apply(ctx, config) {
                 await new Promise((resolve,reject)=>pipe.once('connect',resolve).once('error',reject))
                 try {
                   if (payload.action==='stop') {
-                    await fs.writeFile(paused,'1'); await listener.pause()
+                    await fs.writeFile(paused,'1'); stopRelay?.(); stopRelay = null; await listener.pause()
                   } else if (payload.action==='start') {
                     if (payload.folder) await manager.showIfNew(payload.folder,true)
-                    await fs.rm(paused,{force:true}); await listener.resume()
+                    await fs.rm(paused,{force:true}); await listener.resume(); startRelay()
                   }
                   const code=payload.action==='invite' && listener.active ? manager.refresh() : ''
                   pipe.end((code || (listener.active?'active':'inactive'))+'\n')
@@ -236,6 +240,7 @@ export async function apply(ctx, config) {
     const stop = async () => {
       trayWatcher?.close()
       await controls
+      stopRelay?.()
       await listener?.stop()
       await registry.stop()
       await manager?.close()
