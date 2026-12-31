@@ -85,6 +85,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
+import io.github.jackwener.dsh.core.designsystem.ExpandBody
 import io.github.jackwener.dsh.core.designsystem.FeedbackHost
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.SettingsDsh
@@ -255,6 +256,11 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 Text(stringResource(R.string.vr_style_help))
                 Text(stringResource(R.string.vr_tools_help))
             }
+            if (section == SettingsSection.General) SettingsHelp(stringResource(R.string.set_entry_points)) {
+                Text(stringResource(R.string.floating_ball_desc))
+                Text(stringResource(R.string.default_assistant_desc))
+                Text(stringResource(R.string.allow_external_apps_desc))
+            }
             if (section == SettingsSection.Storage) SettingsHelp(stringResource(R.string.storage_help)) {
                 Text(stringResource(R.string.storage_scope))
             }
@@ -280,7 +286,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.Keychain -> RepositoryAccessSettings(
                     returnToChat = if (panel == "github-connect" && onTop) onBack else null)
                 SettingsSection.VisualReplies -> VisualReplySettings(vm)
-                SettingsSection.Storage -> StorageConversationsSettings(home) {
+                SettingsSection.Storage -> StorageConversationsSettings(home, vm.storageUsage) {
                     open(SectionRoute(SettingsSection.Storage, panel = "archived"))
                 }
                 SettingsSection.General -> GeneralSection(vm)
@@ -641,37 +647,48 @@ private fun GeneralSection(vm: SettingsViewModel) {
             .onFailure { wantBall = false; feedback.show(context.getString(R.string.settings_open_failed), error = true) }
         Unit
     }
-    Spacer(Modifier.height(8.dp))
-    SettingsCard {
-        val ballBlocked = !canOverlay
-        val statusDescription = when {
-            ballBlocked -> stringResource(R.string.overlay_needed)
-            !s.floatingBall -> stringResource(R.string.ball_status_requires_floating_ball)
-            s.taskIsland -> stringResource(R.string.island_status_desc)
-            else -> stringResource(R.string.ball_status_setting_desc)
+    val ballOn = s.floatingBall && canOverlay
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsCard {
+            SettingsRow(stringResource(R.string.floating_ball), divider = false,
+                leading = { SettingsRowIcon(R.drawable.dsw_plugin_pinwheel_outline) },
+                onClick = if (canOverlay) null else openOverlay,
+                trailing = {
+                    DSwitch(ballOn, { on ->
+                        if (on && !canOverlay) openOverlay() else { wantBall = false; vm.setBall(on) }
+                    })
+                })
+            ExpandBody(ballOn) {
+                SettingsRow(stringResource(R.string.ball_status_setting),
+                    leading = { SettingsRowIcon(R.drawable.dsw_gauge_outline) },
+                    trailing = { DSwitch(s.ballStatus, { vm.setBallStatus(it) }) })
+                ExpandBody(s.ballStatus) {
+                    SettingsRow(stringResource(R.string.task_position),
+                        stacked = LocalConfiguration.current.screenWidthDp < 380 || LocalDensity.current.fontScale > 1.1f,
+                        leading = { SettingsRowIcon(R.drawable.dsw_panel_left_outline) },
+                        trailing = {
+                            SettingsPill(R.string.task_beside, R.string.task_island, s.taskIsland, Modifier.width(146.dp)) {
+                                vm.setTaskIsland(it)
+                            }
+                        })
+                }
+            }
         }
-        SettingsRow(stringResource(R.string.floating_ball), stringResource(if (ballBlocked) R.string.overlay_needed else R.string.floating_ball_desc),
-            divider = false, onClick = if (ballBlocked) openOverlay else null,
-            trailing = { DSwitch(s.floatingBall && canOverlay, { on -> if (on && !canOverlay) openOverlay() else { wantBall = false; vm.setBall(on) } }) })
-        SettingsRow(stringResource(R.string.ball_status_setting), statusDescription,
-            trailing = { DSwitch(s.ballStatus && s.floatingBall && canOverlay, { vm.setBallStatus(it) }, enabled = s.floatingBall && canOverlay) })
-        SettingsRow(stringResource(R.string.task_position), stacked = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.2f,
-            trailing = {
-                SettingsPill(R.string.task_beside, R.string.task_island, s.taskIsland, Modifier.width(146.dp)) {
-                    vm.setTaskIsland(it)
-                }
-            })
-    }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.default_assistant), stringResource(R.string.default_assistant_desc), divider = false, onClick = { if (!vm.openAssistantSettings(context)) feedback.show(context.getString(R.string.settings_open_failed), error = true) },
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isAssistant) Tag(stringResource(R.string.assistant_is_default), Tone.Success)
-                    DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
-                }
-            })
-        SettingsRow(stringResource(R.string.allow_external_apps), stringResource(R.string.allow_external_apps_desc),
-            trailing = { DSwitch(s.allowExternalApps, { vm.setAllowExternalApps(it) }) })
+        SettingsCard {
+            SettingsRow(stringResource(R.string.default_assistant), divider = false,
+                leading = { SettingsRowIcon(R.drawable.dsw_user_outline) },
+                onClick = {
+                    if (!vm.openAssistantSettings(context)) feedback.show(context.getString(R.string.settings_open_failed), error = true)
+                }, trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (isAssistant) Tag(stringResource(R.string.assistant_is_default), Tone.Success)
+                        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
+                    }
+                })
+            SettingsRow(stringResource(R.string.allow_external_apps),
+                leading = { SettingsRowIcon(R.drawable.dsw_link_outline) },
+                trailing = { DSwitch(s.allowExternalApps, { vm.setAllowExternalApps(it) }) })
+        }
     }
 }
 

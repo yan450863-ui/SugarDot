@@ -9,18 +9,17 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
@@ -33,7 +32,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
-import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
@@ -52,6 +50,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private sealed interface PeerDownload {
@@ -68,17 +67,28 @@ private class PeerDownloadModel(private val context: Context, private val produc
         context.packageManager.getPackageInfo(product.packageName, 0).longVersionCode
     } catch (_: PackageManager.NameNotFoundException) { 0L }
 
+    private val net = HttpUpdateNet("SugarDot/${BuildConfig.VERSION_NAME}")
+    private fun latestRelease() = product.parse(net.text(product.manifestUrl))
+
+    suspend fun hasUpdate() = withContext(Dispatchers.IO) {
+        try {
+            val installed = installedCode()
+            installed > 0 && latestRelease().code > installed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) { false }
+    }
+
     fun download(onCurrent: () -> Unit) {
         if (state.value is PeerDownload.Running) return
         state.value = PeerDownload.Running()
         viewModelScope.launch(Dispatchers.IO) {
             var failure = R.string.peer_apk_manifest_error
             try {
-                val net = HttpUpdateNet("SugarDot/${BuildConfig.VERSION_NAME}")
-                val release = product.parse(net.text(product.manifestUrl))
+                val release = latestRelease()
                 if (release.code <= installedCode()) {
                     state.value = PeerDownload.Idle
-                    kotlinx.coroutines.withContext(Dispatchers.Main) { onCurrent() }
+                    withContext(Dispatchers.Main) { onCurrent() }
                     return@launch
                 }
                 failure = R.string.peer_apk_download_error
@@ -115,23 +125,26 @@ internal fun PeerAppRow(app: ConnectedApp, connected: Boolean, onOpen: (() -> Un
         PeerDownloadModel(context.applicationContext, product)
     }
     val state by model.state.collectAsStateWithLifecycle()
+    var updateAvailable by remember(model) { mutableStateOf(false) }
+    if (app.version != null && app.trusted && compatible) {
+        LaunchedEffect(model) { updateAvailable = model.hasUpdate() }
+    }
     val feedback = rememberFeedback()
     fun download() {
         if (!compatible) return feedback.show(context.getString(R.string.peer_apk_arm64), error = true)
         val request = feedback.begin()
-        model.download { feedback.show(context.getString(R.string.peer_apk_current), request = request) }
+        model.download {
+            updateAvailable = false
+            feedback.show(context.getString(R.string.peer_apk_current), request = request)
+        }
     }
     SettingsRow(app.name, stringResource(if (connected) R.string.conn_connected else R.string.conn_missing),
+        onClick = onOpen,
         leading = { key(app.updatedAt) { ExperienceIcon(app.packageName) } },
         trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onOpen != null) DButton(stringResource(R.string.sd_open), onOpen, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                if (state == PeerDownload.Idle) {
-                    if (app.version == null) DButton(stringResource(R.string.upd_install), ::download,
-                        variant = BtnVariant.Outline, size = BtnSize.Sm)
-                    else if (app.trusted) IconBtn(R.drawable.dsw_download_outline, ::download,
-                        contentDescription = stringResource(R.string.peer_apk_update, app.name), size = 48.dp, iconSize = 20.dp)
-                }
+            if (state == PeerDownload.Idle && (app.version == null || (app.trusted && updateAvailable))) {
+                DButton(stringResource(if (app.version == null) R.string.upd_install else R.string.upd_update),
+                    ::download, variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
         })
     if (app.version != null && !app.trusted) return

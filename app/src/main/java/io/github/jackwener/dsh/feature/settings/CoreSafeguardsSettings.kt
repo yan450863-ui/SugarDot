@@ -85,8 +85,7 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
         catch (_: SecurityException) { feedback.show("系统限制打开${app.name}", error = true) }
     }
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val panel = io.github.jackwener.dsh.core.designsystem.LocalSearchPanel.current
-    var managing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(panel == "管理授权") }
+    var managing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var confirmSharing by remember { mutableStateOf(false) }
     LifecycleResumeEffect(enabled) {
         if (!vm.authorizingDownloads.value) vm.checkPeers()
@@ -111,11 +110,7 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
                     LinkState.Dormant, null -> enabled && vm.multiApp.previouslyVerified(app)
                     else -> false
                 }
-                val canOpen = app.trusted && when (state) {
-                    LinkState.Stopped, LinkState.Dormant, LinkState.ProviderUnavailable,
-                    LinkState.Unreachable, LinkState.PeerDisabled, LinkState.Denied, LinkState.GrantUnavailable -> true
-                    else -> false
-                }
+                val canOpen = enabled && app.version != null && app.trusted
                 PeerAppRow(app, connected, if (canOpen) ({ openPeer(app) }) else null)
             }
         }
@@ -128,7 +123,7 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
             }
             SettingsRow("管理授权", divider = showGrant,
                 onClick = { managing = !managing }, trailing = { Chevron(open = managing) })
-            if (managing) {
+            io.github.jackwener.dsh.core.designsystem.ExpandBody(managing) {
                 DefaultApprovalRow(settings.defaultPreset, vm::setDefaultPreset)
                 SettingsRow("允许简应用调用默认模型",
                     trailing = { DSwitch(modelSharing, { if (it) confirmSharing = true else vm.multiApp.setModelSharing(false) }, enabled = enabled) })

@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.designsystem.*
@@ -37,6 +36,7 @@ import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.engine.LinuxExtension
 import io.github.jackwener.dsh.core.platform.ShellFiles
 import io.github.jackwener.dsh.feature.conversation.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -89,45 +89,85 @@ internal fun archivedHistory(rows: List<SessionEntity>, query: String): List<Ses
     return rows.filter { it.archived && it.hostId == null && it.title.contains(term, ignoreCase = true) }
 }
 
+internal class StorageUsageState(private val context: Context, private val scope: CoroutineScope) {
+    var space by mutableStateOf<AppSpace?>(null)
+        private set
+    var available by mutableLongStateOf(0)
+        private set
+    var cache by mutableStateOf(emptyMap<Int, Long>())
+        private set
+    var details by mutableStateOf<LinuxExtension.Storage?>(null)
+        private set
+    var reading by mutableStateOf(false)
+        private set
+    var readingFiles by mutableStateOf(false)
+        private set
+    var clearing by mutableStateOf(false)
+        private set
+    var archivedCount by mutableIntStateOf(0)
+
+    init { refresh() }
+
+    fun refresh() {
+        if (reading || readingFiles || clearing) return
+        refreshCache()
+        readingFiles = true
+        scope.launch {
+            try {
+                details = withContext(Dispatchers.IO) { LinuxExtension.storage(context.filesDir) }
+            } catch (_: IOException) {
+                details = null
+            } finally { readingFiles = false }
+        }
+    }
+
+    private fun refreshCache() {
+        reading = true
+        scope.launch {
+            try {
+                val current = withContext(Dispatchers.IO) { readSpace(context) }
+                val (bytes, breakdown) = withContext(Dispatchers.IO) {
+                    val photos = PhotoStore.usage(context) { ensureActive() }
+                    photos.reclaimable to cacheBreakdown(context.cacheDir, context.codeCacheDir, photos.total, current?.cache) { ensureActive() }
+                }
+                space = current
+                available = bytes
+                cache = breakdown
+            } finally { reading = false }
+        }
+    }
+
+    fun clearUnused(onResult: (Long?) -> Unit) {
+        if (clearing || reading) return
+        clearing = true
+        scope.launch {
+            val freed = try {
+                withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } finally { clearing = false }
+            if (freed != null) refreshCache()
+            onResult(freed)
+        }
+    }
+}
+
 @Composable
-internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -> Unit) {
-    val rows by home.archivedConversations.collectAsStateWithLifecycle(initialValue = emptyList())
+internal fun StorageConversationsSettings(home: HomeViewModel, storage: StorageUsageState, openHistory: () -> Unit) {
+    LaunchedEffect(home, storage) {
+        home.archivedConversations.collect { storage.archivedCount = it.size }
+    }
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("visual-web", 0) }
     var days by remember { mutableIntStateOf(prefs.getInt("photoDays", 30)) }
-    var clearing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val feedback = rememberFeedback()
-    var space by remember { mutableStateOf<AppSpace?>(null) }
-    var available by remember { mutableLongStateOf(0) }
-    var cache by remember { mutableStateOf(emptyMap<Int, Long>()) }
-    var reading by remember { mutableStateOf(true) }
-    var details by remember { mutableStateOf<LinuxExtension.Storage?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var refreshId by remember { mutableIntStateOf(0) }
-    var cleanupId by remember { mutableIntStateOf(0) }
-    LaunchedEffect(context, refreshId, cleanupId) {
-        reading = true
-        space = withContext(Dispatchers.IO) { readSpace(context) }
-        val photos = withContext(Dispatchers.IO) { PhotoStore.usage(context) { ensureActive() } }
-        available = photos.reclaimable
-        val total = space?.cache
-        cache = withContext(Dispatchers.IO) {
-            cacheBreakdown(context.cacheDir, context.codeCacheDir, photos.total, total) { ensureActive() }
-        }
-        reading = false
-    }
-    // Clearing previews only changes cacheDir. Keep the separate filesDir scan and its result.
-    LaunchedEffect(context, refreshId) {
-        failed = false
-        details = null
-        details = try {
-            withContext(Dispatchers.IO) { LinuxExtension.storage(context.filesDir) }
-        } catch (_: IOException) {
-            failed = true
-            null
-        }
-    }
+    val space = storage.space
+    val available = storage.available
+    val cache = storage.cache
+    val reading = storage.reading
+    val clearing = storage.clearing
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp),
@@ -138,8 +178,8 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(space?.let { size(it.total) } ?: if (reading) "…" else "—",
                             style = DshType.l20, color = Dsh.colors.actionInk)
-                        IconBtn(R.drawable.dsw_refresh_outline, { refreshId++ }, size = 48.dp,
-                            contentDescription = stringResource(R.string.sd_refresh), enabled = !reading && !clearing && (details != null || failed))
+                        IconBtn(R.drawable.dsw_refresh_outline, storage::refresh, size = 48.dp,
+                            contentDescription = stringResource(R.string.sd_refresh), enabled = !reading && !clearing && !storage.readingFiles)
                     }
                 }
                 val current = space
@@ -169,9 +209,9 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                 } else if (!reading) {
                     Text(stringResource(R.string.storage_unknown), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
                 }
-                val files = details
+                val files = storage.details
                 if (files == null) {
-                    SettingsRow(stringResource(R.string.storage_details), stringResource(if (failed) R.string.storage_unknown else R.string.storage_counting))
+                    SettingsRow(stringResource(R.string.storage_details), stringResource(if (storage.readingFiles) R.string.storage_counting else R.string.storage_unknown))
                 } else {
                     StorageGroup(R.string.storage_details, Dsh.colors.success, mapOf(
                         R.string.storage_linux to files.linux, R.string.storage_kit to files.kit,
@@ -190,25 +230,17 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                         days = periods[index]
                         prefs.edit().putInt("photoDays", days).apply()
                     })
-                    DButton(stringResource(R.string.storage_clear, if (clearing || reading) "…" else size(available)), {
-                        clearing = true
+                    DButton(stringResource(R.string.storage_clear, if (clearing || (reading && space == null && cache.isEmpty())) "…" else size(available)), {
                         val request = feedback.begin()
-                        scope.launch {
-                            try {
-                                val freed = withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
-                                feedback.show(context.getString(R.string.storage_released, size(freed)), request = request)
-                                cleanupId++
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                feedback.show(context.getString(R.string.module_failed), error = true, request = request)
-                            } finally { clearing = false }
+                        storage.clearUnused { freed ->
+                            if (freed != null) feedback.show(context.getString(R.string.storage_released, size(freed)), request = request)
+                            else feedback.show(context.getString(R.string.module_failed), error = true, request = request)
                         }
                     }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !clearing && !reading && available > 0L)
                 }
             }
         }
-        item { ArchiveLink(rows.size, openHistory) }
+        item { ArchiveLink(storage.archivedCount, openHistory) }
     }
 }
 
