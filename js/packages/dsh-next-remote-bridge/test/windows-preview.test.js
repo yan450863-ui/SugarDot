@@ -53,6 +53,6 @@ test('Windows manual preview works with tools off and read-only Codex, within th
     assert.equal((await preview()).error, 'files-locked')
     await rm(off)
     assert.equal((await preview()).document.content, '预览正文')
-    await manager.handle('files:' + JSON.stringify({ username: 'phone', directory: root, enable: false }))
+    await manager.change({permission:'files', username: 'phone', enable: false })
     assert.equal((await preview()).error, 'files-locked')
   })

@@ -111,7 +111,7 @@ test('file-only QR and SSH, private LAN, bidirectional chunks, reconnect and rev
   const result=await other.rpc('lan/uploadFinish',{uploadId,offset,sha256:digest(buf)})
   assert.match(result.path,/^SugarDot-Inbox\/phone-[^/]+\/手机.mp4$/)
   assert.deepEqual(await readFile(join(root,result.path)),buf)
-  await manager.handle('remove:'+device.username)
+  await manager.change({permission:'remove',username:device.username})
   assert.equal(manager.paired(device.username),false)
   assert.equal(manager.authenticate(device.username,device.password),undefined)
   t.diagnostic((host==='127.0.0.1'?'loopback':'private interface')+' · 805218 bytes each way over SSH, exact bytes verified')

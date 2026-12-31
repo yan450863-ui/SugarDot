@@ -39,14 +39,12 @@ export function phoneModels(ctx, desktop, signal) {
 
 export function assistants(ctx, cwd, manager, username, signal) {
   const root = manager.root
-  const dshAllAllowed = () => !signal.aborted && manager.root === root && manager.canUseDesktopAll(username)
-  const dshAllowed = () => !signal.aborted && manager.root === root &&
-    (manager.canUseDesktop(username) || manager.canUseDesktopAll(username))
+  const dshAllowed = () => !signal.aborted && manager.root === root && manager.canUseDesktopAll(username)
   const codexAllowed = () => !signal.aborted && manager.root === root && manager.canUseCodex(username)
   const allFolders = () => manager.allFolders?.(username) === true
   const dsh = desktopChannel(ctx, cwd, dshAllowed, signal, {
     allFolders,
-    allSessions: dshAllAllowed, uploads: () => dshAllowed() && manager.canUpload?.(username), files: () => dshAllowed() && manager.canPreview?.(username),
+    allSessions: dshAllowed, uploads: () => dshAllowed() && manager.canUpload?.(username), files: () => dshAllowed() && manager.canPreview?.(username),
     controls: () => dshAllowed() && manager.canControl?.(username),
   })
   const phone = desktopChannel(ctx, cwd, () => manager.root === root, signal)
@@ -105,7 +103,7 @@ export function assistants(ctx, cwd, manager, username, signal) {
     if (!params || typeof params !== 'object') return { error: 'unsupported' }
     if (action === 'capabilities') return {
       dsh: dshAllowed(), codex: codexAllowed(), version: 2, metrics: 1,
-      dshScope: dshAllAllowed() ? 'all' : dshAllowed() ? 'root' : 'none',
+      dshScope: dshAllowed() ? 'all' : 'none',
     }
     if (action === 'phoneModels') return phone('models')
     if (params.id != null && typeof params.id !== 'string') return { error: 'hidden' }

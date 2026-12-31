@@ -52,44 +52,6 @@ partial class Bridge {
     static bool AllowedFolder(string dir){
         return !(dir.StartsWith(@"\\") || dir==Path.GetPathRoot(dir) || dir.Equals(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase) || (Home+"\\").StartsWith(dir.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase) || (dir+"\\").StartsWith(Home+"\\",StringComparison.OrdinalIgnoreCase));
     }
-    void PhoneFolders(){
-        if(opening!=null || joining || afterExit){MessageBox.Show(panel,"请等待 Codex 连接完成。",title);return;}
-        using(var f=Sheet("手机项目目录 · Codex",410)){
-            Hint(f,"手机侧栏点文件夹，可选项目或子目录新建 Codex 对话。直接点新建使用默认项目。",18,56);
-            var list=new ListBox{HorizontalScrollbar=true,IntegralHeight=false,AccessibleName="允许手机访问的项目"};
-            list.SetBounds(22,80,418,152);f.Controls.Add(list);
-            list.Items.Add("默认  ·  "+root);list.Items.AddRange(extra);
-            Item(f,"添加文件夹",22,244,202,()=>{
-                using(var pick=new FolderBrowserDialog{Description="选择允许手机访问的项目",SelectedPath=dataFolder}){
-                    if(pick.ShowDialog(f)!=DialogResult.OK)return;
-                    string dir=Path.GetFullPath(pick.SelectedPath);
-                    if(!AllowedFolder(dir)){MessageBox.Show(f,"请选择独立的本地项目子目录。",title);return;}
-                    if(!dir.Equals(root,StringComparison.OrdinalIgnoreCase) && !list.Items.Cast<string>().Skip(1).Contains(dir,StringComparer.OrdinalIgnoreCase))list.Items.Add(dir);
-                }
-            });
-            var remove=Item(f,"移除所选",238,244,202,()=>{if(list.SelectedIndex>0)list.Items.RemoveAt(list.SelectedIndex);});
-            remove.Enabled=false;list.SelectedIndexChanged+=(o,e)=>remove.Enabled=list.SelectedIndex>0;
-            Hint(f,"用于指定新聊天的位置。扫码连接自动查找已有聊天。",296,54);
-            Item(f,"取消",22,355,202,()=>f.Close());
-            Item(f,"保存范围",238,355,202,()=>{
-                var dirs=list.Items.Cast<string>().Skip(1).ToArray();
-                if(!dirs.SequenceEqual(extra)){
-                    if(!SaveProjects(root,dirs))return;
-                }
-                f.Close();
-            },true);
-            f.ShowDialog(panel);
-        }
-    }
-    void PowerShellInfo(){
-        using(var f=Sheet("手机 PowerShell · 内置 SSH",248)){
-            Hint(f,"选择已连接的服务，在「我的设备」中选中手机，点击「开启 SSH」。手机在远程主机的齿轮中打开 PowerShell。",18,76);
-            Hint(f,"自动使用扫码配对信息，无需配置 Windows 登录或端口。关闭 SSH 会结束该手机在此服务上的终端。",96,70);
-            Item(f,"Codex 设备",22,182,200,()=>{f.Close();ShowCode();},true).Enabled=codexDevices.Enabled;
-            Item(f,"DSH NEXT 设备",234,182,206,()=>{f.Close();ShowDsh();}).Enabled=DshActive();
-            f.ShowDialog(panel);
-        }
-    }
     void ChooseShare(){
         if(fileService!=null){MessageBox.Show(panel,"请先关闭文件共享和电脑工具，再更换目录。",title);return;}
         using(var pick=new FolderBrowserDialog{SelectedPath=shareFolder,Description="选择允许已配对手机收发文件的本地子目录"}){
@@ -166,7 +128,6 @@ partial class Bridge {
         logo.SetBounds(20,9,46,46);panel.Controls.Add(logo);
         Caption(panel,"糖点连接助手",76,14,152,36,12,ink,true);
         ActionButton(panel,"扫码连接",460,14,118,ShowScan,true);
-        Button manage=null;manage=ActionButton(panel,"设备管理",232,14,94,()=>devices.Show(manage,0,manage.Height));
         ActionButton(panel,"设置",328,14,58,General);ActionButton(panel,"关于",388,14,58,About);
 
         var hosts=Block(panel,18,64,560,134);
@@ -180,7 +141,7 @@ partial class Bridge {
         Caption(hosts,"DSH NEXT",72,74,144,26,11,ink,true);
         dsh=Caption(hosts,"",72,101,288,24,9,gray);
         ActionButton(hosts,"插件管理",374,82,100,DshOptions);
-        dshDevices=Switch(hosts,"DSH NEXT",490,81,()=>ControlDsh(!DshActive()));
+        dshSwitch=Switch(hosts,"DSH NEXT",490,81,()=>ControlDsh(!DshActive()));
 
         Caption(panel,"局域网共享",24,204,140,36,11,ink,true);
         fileHint=Caption(panel,"",166,204,406,36,9,gray);fileHint.TextAlign=ContentAlignment.MiddleRight;
@@ -202,17 +163,29 @@ partial class Bridge {
         ActionButton(share,"管理模型",374,117,100,ModelShare);
         modelButton=Switch(share,names[2],490,116,()=>{if(models!=null)StopModels();else ModelShare();});
 
-        var more=Block(panel,18,456,560,58);more.Visible=false;
+        var more=Block(panel,18,456,560,106);more.Visible=false;
         ActionButton(more,"Agent 协作",12,11,122,Collaboration);
         ActionButton(more,"Antigravity",142,11,124,()=>Collaboration(true));
         ActionButton(more,"DSH Web",274,11,114,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
-        ActionButton(more,"手机 PowerShell",396,11,152,PowerShellInfo);
+        Caption(more,"配对授权",15,57,90,36,10,ink,true);
+        var services=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="连接服务"};
+        services.Items.AddRange(new object[]{"DSH NEXT","Codex","局域网共享","仅协作"});
+        services.SetBounds(110,61,123,32);more.Controls.Add(services);
+        var phones=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="已配对手机"};
+        phones.SetBounds(245,61,201,32);phones.DropDownWidth=310;more.Controls.Add(phones);
+        ActionButton(more,"授权",455,57,90,()=>PhoneActions(services,phones));
+        services.SelectedIndexChanged+=async(o,e)=>await LoadPhones(services,phones);
+        ActionButton(more,"刷新授权",396,11,152,async()=>{if(services.Enabled)await LoadPhones(services,phones);});
         Button fold=null;
-        fold=ActionButton(panel,"高级设置  ﹀",12,414,120,()=>{
+        fold=ActionButton(panel,"高级设置  ﹀",12,414,120,async()=>{
             bool expand=!more.Visible;
             fold.Text=expand?"高级设置  ︿":"高级设置  ﹀";
             panel.ClientSize=new Size(panel.ClientSize.Width,expand?more.Bottom+more.Left:fold.Bottom+(fold.Top-share.Bottom));
             more.Visible=expand;
+            if(expand){
+                if(services.SelectedIndex<0)services.SelectedIndex=DshActive()?0:child!=null?1:2;
+                else if(services.Enabled)await LoadPhones(services,phones);
+            }
             var area=Screen.FromControl(panel).WorkingArea;
             if(panel.Bottom>area.Bottom)panel.Top=Math.Max(area.Top,area.Bottom-panel.Height);
         });
@@ -263,7 +236,7 @@ partial class Bridge {
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
             Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.13 (168)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.14",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.15",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";
