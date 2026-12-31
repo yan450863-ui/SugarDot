@@ -36,7 +36,7 @@
     <string name="phone_global_permissions_hint">通知和后台运行权限可按需授予。关闭能力不会撤销系统授权。</string>
     <string name="phone_notify_tool">读取通知</string>
     <string name="phone_screen_old">需要 Android 11 或更高版本</string>
-    <string name="phone_screen_pending">已开启，等待 Shizuku 就绪</string>
+    <string name="phone_screen_pending">已开启，等待无线调试或 Shizuku 连接</string>
     <string name="phone_screen_ready">已开启，后台屏会在使用时创建</string>
     <string name="phone_access_pending">无障碍待授权</string>
     <string name="phone_notification_pending">需授予通知使用权</string>

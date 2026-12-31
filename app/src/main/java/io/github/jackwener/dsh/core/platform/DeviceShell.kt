@@ -7,12 +7,7 @@ import kotlinx.coroutines.flow.combine
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Shell-user (uid 2000) commands from either channel (#71): Shizuku when it is ready, otherwise
- * DSH's own wireless-debugging ADB connection ([LocalAdb]). Only command lines go through here;
- * what needs Shizuku's binder user service (agent screen, ShellFiles for Android/data) stays on
- * [ShizukuShell]. A phone with Shizuku behaves exactly as before.
- */
+/** The same user-authorized shell transport for commands, background displays and files. */
 @Singleton
 class DeviceShell @Inject constructor(val shizuku: ShizukuShell, val adb: LocalAdb) {
     val access: ShellAccess get() = shizuku.access
@@ -22,10 +17,12 @@ class DeviceShell @Inject constructor(val shizuku: ShizukuShell, val adb: LocalA
 
     /** The channel that can run a command now ("Shizuku" / "ADB"), connecting the ADB one on demand; null when neither can. */
     suspend fun channel(): String? = when {
-        shizuku.available -> "Shizuku"
         adb.ensureConnected() -> "ADB"
+        shizuku.available -> "Shizuku"
         else -> null
     }
+
+    suspend fun service(): IShellService = adb.shellService() ?: shizuku.service()
 
     suspend fun available(): Boolean = channel() != null
 

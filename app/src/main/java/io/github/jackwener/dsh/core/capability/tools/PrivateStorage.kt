@@ -2,7 +2,7 @@ package io.github.jackwener.dsh.core.capability.tools
 
 /**
  * Android/data and Android/obb: on Android 11+ no app may enter them, even with "All files access",
- * but the shell user (Shizuku) can, so FileTools serves them through the shell user service. Android
+ * but the shell user (ADB or Shizuku) can, so FileTools serves them through the shell user service. Android
  * 10 (legacy storage) reads them like any other folder. Pure, unit-tested.
  */
 internal object PrivateStorage {
@@ -22,9 +22,7 @@ internal object PrivateStorage {
     /** Whether [path] must go through the shell user on Android [sdk]. */
     fun needsShell(path: String, sdk: Int): Boolean = sdk >= 30 && isPrivate(path)
 
-    const val NEEDS_SHIZUKU = "Android/data and Android/obb are closed to apps on Android 11 and newer; SugarDot can reach them only through Shizuku " +
-        "(shell access), and %s. Ask the user to turn Shizuku on (访问 Android/data 需要 Shizuku：去 设置 → 手机权限 → Shizuku 打开; " +
-        "SugarDot → Settings → App permissions → Advanced access → Shizuku), then try again."
-
-    fun needsShizuku(reason: String) = NEEDS_SHIZUKU.format(reason)
+    fun needsAccess(reason: String) =
+        "Android/data and Android/obb require wireless debugging or Shizuku on Android 11+. $reason. " +
+            "SugarDot → Settings → App permissions → SugarDive → Connection. 访问 Android/data 需要无线调试或 Shizuku。"
 }

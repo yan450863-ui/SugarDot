@@ -907,7 +907,7 @@ class ScreenTools @Inject constructor(
                         }
                         if (d != Display.DEFAULT_DISPLAY) {
                             val code = when (key) { "back" -> 4; "home" -> 3; else -> throw InvalidArgsException("'$key' only works on the user's screen (screen: \"main\")") }
-                            if (!shellKey(code, d)) return ToolResult.error("shizuku_unavailable", "Keys on the agent screen need Shizuku.")
+                            if (!shellKey(code, d)) return ToolResult.error("shizuku_unavailable", "Keys on the agent screen need wireless debugging or Shizuku.")
                             "Pressed $key"
                         } else if (svc().performGlobalAction(global)) "Pressed $key" else return ToolResult.error("failed", "Android refused '$key'.")
                     }
