@@ -158,7 +158,7 @@ function row([name,image]){
 $('#items').innerHTML=groups.map(([group,...list],i)=>'<div class="group"><div class="'+(i?'card':'tiles')+'">'+list.map(i?row:tile).join('')+'</div></div>').join('')
 const page=$('#page'),scroller=$('.scroll'),head=$('header'),input=$('input'),shade=$('#shade'),toast=$('#toast')
 let timer,origin,saved=0
-let remaining,until,holdY=null
+let remaining,until,holdY=null,moved,holdTime
 function dismiss(){clearTimeout(timer);toast.style.translate="";toast.hidden=true;holdY=null}
 function resume(){until=performance.now()+remaining;timer=setTimeout(dismiss,remaining)}
 function message(text,error=false){
@@ -166,9 +166,9 @@ function message(text,error=false){
  remaining=error?2800:2200;resume()
  if(!reduce)toast.animate([{translate:'0 -65px',opacity:0},{translate:'0 3px',opacity:1,offset:.8},{translate:'0 0'}],{duration:300})
 }
-toast.onpointerdown=e=>{clearTimeout(timer);remaining=until-performance.now();holdY=e.clientY;toast.setPointerCapture(e.pointerId)}
-toast.onpointermove=e=>{if(holdY!==null&&!reduce)toast.style.translate='0 '+Math.min(0,e.clientY-holdY)+'px'}
-toast.onpointerup=toast.onpointercancel=e=>{toast.style.translate='';if(holdY===null)return;if(e.type!=='pointercancel'&&holdY-e.clientY>=24)dismiss();else resume();holdY=null}
+toast.onpointerdown=e=>{clearTimeout(timer);remaining=Math.max(800,until-performance.now());holdY=e.clientY;holdTime=e.timeStamp;moved=false;toast.setPointerCapture(e.pointerId)}
+toast.onpointermove=e=>{if(holdY===null)return;if(Math.abs(e.clientY-holdY)>8)moved=true;if(!reduce)toast.style.translate='0 '+Math.min(0,e.clientY-holdY)+'px'}
+toast.onpointerup=toast.onpointercancel=e=>{toast.style.translate='';if(holdY===null)return;const up=holdY-e.clientY;holdY=null;if(e.type!=='pointercancel'&&(!moved||up>24||up/Math.max(1,e.timeStamp-holdTime)>.6))dismiss();else resume()}
 function syncBar(){const t=Math.min(1,scroller.scrollTop/54);head.classList.toggle('scrolled',t>.9);$('h1').style.opacity=1-t;if(!reduce)$('h1').style.transform='scale('+(1-.16*t)+')'}
 scroller.onscroll=syncBar
 $('#find').onclick=()=>{head.classList.add('searching');saved=scroller.scrollTop;input.focus({preventScroll:true})}
@@ -198,11 +198,11 @@ system.onchange=theme;theme()
 function select(source,name){origin=source;toast.hidden=true;$('#home').inert=true;shade.hidden=false;$('#caption').textContent=name
  const choices=name==='主题'?['跟随系统','浅色','深色']:['跟随系统','简体中文','繁體中文','English']
  $('#choices').innerHTML=choices.map(v=>'<button class="pick" aria-pressed="'+(values[name]===v)+'">'+v+'</button>').join('')
- all('.pick').forEach(el=>el.onclick=()=>{values[name]=el.textContent;source.querySelector('.value').textContent=values[name];theme();closePanel();message(values[name])})
+ all('.pick').forEach(el=>el.onclick=()=>{values[name]=el.textContent;source.querySelector('.value').textContent=values[name];theme();closePanel()})
  move(0);$('#close').focus({preventScroll:true})
 }
 const shift=spring(0,x=>$('.slider').style.transform='translateX('+100*x+'%) scaleX('+(1+.22*Math.sin(Math.PI*x))+')')
-all('.segment button').forEach((b,i)=>b.onclick=()=>{if(b.getAttribute('aria-pressed')==='true')return;shift(i);message(b.textContent);all('.segment button').forEach((v,j)=>v.setAttribute('aria-pressed',j===i))})
+all('.segment button').forEach((b,i)=>b.onclick=()=>{if(b.getAttribute('aria-pressed')==='true')return;shift(i);all('.segment button').forEach((v,j)=>v.setAttribute('aria-pressed',j===i))})
 all('button[data-name]').forEach(el=>el.onclick=()=>{const n=el.dataset.name
  if(n==='主题'||n==='语言')select(el,n)
  else if(n==='GitHub查看本项目')window.open('https://github.com/yan450863-ui/SugarDot','_blank','noopener')
@@ -235,12 +235,12 @@ function renderControls(n){
  if(n==='扩展'||n==='权限管理'){controls.innerHTML=line(n==='扩展'?'插件':'系统权限',summaries[n]);return}
  if(n==='可视化回答'){
   controls.innerHTML=['智能','始终','关闭'].map(v=>'<button class="pick" aria-pressed="'+(values[n]===v)+'">'+v+'</button>').join('')
-  all('#controls .pick').forEach(b=>b.onclick=()=>{values[n]=b.textContent;source.querySelector('.value').textContent=values[n];renderControls(n);message(values[n])});return
+  all('#controls .pick').forEach(b=>b.onclick=()=>{values[n]=b.textContent;source.querySelector('.value').textContent=values[n];renderControls(n)});return
  }
  const enabled=settings.get(n)??true
  controls.innerHTML=check(n,enabled,'switch')
  const sw=controls.querySelector('input');let x,delta
- sw.onchange=()=>{settings.set(n,sw.checked);message(sw.checked?'已开启':'已关闭')}
+ sw.onchange=()=>{settings.set(n,sw.checked)}
  sw.onpointerdown=e=>{x=e.clientX;delta=0;sw.setPointerCapture(e.pointerId)}
  sw.onpointermove=e=>{if(x!==null&&sw.hasPointerCapture(e.pointerId)){delta=e.clientX-x;sw.style.setProperty('--shift',Math.max(0,Math.min(22,(sw.checked?22:0)+delta))+'px')}}
  sw.onpointercancel=sw.onpointerup=()=>{x=null;sw.style.removeProperty('--shift')}
