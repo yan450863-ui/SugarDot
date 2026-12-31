@@ -663,11 +663,12 @@ private fun GeneralSection(vm: SettingsViewModel) {
                     leading = { SettingsRowIcon(R.drawable.dsw_gauge_outline) },
                     trailing = { DSwitch(s.ballStatus, { vm.setBallStatus(it) }) })
                 ExpandBody(s.ballStatus) {
-                    SettingsRow(stringResource(R.string.task_position),
-                        stacked = LocalConfiguration.current.screenWidthDp < 380 || LocalDensity.current.fontScale > 1.1f,
+                    val stacked = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.1f
+                    SettingsRow(stringResource(R.string.task_position), stacked = stacked,
                         leading = { SettingsRowIcon(R.drawable.dsw_panel_left_outline) },
                         trailing = {
-                            SettingsPill(R.string.task_beside, R.string.task_island, s.taskIsland, Modifier.width(146.dp)) {
+                            SettingsPill(R.string.task_beside, R.string.task_island, s.taskIsland,
+                                if (stacked) Modifier.fillMaxWidth() else Modifier.width(136.dp)) {
                                 vm.setTaskIsland(it)
                             }
                         })

@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.FileVisitResult
@@ -62,6 +63,11 @@ internal object LinuxExtension {
             if (Files.notExists(root) || folder.canonicalFile != folder.absoluteFile) return 0L
             var total = 0L
             Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                    if (file == root) throw exc
+                    return FileVisitResult.CONTINUE
+                }
+
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     job.ensureActive()
                     if (attrs.isRegularFile) {
