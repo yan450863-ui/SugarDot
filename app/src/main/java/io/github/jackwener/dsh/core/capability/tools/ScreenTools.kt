@@ -254,20 +254,30 @@ class ScreenTools @Inject constructor(
     }
 
     @androidx.annotation.RequiresApi(34)
-    private suspend fun activateComposer(call: CallContext, t: ScreenTarget, owner: BackgroundIme.Owner,
-                                         lines: List<OcrLine>, field: OcrLine): Boolean {
+    private suspend fun activateComposer(call: CallContext, owner: BackgroundIme.Owner, field: OcrLine): Boolean {
         val d = owner.display
-        val m = metrics(d)
-        val voice = lines.singleOrNull { it.x < m.widthPixels / 5 && kotlin.math.abs(it.y - field.y) < m.widthPixels / 22 &&
-            it.text.filterNot(Char::isWhitespace) in setOf("语音", "切换语音", "话音") }
-        if (voice == null) return agent.gesture(call.sessionId, d, field.x, field.y)
-        if (!agent.gesture(call.sessionId, d, voice.x, voice.y)) return false
-        kotlinx.coroutines.delay(180)
-        val row = recognize(t)
-        val key = VisualChat.keyboard(row, m.widthPixels, m.heightPixels) ?: return false
-        val page = svc().snapshot(d)
-        return page.windowId == owner.window && page.packageName == owner.pkg &&
-            agent.gesture(call.sessionId, d, key.x, key.y)
+        if (!agent.gesture(call.sessionId, d, field.x, field.y)) return false
+        val service = svc()
+        if (DiveWait(service.diveSignals).until(220, 50, { BackgroundIme.current(service)?.owner }) { it == owner } == owner) return true
+        // Android may keep the old input client when both displays retain window focus.
+        // Request one real focus transition on this display without changing the draft.
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val display = service.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(d) ?: return@withContext false
+            val ctx = service.createDisplayContext(display)
+            val wm = ctx.getSystemService(android.view.WindowManager::class.java)
+            val anchor = android.view.View(ctx)
+            val params = android.view.WindowManager.LayoutParams(1, 1,
+                android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                android.graphics.PixelFormat.TRANSLUCENT)
+            try { wm.addView(anchor, params) } catch (_: android.view.WindowManager.BadTokenException) { return@withContext false }
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(350) {
+                    while (!anchor.hasWindowFocus()) kotlinx.coroutines.delay(20)
+                }
+            } finally { wm.removeViewImmediate(anchor) }
+            true
+        }
     }
 
     private suspend fun screenshot(t: ScreenTarget): Bitmap? =
@@ -772,7 +782,7 @@ class ScreenTools @Inject constructor(
                                 val m = metrics(d)
                                 val field = VisualChat.composer(lines, m.widthPixels, m.heightPixels)
                                 withEditor(call, owner, activate = {
-                                    field != null && svc().snapshot(d).windowId == window && activateComposer(call, t, owner, lines, field)
+                                    field != null && svc().snapshot(d).windowId == window && activateComposer(call, owner, field)
                                 }) { BackgroundIme.verifiedDraft(svc(), owner) }
                             } else null
                         if (draft == null) return DirectMessage.Issue.FIELD.result()
@@ -906,7 +916,7 @@ class ScreenTools @Inject constructor(
                     val field = VisualChat.composer(lines, size.widthPixels, size.heightPixels)
                     val out = withEditor(call, owner, activate = {
 
-                        field != null && sameWindow(service.snapshot(d)) && activateComposer(call, t, owner, lines, field)
+                        field != null && sameWindow(service.snapshot(d)) && activateComposer(call, owner, field)
                     }) { ime ->
                         if (ime === previousIme) return@withEditor null
                         ime.write(service, owner, text, append, null, hint) {
