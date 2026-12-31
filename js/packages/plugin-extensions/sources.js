@@ -117,10 +117,10 @@ export function checkBuilt(entries, manifest, { allowBundleWithoutEntry = false 
   }
   if (manifest.exports !== undefined) collect(typeof manifest.exports === 'object' && manifest.exports !== null && !Array.isArray(manifest.exports) && '.' in manifest.exports ? manifest.exports['.'] : manifest.exports)
   else if (typeof manifest.main === 'string') targets.push(manifest.main)
-  else if (allowBundleWithoutEntry && manifest.dsh?.bundle !== undefined) {
+  else if (manifest.dsh?.bundle?.patch !== undefined || (allowBundleWithoutEntry && manifest.dsh?.bundle !== undefined)) {
     const patch = manifest.dsh.bundle?.patch
     const files = typeof patch === 'string' ? [patch] : patch
-    if (!Array.isArray(files) || !files.every(file => typeof file === 'string' && file !== '')) throw new SourceError('bad-archive')
+    if (!Array.isArray(files) || !files.length || !files.every(file => typeof file === 'string' && file !== '')) throw new SourceError('bad-archive')
     const missing = files.filter(file => !entries.some(e => e.path === file.replace(/^\.\//, '')))
     if (missing.length > 0) throw new SourceError('needs-build', { missing })
   } else targets.push('index.js')
