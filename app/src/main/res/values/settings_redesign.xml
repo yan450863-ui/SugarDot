@@ -1,5 +1,4 @@
 <resources>
-    <string name="settings_default_capabilities">默认能力</string>
     <string name="settings_chat_model">对话</string>
     <string name="settings_model_test">模型测试</string>
     <string name="settings_agent_experience">Agent 经验</string>

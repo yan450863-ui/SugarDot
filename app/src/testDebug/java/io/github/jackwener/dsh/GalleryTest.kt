@@ -237,7 +237,7 @@ class GalleryTest {
                 RuntimePanel("本机", R.string.engine_ready, "GPT-5.4", "Linux v2", false) {}
                 CoreTiles("OpenAI", "今日 12.5K Token", "已启用 6 / 8", "已授权 9 / 12") {}
                 OverviewGroup {
-                    OverviewRow("默认能力", SettingsSection.FunctionModels.icon, {})
+                    OverviewRow(androidx.compose.ui.res.stringResource(SettingsSection.FunctionModels.label), SettingsSection.FunctionModels.icon, {})
                     HDivider(Modifier.padding(start = 50.dp))
                     InstallationRow(Installation(linux = true, kit = true))
                     HDivider(Modifier.padding(start = 50.dp))

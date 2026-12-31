@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="set_function_models">功能模型</string>
+    <string name="set_function_models">模型分配</string>
     <string name="function_model_follow_last">跟随上次选择</string>
-    <string name="function_models_link">前往功能模型</string>
+    <string name="function_models_link">前往模型分配</string>
     <string name="function_compaction">上下文压缩</string>
     <string name="function_compaction_model">压缩摘要模型</string>
     <string name="function_model_configured">已选：%1$s</string>

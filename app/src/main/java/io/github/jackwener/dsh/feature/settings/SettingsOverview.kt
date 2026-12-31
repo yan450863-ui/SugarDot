@@ -216,9 +216,10 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
     val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
         status == R.string.overview_starting -> c.info; else -> c.labelSecondary }
     val engineTitle = stringResource(R.string.engine)
-    Column(Modifier.fillMaxWidth().shadow(2.dp, homeShape, ambientColor = c.info.copy(.13f), spotColor = c.info.copy(.1f))
-        .clip(homeShape).crystalSurface(c, CrystalGlyph.Modules.accent, startTone = CrystalGlyph.Layers.accent)
-        .border(1.dp, c.kindMessages.copy(.24f), homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val sky = Color(0xFF299DD8)
+    Column(Modifier.fillMaxWidth().shadow(2.dp, homeShape, ambientColor = sky.copy(.13f), spotColor = sky.copy(.1f))
+        .clip(homeShape).crystalSurface(c, sky, startTone = Color(0xFF72D9E9))
+        .border(1.dp, sky.copy(.28f), homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(SectionRoute(SettingsSection.Remote)) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -330,7 +331,7 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
     stackTrailing: Boolean = false, trailing: @Composable () -> Unit = {}) {
     val c = Dsh.colors
     val tone = when (icon) {
-        R.drawable.sugar_night, R.drawable.dsw_skill_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
+        R.drawable.sugar_palette, R.drawable.dsw_skill_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
         R.drawable.dsw_share_outline, R.drawable.sugar_gallery, R.drawable.dsw_code_outline -> c.success
         R.drawable.dsw_shield_outline, R.drawable.dsw_folder_open_outline -> c.amber
         R.drawable.dsw_info_outline -> c.labelSecondary
@@ -414,15 +415,27 @@ internal fun rememberSettingHint(): (String) -> Unit {
 
 @Composable
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
+    val feedback = rememberFeedback()
+    val hints = listOf(stringResource(R.string.busy_queue_hint), stringResource(R.string.busy_steer_hint))
+    var requested by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(steer) {
+        if (requested == steer) feedback.show(hints[if (steer) 1 else 0])
+        requested = null
+    }
     val large = LocalDensity.current.fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
     @Composable fun Control(modifier: Modifier) {
         ChoiceStrip(listOf(stringResource(R.string.busy_queue_short), stringResource(R.string.busy_steer_short)),
             if (steer) 1 else 0, modifier, compact = true, motion = LocalMotion.current, showLabels = true,
             icon = { i, ink ->
-                val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
                 DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
-                    size = 14.dp, tint = ink, contentDescription = hint)
-            }) { if (steer != (it == 1)) change(it == 1) }
+                    size = 14.dp, tint = ink, contentDescription = hints[i])
+            }) { index ->
+                val next = index == 1
+                if (next != steer) {
+                    requested = next
+                    change(next)
+                }
+            }
     }
     OverviewRow(stringResource(R.string.busy_send_short), R.drawable.dsw_send_outline, null, arrow = false) {
         if (!large) Control(Modifier.width(152.dp))

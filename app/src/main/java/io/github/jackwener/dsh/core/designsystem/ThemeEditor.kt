@@ -35,15 +35,25 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ThemeModeShortcut() {
+internal fun ThemeModeShortcut(motion: Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val dark = Dsh.colors.isDark
     val skin = LocalSkin.current
-    val label = stringResource(R.string.overview_night)
+    val labels = listOf(stringResource(R.string.theme_light), stringResource(R.string.theme_dark))
+    val title = stringResource(R.string.skin_title)
     val feedback = rememberFeedback()
-    NamedSwitch(label, dark, enabled = LocalThemeLibrary.current != null) { checked ->
-        scope.launch { context.saveSkin(skin.copy(mode = if (checked) ThemeMode.Dark else ThemeMode.Light), skin, feedback = feedback) }
+    val ready = LocalThemeLibrary.current != null
+    ChoiceStrip(labels, if (dark) 1 else 0, Modifier.width(96.dp), compact = true, motion = motion,
+        enabled = { ready }, icon = { index, ink ->
+            DIcon(if (index == 0) R.drawable.sugar_sun else R.drawable.sugar_night, size = 20.dp, tint = ink)
+        }) { index ->
+        val mode = if (index == 0) ThemeMode.Light else ThemeMode.Dark
+        if (mode != skin.mode) scope.launch {
+            if (context.saveSkin(skin.copy(mode = mode), skin, feedback = feedback)) {
+                feedback.show("$title · " + labels[index])
+            }
+        }
     }
 }
 

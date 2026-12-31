@@ -132,7 +132,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     WebSearch(R.string.search_settings_title, R.drawable.dsw_search_outline),
     ChatFolders(R.string.chat_folders_title, R.drawable.dsw_folder_open_outline),
     SystemPresets(R.string.system_presets_title, R.drawable.dsw_agent_preset_outline),
-    FunctionModels(R.string.settings_default_capabilities, R.drawable.dsw_context_injection_outline),
+    FunctionModels(R.string.set_function_models, R.drawable.dsw_context_injection_outline),
     Extensions(R.string.set_extensions, R.drawable.dsw_cordis_plugin_outline),
     /** 远程主机 (#51): computers whose dsh the app drives over SSH. */
     Remote(R.string.set_remote, R.drawable.dsw_workspace_tree_outline),
@@ -437,7 +437,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
             settingsIndexEntry(SettingsSection.Phone, onOpen, keywords = "应用授权 手机能力 权限管理 系统权限 手机权限"),
         ),
         R.string.overview_agent to listOf(
-            settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = "功能模型"),
+            settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = "功能模型 默认能力"),
             SettingsIndexEntry(stringResource(R.string.overview_install), keywords = "联网搜索 图片搜索 网页搜索 图源 Linux 安装扩展 增强模块 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 更新 卸载 导入 Python Git") {
                 InstallationRow(installed)
             },
@@ -460,8 +460,8 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         R.string.settings_group_preferences to listOf(
                 SettingsIndexEntry(stringResource(R.string.skin_title), themes[settings.theme.ordinal],
                     keywords = "主题 外观 夜间 暗色 深色 浅色 跟随系统 dark night appearance system light theme") {
-                    PreferenceRow(stringResource(R.string.skin_title), null, R.drawable.sugar_night,
-                        beforeArrow = { io.github.jackwener.dsh.core.designsystem.ThemeModeShortcut() }) { themeOpen = true }
+                    PreferenceRow(stringResource(R.string.skin_title), null, R.drawable.sugar_palette,
+                        beforeArrow = { io.github.jackwener.dsh.core.designsystem.ThemeModeShortcut(LocalMotion.current) }) { themeOpen = true }
                 },
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.Memory, onOpen, keywords = "全局记忆 项目记忆 自动记忆 用户档案 固定"),

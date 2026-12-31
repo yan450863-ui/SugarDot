@@ -29,15 +29,11 @@ internal fun CrystalIcon(glyph: CrystalGlyph, modifier: Modifier) {
                 path("M2 7.5 12 2.4l10 5.1-10 5.3Z") to Color(0xFF5CD9FF),
                 path("M12 12.8v-10.4L22 7.5Z") to Color(0xFF3997FC),
             )
-            CrystalGlyph.Usage -> {
-                val mid = if (dark) Color(0xFF65E3BA) else Color(0xFF00A780)
-                listOf(
-                    path("M10 3.1a9 9 0 1 0 10.9 11H15a4 4 0 1 1-5-5Z") to if (dark) Color(0xFF2BBD94) else Color(0xFF006548),
-                    path("M10 3.1v6A4 4 0 0 0 8.9 15L5 18A9 9 0 0 1 10 3.1Z") to mid,
-                    path("M14 2.9a8.8 8.8 0 0 1 7.1 7.1H14Z") to if (dark) Color(0xFFA0FFE1) else Color(0xFF43D9AB),
-                    path("M14 2.9l7.1 7.1H14Z") to mid,
-                )
-            }
+            CrystalGlyph.Usage -> listOf(
+                path("M11.3 12.7V3.3A9.4 9.4 0 1 0 17.95 19.35Z") to if (dark) Color(0xFF33CBA1) else Color(0xFF009976),
+                path("M12.7 11.3V1.9A9.4 9.4 0 0 1 22.1 11.3Z") to if (dark) Color(0xFF94F5CF) else Color(0xFF43D8A7),
+                path("M13.28 12.7H22.68A9.4 9.4 0 0 1 19.93 19.35Z") to if (dark) Color(0xFF169B83) else Color(0xFF006A58),
+            )
             CrystalGlyph.Modules -> {
                 val mid = if (dark) Color(0xFFBC99FF) else Color(0xFF8350ED)
                 listOf(
