@@ -29,8 +29,8 @@ internal val LocalFeedback = staticCompositionLocalOf<FeedbackState?> { null }
 internal val LocalSwitchTitle = compositionLocalOf { "" }
 
 @Composable
-internal fun FeedbackHost(content: @Composable () -> Unit) {
-    if (LocalFeedback.current != null) {
+internal fun FeedbackHost(newWindow: Boolean = false, content: @Composable () -> Unit) {
+    if (!newWindow && LocalFeedback.current != null) {
         content()
         return
     }
@@ -68,6 +68,7 @@ internal fun rememberFeedback(): FeedbackState {
 /** Report a tap only after its requested value is reflected in the source of truth. */
 @Composable
 internal fun switchChange(checked: Boolean, onChange: (Boolean) -> Unit, title: String = LocalSwitchTitle.current): (Boolean) -> Unit {
+    if (LocalSugarSettings.current) return onChange
     val host = LocalFeedback.current ?: return onChange
     val value = stringResource(if (checked) R.string.switch_feedback_on else R.string.switch_feedback_off)
     var requested by remember(host, title) { mutableStateOf<Pair<Boolean, Long>?>(null) }

@@ -416,7 +416,6 @@ internal fun rememberSettingHint(): (String) -> Unit {
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
     val c = Dsh.colors
     val motion = LocalMotion.current
-    val showHint = rememberSettingHint()
     val edges = jellyEdges(if (steer) 1 else 0, motion)
     val start by edges.start
     val end by edges.end
@@ -453,10 +452,7 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
                     Row(Modifier.weight(1f).heightIn(min = 48.dp)
                         .selectable(selected = chosen, interactionSource = remember { MutableInteractionSource() },
                             indication = null, role = Role.RadioButton) {
-                                if (!chosen) {
-                                    change(i == 1)
-                                    showHint(option)
-                                }
+                                if (!chosen) change(i == 1)
                             }
                         .semantics { contentDescription = hint }.padding(vertical = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {

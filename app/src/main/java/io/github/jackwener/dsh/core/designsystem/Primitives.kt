@@ -470,17 +470,19 @@ fun DDialog(
 ) {
     val c = Dsh.colors
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().elevated(Radius.panel, c.borderL4, 12.dp)
-                .clip(Radius.panel).background(c.bgLayer2).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(title, style = DshType.l20, color = c.labelPrimary)
-            // Long content (e.g. the skills found in a repository, #76) scrolls between the fixed title and buttons.
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                CompositionLocalProvider(LocalContentColor provides c.labelSecondary) { content() }
+        FeedbackHost(newWindow = true) {
+            Column(
+                Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().elevated(Radius.panel, c.borderL4, 12.dp)
+                    .clip(Radius.panel).background(c.bgLayer2).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(title, style = DshType.l20, color = c.labelPrimary)
+                // Long content (e.g. the skills found in a repository, #76) scrolls between the fixed title and buttons.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    CompositionLocalProvider(LocalContentColor provides c.labelSecondary) { content() }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
         }
     }
 }
@@ -586,7 +588,6 @@ fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
 @Composable
 fun SettingsGroupTitle(text: String) {
     val sugar = LocalSugarSettings.current
-    if (sugar) { Spacer(Modifier.height(12.dp)); return }
     Text(text, Modifier.padding(start = 4.dp, top = if (sugar) 12.dp else 20.dp, bottom = if (sugar) 4.dp else 8.dp),
         style = DshType.xs13m, color = if (sugar) Dsh.colors.labelSecondary else Dsh.colors.labelTertiary)
 }

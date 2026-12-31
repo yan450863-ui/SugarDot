@@ -534,17 +534,8 @@ private fun LanguageChoice() {
     val language = remember(context, tick) { AppLanguage.current(context) }
     val names = listOf(stringResource(R.string.language_system)) + languages.map(AppLanguage::displayName)
     val selected = AppLanguage.selectedIndex(language, languages)
-    val feedback = rememberFeedback()
-    var requested by rememberSaveable { mutableStateOf<Int?>(null) }
-    LaunchedEffect(selected) {
-        if (requested == selected) {
-            feedback.show(names[selected])
-            requested = null
-        }
-    }
     OverviewChoice(R.string.set_language, R.drawable.dsw_globe_outline, names, selected) { index ->
         context.findActivity()?.let {
-            requested = index
             AppLanguage.set(it, languages.getOrNull(index - 1))
         }
     }
