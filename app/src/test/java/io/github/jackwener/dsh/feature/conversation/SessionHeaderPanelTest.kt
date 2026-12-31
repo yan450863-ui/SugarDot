@@ -16,6 +16,14 @@ class SessionHeaderPanelTest {
         assertEquals(listOf("low" to "低", "high" to "高"), reasoningSteps(levels))
     }
 
+    @Test fun selectedLevelLabelFollowsDraftWithoutDragging() {
+        val levels = listOf("low" to "低", "high" to "高")
+        val draft = ModelDraft("route", "model", "low")
+        assertEquals("低", draft.reasoningLabel(levels))
+        assertEquals("高", draft.copy(level = "high").reasoningLabel(levels))
+        assertEquals(null, draft.copy(level = "unknown").reasoningLabel(levels))
+    }
+
     @Test fun dockKeepsImeSpaceUntilTheEditorReturns() {
         val dock = ModelPickerDock()
         dock.viewportHeightPx = 1200

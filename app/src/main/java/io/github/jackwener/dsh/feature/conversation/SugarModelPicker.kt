@@ -160,6 +160,8 @@ internal fun reasoningSteps(options: List<Pair<String, String>>) = options.filte
     it.first.isBlank() || it.first.equals("default", ignoreCase = true)
 }.distinctBy { it.first }
 
+internal fun ModelDraft.reasoningLabel(steps: List<Pair<String, String>>) = steps.firstOrNull { it.first == level }?.second
+
 internal data class ModelRoute(
     val id: String, val name: String, val models: List<String>, val mark: String = "",
     val label: (String) -> String = ::modelLabel,
@@ -243,10 +245,11 @@ internal fun SugarPickerContent(
                 horizontalArrangement = Arrangement.spacedBy(if (showFast) 2.dp else 8.dp)) {
                 if (reasoningOptions.isNotEmpty()) {
                     key(draft.provider, draft.model) {
-                        val current = reasoningOptions.firstOrNull { it.first == draft.level }?.second
-                            ?: stringResource(R.string.sugar_reasoning_default)
-                        Text(current, Modifier.widthIn(max = 72.dp).padding(start = 4.dp),
-                            style = DshType.xs13m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (reasoningOptions.size > 1) {
+                            val current = draft.reasoningLabel(reasoningOptions) ?: stringResource(R.string.sugar_reasoning_default)
+                            Text(current, Modifier.widthIn(max = 72.dp).padding(start = 4.dp),
+                                style = DshType.xs13m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                         ReasoningRail(reasoningOptions, draft.level, Modifier.weight(1f)) {
                             draft = draft.copy(level = it, effortChanged = true)
                         }
@@ -408,7 +411,6 @@ internal fun ReasoningRail(
         Text(steps.single().second, modifier.clickable { onPick(steps.single().first) }.padding(8.dp), style = DshType.s14m)
         return
     }
-    val currentDefault = stringResource(R.string.sugar_reasoning_default)
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
     val motion = rememberHomeMotion()
     val last = steps.lastIndex
@@ -448,7 +450,7 @@ internal fun ReasoningRail(
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(modifier.height(48.dp).semantics {
         contentDescription = label
-        stateDescription = if (drag == null && steps.none { it.first == level }) currentDefault else steps[nearest].second
+        stateDescription = steps[nearest].second
         progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat(), last - 1)
         setProgress { v ->
             val next = v.roundToInt().coerceIn(0, last)
