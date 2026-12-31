@@ -3,25 +3,32 @@ package io.github.jackwener.dsh.feature.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.findActivity
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.update.ApkProblem
 import io.github.jackwener.dsh.core.update.AppUpdater
 import io.github.jackwener.dsh.core.update.LocalUpdateFailure
@@ -31,6 +38,7 @@ import io.github.jackwener.dsh.core.update.UpdateFailure
 @Composable
 internal fun LocalUpdateSettingsRow(updater: AppUpdater) {
     val context = LocalContext.current
+    val feedback = rememberFeedback()
     val state by updater.localState.collectAsStateWithLifecycle()
     val contract = remember {
         object : ActivityResultContracts.OpenDocument() {
@@ -41,7 +49,7 @@ internal fun LocalUpdateSettingsRow(updater: AppUpdater) {
     val pick = rememberLauncherForActivityResult(contract) { uri: Uri? -> uri?.let(updater::selectLocalApk) }
     val current = state
     val description = when (current) {
-        LocalUpdateState.Idle -> null
+        LocalUpdateState.Idle -> stringResource(R.string.upd_local_pick)
         LocalUpdateState.Reading -> stringResource(R.string.upd_verifying)
         is LocalUpdateState.Ready -> stringResource(R.string.upd_local_ready, current.versionName)
         is LocalUpdateState.AwaitingPermission -> stringResource(R.string.upd_awaiting)
@@ -49,16 +57,22 @@ internal fun LocalUpdateSettingsRow(updater: AppUpdater) {
         is LocalUpdateState.Failed -> localFailureText(context, current.failure)
     }
     val canPick = current == LocalUpdateState.Idle || current is LocalUpdateState.Failed
-    SettingsRow(stringResource(R.string.upd_local_title), description, trailing = {
-        DButton(stringResource(if (canPick) R.string.upd_local_pick else R.string.upd_view), onClick = {
+    SettingsRow(stringResource(R.string.upd_local_title), description,
+        titleColor = if (current is LocalUpdateState.Failed) Dsh.colors.error else Dsh.colors.labelPrimary,
+        onClick = {
             if (canPick) {
                 runCatching { pick.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }
-                    .onFailure { Toast.makeText(context, R.string.upd_local_picker_unavailable, Toast.LENGTH_SHORT).show() }
+                    .onFailure { feedback.show(context.getString(R.string.upd_local_picker_unavailable), error = true) }
             } else updater.showLocalPrompt()
-        }, size = BtnSize.Sm, variant = BtnVariant.Outline)
-    })
+        }) {
+        if (canPick) DIcon(R.drawable.dsw_folder_open_outline, size = 20.dp, tint = Dsh.colors.actionInk,
+            contentDescription = if (current is LocalUpdateState.Failed) stringResource(R.string.upd_local_pick) else null)
+        else DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary,
+            contentDescription = stringResource(R.string.upd_view))
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LocalUpdateHost(updater: AppUpdater) {
     val context = LocalContext.current
@@ -76,11 +90,15 @@ internal fun LocalUpdateHost(updater: AppUpdater) {
     }
     DDialog(updater::hideLocalPrompt, title, buttons = {
         if (current is LocalUpdateState.Ready) {
-            DButton(stringResource(R.string.cancel), updater::discardLocalApk, variant = BtnVariant.Outline)
-            DButton(stringResource(R.string.upd_install), onClick = {
-                if (updater.agentBusy()) Toast.makeText(context, R.string.upd_local_wait_task, Toast.LENGTH_LONG).show()
-                else context.findActivity()?.let { activity -> updater.installLocal(activity) { permission.launch(it) } }
-            })
+            val feedback = rememberFeedback()
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(stringResource(R.string.cancel), updater::discardLocalApk, variant = BtnVariant.Outline)
+                DButton(stringResource(R.string.upd_install), onClick = {
+                    if (updater.agentBusy()) feedback.show(context.getString(R.string.upd_local_wait_task), error = true)
+                    else context.findActivity()?.let { activity -> updater.installLocal(activity) { permission.launch(it) } }
+                })
+            }
         } else {
             val close = if (current is LocalUpdateState.Failed) updater::discardLocalApk else updater::hideLocalPrompt
             DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline)

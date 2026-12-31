@@ -20,4 +20,25 @@
     <string name="sugar_diagnostics_check_summary">Пройдено проверок: %1$d из %2$d</string>
     <string name="sugar_diagnostics_no_logs">Нет журналов движка и записей о сбоях</string>
     <string name="sugar_engine_unavailable">Не удалось запустить движок</string>
+    <string name="notification_scope">Чтение уведомлений</string>
+    <string name="notification_search_empty">Приложения не найдены</string>
+    <string name="reading_layout">Формат текста</string>
+    <string name="reading_compact">Плотно</string>
+    <string name="reading_standard">Обычно</string>
+    <string name="reading_relaxed">Свободно</string>
+    <string name="reading_sample">Пример · Откройте чат и продолжите чтение.</string>
+    <string name="reading_dark">Тёмный режим чтения</string>
+    <string name="reading_dark_scope">Для ответов ассистента и статей с иллюстрациями</string>
+    <string name="settings_open_failed">Не удалось открыть системные настройки</string>
+    <string name="settings_undo_ok">Изменения отменены</string>
+    <string name="settings_undo_conflict">Запись изменилась. Отменить действие нельзя</string>
+    <string name="settings_undo_failed">Не удалось отменить действие. Повторите попытку</string>
+    <string name="settings_folder_revoked">Доступ к папке экспорта отозван</string>
+    <string name="settings_folder_failed">Не удалось изменить доступ к папке экспорта</string>
+    <string name="settings_memory_conflict">Запись изменилась или уже существует. Откройте её заново.</string>
+    <string name="settings_delete_failed">Не удалось удалить. Повторите попытку</string>
+    <string name="conn_disconnected">Соединение на этом устройстве отключено</string>
+    <string name="release_note_sugar_4_1_11">Исправлены установка инструментов разработки и импорт полных ZIP-архивов. В рабочей области доступен просмотр PPTX, PDF и SVG. Улучшены поиск навыков, беспроводная отладка, смена прав и восстановление долгих задач.</string>
+    <string name="release_note_sugar_4_1_10">Фоновый ввод проверяет поле и считывает черновик. Статистика отдельно показывает время до первого ответа и до начала текста. Улучшены повторное подключение и группировка кеша. Расширениями и навыками можно управлять в чате.</string>
+    <string name="skin_custom_photo">Своя картинка</string>
 </resources>

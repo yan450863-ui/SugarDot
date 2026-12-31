@@ -33,7 +33,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
-import androidx.compose.material3.Slider
+import io.github.jackwener.dsh.core.designsystem.DSlider
+import io.github.jackwener.dsh.core.designsystem.SwitchControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -537,12 +538,7 @@ internal fun PrivacyImageControl(refresh: Boolean = true, compact: Boolean = fal
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(toggleLabel, style = DshType.xs13m,
                     color = if (enabled) colors.selectionAccent else colors.labelSecondary, maxLines = 1)
-                Canvas(Modifier.size(width = 28.dp, height = 16.dp)) {
-                    val track = if (enabled) colors.selectionAccent else colors.labelTertiary
-                    drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
-                    drawCircle(Color.White, radius = size.height * .38f,
-                        center = Offset(if (enabled) size.width - size.height / 2 else size.height / 2, size.height / 2))
-                }
+                SwitchControl(enabled, null, enabled = config != null && !state.busy)
             }
             DIcon(R.drawable.dsw_settings_outline, Modifier.size(24.dp).clip(CircleShape)
                 .pressable({ open = true }, CircleShape), size = 14.dp, tint = colors.labelSecondary,
@@ -558,7 +554,7 @@ internal fun PrivacyImageControl(refresh: Boolean = true, compact: Boolean = fal
                 enabled = config?.enabled == true && !state.busy)
             MenuDivider()
             MenuSectionTitle(stringResource(R.string.privacy_image_brush))
-            Slider(
+            DSlider(
                 value = brushSize,
                 onValueChange = { brushSize = it },
                 onValueChangeFinished = { viewModel.setImageMaskCellSize(brushSize.toInt()) },

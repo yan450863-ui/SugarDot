@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +33,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -43,6 +47,12 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.BtnSize
+import io.github.jackwener.dsh.core.designsystem.FeedbackHost
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
+import io.github.jackwener.dsh.core.designsystem.DRadioButton
+import io.github.jackwener.dsh.core.designsystem.choiceTile
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -131,12 +141,15 @@ private fun EditText.consumePassword(): CharArray = CharArray(length()).also {
 @Composable
 internal fun ReleaseSigningEntry() {
     var open by remember { mutableStateOf(false) }
-    DButton(androidx.compose.ui.res.stringResource(io.github.jackwener.dsh.R.string.module_sign),
-        { open = true }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
+    DButton(stringResource(R.string.module_sign), { open = true }, variant = BtnVariant.Outline, size = BtnSize.Sm)
     var working by remember { mutableStateOf(false) }
     if (open) Dialog(onDismissRequest = { if (!working) open = false }, properties = DialogProperties(
         dismissOnBackPress = !working, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn,
-    )) { ReleaseSigningDialog(working, { working = it }) { open = false } }
+    )) {
+        FeedbackHost(newWindow = true) {
+            ReleaseSigningDialog(working, { working = it }) { open = false }
+        }
+    }
 }
 
 private class Unsigned(val uri: Uri, val name: String, val file: File, val info: ReleaseInfo, val hash: ByteArray)
@@ -173,6 +186,7 @@ private fun ReleaseSigningDialog(busy: Boolean, setBusy: (Boolean) -> Unit, clos
         }
     }
 
+    val feedback = rememberFeedback()
     fun perform(failure: String, action: suspend () -> Unit) {
         if (busy) return
         setBusy(true)
@@ -185,6 +199,8 @@ private fun ReleaseSigningDialog(busy: Boolean, setBusy: (Boolean) -> Unit, clos
             catch (_: LinkageError) { status = "当前系统不支持所需的签名组件。" }
             catch (_: Exception) { status = failure }
             finally { setBusy(false) }
+            if (saved) feedback.show(context.getString(R.string.saved))
+            else if (status.isNotEmpty()) feedback.show(status, error = true)
         }
     }
 
@@ -257,7 +273,7 @@ private fun ReleaseSigningDialog(busy: Boolean, setBusy: (Boolean) -> Unit, clos
     val result = signed
     Column(Modifier.fillMaxWidth().imePadding().background(colors.bgBase, Radius.xl)
         .verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("APK 正式签名", style = DshType.l20, color = colors.labelPrimary)
+        Text(stringResource(R.string.module_sign), style = DshType.l20, color = colors.labelPrimary)
         Text("仅在本机签名。请使用自己的密钥库，更新应用时须使用原签名密钥。口令不会保存。",
             style = DshType.xs13, color = colors.labelSecondary)
         if (result == null) {
@@ -273,8 +289,18 @@ private fun ReleaseSigningDialog(busy: Boolean, setBusy: (Boolean) -> Unit, clos
             }, Modifier.fillMaxWidth(), BtnVariant.Outline, enabled = !busy)
             if (key != null) {
                 Text(storeName, style = DshType.xs13m, color = colors.labelSecondary)
-                for (name in aliases) DButton(name, { alias = name }, Modifier.fillMaxWidth(),
-                    if (name == alias) BtnVariant.Primary else BtnVariant.Outline, enabled = !busy)
+                if (aliases.isNotEmpty()) Column(Modifier.selectableGroup()) {
+                    for (name in aliases) {
+                        val selected = name == alias
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).choiceTile(selected, enabled = !busy) {
+                            alias = name
+                        }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, Modifier.weight(1f), style = DshType.s14m,
+                                color = if (selected) colors.selectedInk else colors.labelPrimary)
+                            DRadioButton(selected, null, enabled = !busy)
+                        }
+                    }
+                }
                 for ((label, field) in listOf("密钥库口令" to storeField, "私钥口令（相同则留空）" to keyField)) {
                     Text(label, style = DshType.s14, color = colors.labelPrimary)
                     AndroidView(factory = { field }, modifier = Modifier.fillMaxWidth()) {
@@ -285,13 +311,14 @@ private fun ReleaseSigningDialog(busy: Boolean, setBusy: (Boolean) -> Unit, clos
             }
         }
         if (result != null) {
-            Text("签名校验通过 · 证书 SHA-256", style = DshType.s14m, color = colors.labelPrimary)
+            Text("签名校验通过 · 证书 SHA-256", style = DshType.s14m, color = colors.positiveInk)
             SelectionContainer { Text(result.cert, style = DshType.xs13, color = colors.labelSecondary) }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.brandPrimary)
-        if (status.isNotEmpty()) Text(status, style = DshType.s14, color = colors.labelPrimary)
+        if (status.isNotEmpty()) Text(status, style = DshType.s14,
+            color = if (saved) colors.positiveInk else colors.error)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DButton(if (saved) "完成" else "关闭", close, Modifier.weight(1f), BtnVariant.Ghost, enabled = !busy)
+            DButton(stringResource(if (saved) R.string.prov_done else R.string.close), close, Modifier.weight(1f), BtnVariant.Ghost, enabled = !busy)
             if (apk != null && result != null && !saved) {
                 DButton("另存 APK", { save.launch("${apk.info.packageName}-${apk.info.versionCode}-signed.apk") },
                     Modifier.weight(1f), enabled = !busy)

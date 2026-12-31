@@ -72,7 +72,7 @@ internal fun BoundedBottomSheet(
                 }) { dragHandle() }
             }, content = {
                 // A modal sheet owns a separate Android window. Keep its notices above the scrim.
-                CompositionLocalProvider(LocalFeedback provides null) { FeedbackHost { content() } }
+                FeedbackHost(newWindow = true) { content() }
             },
         )
     }

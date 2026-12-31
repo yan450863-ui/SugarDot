@@ -21,6 +21,7 @@ import androidx.navigation.compose.navigation
 import androidx.navigation.toRoute
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
 import io.github.jackwener.dsh.feature.account.LocalAccount
 import io.github.jackwener.dsh.feature.account.PlatformWebScreen
 import io.github.jackwener.dsh.feature.automation.AutomationScreen
@@ -79,9 +80,15 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         if (account != null && page != null) PlatformWebScreen(page, account) else Box(Modifier.fillMaxSize().background(Dsh.colors.bgBase))
     }
     composable<AutomationRoute> { e ->
-        AutomationScreen(onBack = { nav.up(e) }, onNew = { prefill -> home().newSession(prefill); nav.toHome() }, onOpenRule = { open(RuleRoute(it.toString())) })
+        CompositionLocalProvider(LocalSugarSettings provides true) {
+            AutomationScreen(onBack = { nav.up(e) }, onNew = { prefill -> home().newSession(prefill); nav.toHome() }, onOpenRule = { open(RuleRoute(it.toString())) })
+        }
     }
-    composable<RuleRoute> { e -> RuleDetailScreen(onBack = { nav.up(e) }, onOpenSession = { sid -> home().open(sid); nav.toHome() }) }
+    composable<RuleRoute> { e ->
+        CompositionLocalProvider(LocalSugarSettings provides true) {
+            RuleDetailScreen(onBack = { nav.up(e) }, onOpenSession = { sid -> home().open(sid); nav.toHome() })
+        }
+    }
     navigation<SettingsGraph>(startDestination = SettingsRoute) {
         composable<SettingsRoute> { e -> InSettings(nav, e) { SettingsIndexScreen(home = home(), onBack = { nav.up(e) }, open = open) } }
         composable<SectionRoute> { e ->
@@ -159,7 +166,7 @@ internal fun NavHostController.openFromSection(entry: NavBackStackEntry, from: S
 private fun InSettings(nav: NavHostController, e: NavBackStackEntry, content: @Composable (onTop: Boolean) -> Unit) {
     val graph = remember(e) { nav.getBackStackEntry<SettingsGraph>() }
     val top by nav.currentBackStackEntryAsState()
-    CompositionLocalProvider(LocalViewModelStoreOwner provides graph) { content(top?.id == e.id) }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides graph, LocalSugarSettings provides true) { content(top?.id == e.id) }
 }
 
 /** 扩展 sub-pages (plugin, index entry, 管理索引). */

@@ -48,6 +48,7 @@ internal fun ProviderPreset.builtinMark() = "builtin:" + (serviceBrand(java.net.
 
 internal fun serviceNameFromHost(host: String): String {
     val clean = host.trim().lowercase().removePrefix("www.")
+    if (clean.isEmpty()) return ""
     val known = mapOf("xhyapi.com" to "小黄鸭", "api.openai.com" to "OpenAI", "openai.com" to "OpenAI", "api.deepseek.com" to "DeepSeek",
         "api.anthropic.com" to "Anthropic", "openrouter.ai" to "OpenRouter", "generativelanguage.googleapis.com" to "Google",
         "dashscope.aliyuncs.com" to "Qwen", "dashscope-intl.aliyuncs.com" to "Qwen")

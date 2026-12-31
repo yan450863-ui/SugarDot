@@ -7,9 +7,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -72,14 +75,19 @@ internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: ((String, S
         LaunchedEffect(transcript) { scroll.scrollTo(scroll.maxValue) }
         Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).safeDrawingPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("PowerShell · " + address, style = DshType.s14, color = Dsh.colors.labelPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DButton(stringResource(if (finished) R.string.pc_reconnect else R.string.pc_stop), {
-                        attempt = if (finished) attempt + 1 else 0
-                        if (attempt > 0) transcript = ""
-                    }, variant = BtnVariant.Outline)
-                    DButton(stringResource(R.string.cancel), close, variant = BtnVariant.Ghost)
-                    if (!finished && !ready) Spinner(18.dp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("PowerShell", style = DshType.base16m, color = Dsh.colors.labelPrimary)
+                        Text(address, style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                    }
+                    if (ready) DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = Dsh.colors.positiveInk,
+                        contentDescription = stringResource(R.string.remote_state_connected))
+                    else if (!finished) {
+                        val connecting = stringResource(R.string.remote_state_connecting)
+                        Box(Modifier.semantics { contentDescription = connecting }) { Spinner(18.dp) }
+                    }
+                    IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp, contentDescription = stringResource(R.string.close))
                 }
                 if (finished && paired && transcript.isEmpty() && attempt != 0) {
                     Text(hint, style = DshType.s14, color = Dsh.colors.labelSecondary)
@@ -87,10 +95,16 @@ internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: ((String, S
                 SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
                     Text(transcript, style = DshType.mono11, color = Dsh.colors.labelPrimary)
                 }
-                DInput(line, { line = it }, placeholder = "PS >")
-                DButton(stringResource(R.string.pc_run), {
-                    if (input.trySend(line).isSuccess) { append("\nPS > " + line + "\n"); line = "" }
-                }, enabled = ready && line.isNotBlank())
+                DInput(line, { line = it }, Modifier.semantics { contentDescription = "PowerShell" }, placeholder = "PS >")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DButton(stringResource(if (finished) R.string.pc_reconnect else R.string.pc_stop), {
+                        attempt = if (finished) attempt + 1 else 0
+                        if (attempt > 0) transcript = ""
+                    }, Modifier.weight(1f), variant = BtnVariant.Outline)
+                    DButton(stringResource(R.string.pc_run), {
+                        if (input.trySend(line).isSuccess) { append("\nPS > " + line + "\n"); line = "" }
+                    }, Modifier.weight(1f), enabled = ready && line.isNotBlank())
+                }
             }
         }
         if (trust != null) unknown?.let { e ->

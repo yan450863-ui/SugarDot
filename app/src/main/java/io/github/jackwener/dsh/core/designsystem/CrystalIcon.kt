@@ -70,10 +70,10 @@ internal fun DshColors.categoryFace(tone: Color, end: Boolean): Color = when {
     else -> lerp(bgLayer1, tone, if (end) .14f else .04f)
 }
 
-internal fun Modifier.crystalSurface(colors: DshColors, tone: Color) = drawWithCache {
+internal fun Modifier.crystalSurface(colors: DshColors, tone: Color, startTone: Color = tone) = drawWithCache {
     val w = size.width
     val h = size.height
-    val face = Brush.linearGradient(listOf(colors.categoryFace(tone, false), colors.categoryFace(tone, true)))
+    val face = Brush.linearGradient(listOf(colors.categoryFace(startTone, false), colors.categoryFace(tone, true)))
     val facet = Path().apply {
         moveTo(.55f * w, h); lineTo(.8f * w, .52f * h); lineTo(w, .35f * h); lineTo(w, h); close()
     }

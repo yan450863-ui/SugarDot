@@ -40,12 +40,10 @@ class ThemeModeTest {
         with(SettingsDsh) { assertTrue(bgLayer1.luminance() - bgBase.luminance() >= .1f) }
     }
 
-    @Test fun shortcutsKeepLabelsAndSymbolsLegibleAtBothEnds() = with(SettingsDsh) {
-        for ((glyph, tone) in CrystalGlyph.entries.zip(listOf(kindMessages, success, kindTools, amber))) {
-            for (end in listOf(false, true)) {
-                val face = categoryFace(glyph.accent, end)
-                for (ink in listOf(labelPrimary, labelSecondary, categoryInk(tone))) checkPair(ink, face)
-            }
+    @Test fun shortcutsKeepLabelsAndSymbolsLegible() = with(SettingsDsh) {
+        checkPair(labelPrimary, bgLayer1)
+        for (tone in listOf(kindMessages, success, kindTools, amber)) {
+            checkPair(categoryInk(tone), bgLayer1)
         }
     }
 

@@ -8,7 +8,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,27 +16,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.overscroll.rememberMochiOverscrollEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.engine.EngineState
@@ -84,31 +81,70 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
     CompositionLocalProvider(LocalOverview provides true, LocalMotion provides motion, LocalSugarSettings provides true,
         LocalDshColors provides c) {
         MaterialTheme(colorScheme = schemeOf(c)) {
+            val collapse = with(LocalDensity.current) { 52.dp.toPx() }
+            val compact by remember(collapse) { derivedStateOf { scroll.value >= collapse } }
+            val overscroll = rememberMochiOverscrollEffect()
             Column(Modifier.fillMaxSize().background(c.bgBase).background(Brush.verticalGradient(
-                0f to c.kindMessages.copy(if (c.isDark) .055f else .11f), .38f to Color.Transparent)).statusBarsPadding().imePadding()
-                .navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 64.dp).padding(start = 6.dp, end = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn(R.drawable.dsw_chevron_left_outline, { if (searching) close() else back() },
-                        size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.back))
+                0f to c.kindMessages.copy(if (c.isDark) .055f else .11f), .38f to Color.Transparent))
+                .statusBarsPadding().imePadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                val surface by animateFloatAsState(if (compact || searching) 1f else 0f,
+                    tween(if (motion) 170 else 0), label = "overviewBar")
+                Row(Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                    .heightIn(min = 60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OverviewButton(R.drawable.dsw_chevron_left_outline, R.string.back) { if (searching) close() else back() }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        if (!searching) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.settings), Modifier.weight(1f), color = c.labelPrimary,
-                                style = DshType.xl24.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Box(Modifier.size(48.dp).pressable({ searching = true }, Radius.md), contentAlignment = Alignment.Center) {
-                                DIcon(R.drawable.sugar_line_search, size = 22.dp, tint = c.labelPrimary,
-                                    contentDescription = stringResource(R.string.settings_search_hint))
-                            }
+                        if (!searching) {
+                            if (compact) Text(stringResource(R.string.settings), Modifier.fillMaxWidth().padding(end = 48.dp)
+                                .graphicsLayer { alpha = surface }, color = c.labelPrimary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            OverviewButton(R.drawable.sugar_line_search, R.string.settings_search_hint) { searching = true }
                         }
                         HeaderSearch(searching, query, R.string.settings_search_hint, motion, ::close) { query = it.take(160) }
                     }
                 }
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)
-                    .verticalScroll(if (query.isBlank()) scroll else results).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp)) {
+                    .verticalScroll(if (query.isBlank()) scroll else results, overscrollEffect = if (motion) overscroll else null)
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)) {
+                    if (query.isBlank()) Text(stringResource(R.string.settings), Modifier.padding(start = 4.dp, bottom = 14.dp)
+                        .graphicsLayer {
+                            val progress = (scroll.value / collapse).coerceAtMost(1f)
+                            alpha = 1f - progress
+                            if (motion) { scaleX = 1f - .16f * progress; scaleY = scaleX; transformOrigin = TransformOrigin(0f, .5f) }
+                        }, color = c.labelPrimary, style = DshType.xl24.copy(fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold))
                     content(query)
                 }
             }
         }
+    }
+}
+
+internal class SettingsOrigin { var point = TransformOrigin.Center }
+internal val LocalSettingsOrigin = staticCompositionLocalOf<SettingsOrigin?> { null }
+
+private val homeShape = RoundedCornerShape(24.dp)
+
+@Composable
+private fun Modifier.homeClick(scale: Float, label: String? = null, onClick: () -> Unit): Modifier {
+    val motion = LocalMotion.current
+    val origin = LocalSettingsOrigin.current
+    val source = remember { SettingsOrigin() }
+    return onGloballyPositioned {
+        val center = it.boundsInRoot().center
+        val size = it.findRootCoordinates().size
+        source.point = TransformOrigin(center.x / size.width, center.y / size.height)
+    }.clickable(interactionSource = null, indication = if (motion) null else LocalIndication.current,
+        role = Role.Button, onClickLabel = label, onClick = {
+            origin?.point = source.point
+            onClick()
+        })
+        .then(if (motion) Modifier.mochiPressDeform(scale) else Modifier)
+}
+
+@Composable
+private fun OverviewButton(icon: Int, label: Int, click: () -> Unit) {
+    Box(Modifier.size(48.dp).homeClick(.9f, onClick = click),
+        contentAlignment = Alignment.Center) {
+        DIcon(icon, size = 22.dp, tint = Dsh.colors.labelPrimary, contentDescription = stringResource(label))
     }
 }
 
@@ -145,7 +181,6 @@ internal fun installationSummary(): Installation {
 
 @Composable
 internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Route) -> Unit) {
-    val c = Dsh.colors
     val remote by home.remote.collectAsStateWithLifecycle()
     val engine by home.engineState.collectAsStateWithLifecycle()
     val model by home.model.collectAsStateWithLifecycle()
@@ -162,70 +197,73 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Ro
             is EngineState.Failed -> R.string.overview_error
         }
     }
-    val ready = status == R.string.engine_ready || status == R.string.overview_connected
-    val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
-        status == R.string.overview_starting -> c.info; else -> c.labelSecondary }
-    val engineTitle = stringResource(R.string.engine)
     val hostLabel = if (remote == null) stringResource(R.string.remote_this_phone) else host?.displayName.orEmpty().ifBlank { stringResource(R.string.overview_unknown) }
     val modelName = if (remote != null) host?.model.orEmpty() else model.choice.let { it.provider?.modelNames?.get(it.model) ?: it.model }
     val env = when {
-        remote != null -> hostLabel
+        remote != null -> stringResource(R.string.set_remote)
         installed.linux -> "Linux v2"
         installed.message == R.string.overview_none -> stringResource(R.string.overview_native)
         else -> stringResource(installed.message ?: R.string.overview_unknown)
     }
-    Column(Modifier.fillMaxWidth().shadow(2.dp, card, ambientColor = c.info.copy(.13f), spotColor = c.info.copy(.1f))
-        .background(Brush.linearGradient(listOf(c.bgLayer1, lerp(c.bgLayer1, c.kindMessages, .07f))), card)
-        .border(1.dp, if (c.isDark) c.bgLayer1.copy(.65f) else c.borderL2, card).padding(horizontal = 14.dp, vertical = 8.dp)) {
+    val displayModel = if (modelName == io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL) "—" else modelName
+    RuntimePanel(hostLabel, status, displayModel.ifBlank { stringResource(R.string.overview_unknown) }, env, remote != null, open)
+}
+
+@Composable
+internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env: String, remote: Boolean, open: (Route) -> Unit) {
+    val c = Dsh.colors
+    val ready = status == R.string.engine_ready || status == R.string.overview_connected
+    val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
+        status == R.string.overview_starting -> c.info; else -> c.labelSecondary }
+    val engineTitle = stringResource(R.string.engine)
+    Column(Modifier.fillMaxWidth().shadow(2.dp, homeShape, ambientColor = c.info.copy(.13f), spotColor = c.info.copy(.1f))
+        .clip(homeShape).crystalSurface(c, CrystalGlyph.Modules.accent, startTone = CrystalGlyph.Layers.accent)
+        .border(1.dp, c.kindMessages.copy(.24f), homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 50.dp).pressable({ open(SectionRoute(SettingsSection.Remote)) }),
+            Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(SectionRoute(SettingsSection.Remote)) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(38.dp))
+                Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(48.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("SugarDot", style = DshType.base16m.copy(fontWeight = FontWeight.Bold), color = c.labelPrimary)
-                    Text(BuildConfig.VERSION_NAME + " · " + hostLabel, style = DshType.xxxs11, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("SugarDot", style = DshType.base16m.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold), color = c.labelPrimary)
+                    Text(hostLabel, style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Box(Modifier.heightIn(min = 48.dp).widthIn(max = 138.dp).pressable({
-                open(if (remote != null) SectionRoute(SettingsSection.Remote) else SectionRoute(SettingsSection.About, target = engineTitle, panel = engineTitle))
-            }, onClickLabel = engineTitle), contentAlignment = Alignment.Center) {
-                Row(Modifier.background(tone.copy(.12f), CircleShape).padding(horizontal = 11.dp, vertical = 5.dp),
+            Box(Modifier.heightIn(min = 48.dp).widthIn(max = 138.dp).homeClick(.94f, engineTitle) {
+                open(if (remote) SectionRoute(SettingsSection.Remote) else SectionRoute(SettingsSection.About, target = engineTitle, panel = engineTitle))
+            }, contentAlignment = Alignment.Center) {
+                Row(Modifier.background(tone.copy(.12f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    val pulse = if (ready && LocalMotion.current) rememberInfiniteTransition(label = "engine").animateFloat(0f, 1f,
-                        infiniteRepeatable(tween(1350), RepeatMode.Reverse), label = "halo") else null
-                    Canvas(Modifier.size(9.dp)) {
-                        val p = pulse?.value ?: 0f
-                        drawCircle(tone.copy(.25f - p * .15f), (6 + p * 2).dp.toPx())
-                        drawCircle(tone, 3.5.dp.toPx())
+                    when {
+                        ready -> DIcon(R.drawable.dsw_check_outline, size = 17.dp, tint = c.positiveInk)
+                        status == R.string.overview_starting -> Spinner(14.dp, tone)
+                        status == R.string.overview_error -> DIcon(R.drawable.dsw_warning_triangle_outline, size = 16.dp, tint = tone)
+                        else -> StateDot(DotKind.Idle)
                     }
-                    Text(stringResource(status), color = lerp(tone, c.labelPrimary, .28f), style = DshType.xxs12m)
+                    Text(stringResource(status), color = if (ready) c.positiveInk else lerp(tone, c.labelPrimary, .28f), style = DshType.xs13m)
                 }
             }
         }
-        HDivider(Modifier.padding(vertical = 5.dp))
+        HDivider(Modifier.padding(vertical = 9.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RuntimeMetric(Modifier.weight(1.3f), R.drawable.dsw_database_outline, R.string.overview_model,
-                modelName.ifBlank { stringResource(R.string.overview_unknown) }) { open(SectionRoute(if (remote == null) SettingsSection.Model else SettingsSection.Remote)) }
-            Box(Modifier.width(1.dp).height(30.dp).background(c.borderL2))
-            RuntimeMetric(Modifier.weight(1f).padding(start = 10.dp), R.drawable.dsw_code_outline, R.string.overview_env, env) {
-                if (remote == null) LinuxExtension.requestManage() else open(SectionRoute(SettingsSection.Remote))
+            RuntimeMetric(Modifier.weight(1.15f), R.string.overview_model, modelName) {
+                open(SectionRoute(if (remote) SettingsSection.Remote else SettingsSection.Model))
+            }
+            RuntimeMetric(Modifier.weight(1f), R.string.overview_env, env) {
+                if (remote) open(SectionRoute(SettingsSection.Remote)) else LinuxExtension.requestManage()
             }
         }
     }
 }
 
 @Composable
-private fun RuntimeMetric(modifier: Modifier, icon: Int, label: Int, value: String, open: () -> Unit) {
-    Row(modifier.heightIn(min = 48.dp).pressable(open), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        DIcon(icon, size = 17.dp, tint = Dsh.colors.labelSecondary)
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(label), color = Dsh.colors.labelSecondary, style = DshType.xxxs11)
-            Text(value, color = Dsh.colors.labelPrimary, style = DshType.xxs12m, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+private fun RuntimeMetric(modifier: Modifier, label: Int, value: String, open: () -> Unit) {
+    Column(modifier.heightIn(min = 48.dp).homeClick(.96f, onClick = open).padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+        Text(stringResource(label), color = Dsh.colors.labelSecondary, style = DshType.xxs12)
+        Text(value, color = Dsh.colors.labelPrimary, style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-// Keep the four category identities legible independently of the decorative gradient.
+
 internal fun DshColors.categoryInk(tone: Color): Color = if (isDark) lerp(tone, labelPrimary, .22f) else when (tone) {
     kindMessages -> Color(0xFF2058BB)
     kindTools -> Color(0xFF6842B5)
@@ -234,41 +272,37 @@ internal fun DshColors.categoryInk(tone: Color): Color = if (isDark) lerp(tone, 
     else -> labelSecondary
 }
 
-private data class Tile(val section: SettingsSection, val hint: Int, val tone: Color, val glyph: CrystalGlyph)
+private data class Tile(val section: SettingsSection, val tone: Color, val glyph: CrystalGlyph, val status: String)
 
 @Composable
-internal fun CoreTiles(open: (SettingsSection) -> Unit) {
+internal fun CoreTiles(provider: String = "—", usage: String = "—", extensions: String = "—", permissions: String = "—",
+                       open: (SettingsSection) -> Unit) {
     val c = Dsh.colors
-    Text(stringResource(R.string.overview_core), Modifier.padding(start = 4.dp, top = 17.dp, bottom = 8.dp),
-        style = DshType.xs13m, color = c.labelSecondary)
     val tiles = listOf(
-        Tile(SettingsSection.Model, R.string.overview_services, c.kindMessages, CrystalGlyph.Layers),
-        Tile(SettingsSection.Usage, R.string.overview_usage, c.success, CrystalGlyph.Usage),
-        Tile(SettingsSection.Extensions, R.string.overview_extensions, c.kindTools, CrystalGlyph.Modules),
-        Tile(SettingsSection.Phone, R.string.overview_phone, c.amber, CrystalGlyph.Shield),
+        Tile(SettingsSection.Model, c.kindMessages, CrystalGlyph.Layers, provider),
+        Tile(SettingsSection.Usage, c.success, CrystalGlyph.Usage, usage),
+        Tile(SettingsSection.Extensions, c.kindTools, CrystalGlyph.Modules, extensions),
+        Tile(SettingsSection.Phone, c.amber, CrystalGlyph.Shield, permissions),
     )
-    val large = LocalDensity.current.fontScale > 1.45f || LocalConfiguration.current.screenWidthDp < 320
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        for (pair in tiles.chunked(if (large) 1 else 2)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            for ((section, hint, tone, glyph) in pair) {
-                val source = remember(section) { MutableInteractionSource() }
-                // Keep the touch target fixed while the whole surface scales inside it.
-                Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 104.dp)
-                    .clickable(source, indication = null, role = Role.Button) { open(section) }
-                    .pressMotion(source, card, down = if (LocalMotion.current) .96f else 1f)
-                    .clip(card).crystalSurface(c, glyph.accent)
-                    .border(1.dp, glyph.accent.copy(.36f), card)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        CrystalIcon(glyph, Modifier.size(32.dp))
-                        DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.categoryInk(tone))
+    val single = LocalConfiguration.current.screenWidthDp < 320 || LocalDensity.current.fontScale > 1.35f
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (pair in tiles.chunked(if (single) 1 else 2)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((section, tone, glyph, status) in pair) {
+                    Column(Modifier.weight(1f).fillMaxHeight().homeClick(.96f) { open(section) }
+                        .clip(card).crystalSurface(c, glyph.accent).border(1.dp, glyph.accent.copy(.36f), card)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            CrystalIcon(glyph, Modifier.size(32.dp))
+                            DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.categoryInk(tone))
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
+                            color = c.labelPrimary, style = DshType.base16m.copy(fontWeight = FontWeight.SemiBold))
+                        Spacer(Modifier.height(2.dp))
+                        Text(status, style = DshType.xs13, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
-                        color = c.labelPrimary, style = DshType.s14m.copy(fontWeight = FontWeight.SemiBold))
-                    Text(stringResource(hint), style = DshType.xxs12, color = c.labelSecondary,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -287,12 +321,13 @@ private fun overviewIcon(icon: Int) = when (icon) {
 
 @Composable
 internal fun OverviewGroup(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(card).background(Dsh.colors.bgLayer1).border(1.dp, Dsh.colors.borderL2, card), content = content)
+    Column(Modifier.fillMaxWidth().clip(card).background(Dsh.colors.bgLayer1)
+        .border(1.dp, Dsh.colors.borderL2, card), content = content)
 }
 
 @Composable
 internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: Boolean = true,
-    subtitle: String? = null, stackTrailing: Boolean = false, trailing: @Composable () -> Unit = {}) {
+    stackTrailing: Boolean = false, trailing: @Composable () -> Unit = {}) {
     val c = Dsh.colors
     val tone = when (icon) {
         R.drawable.sugar_night, R.drawable.dsw_skill_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
@@ -301,15 +336,20 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
         R.drawable.dsw_info_outline -> c.labelSecondary
         else -> c.kindMessages
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (click != null) Modifier.pressable(click, Radius.md) else Modifier)
+    val home = LocalOverview.current
+    val action = when {
+        click == null -> Modifier
+        home -> Modifier.homeClick(.978f, onClick = click)
+        else -> Modifier.pressable(click, Radius.md)
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = if (home) 58.dp else 52.dp).then(action)
         .padding(horizontal = 12.dp, vertical = if (click == null) 2.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
             DIcon(overviewIcon(icon), size = 22.dp, tint = c.categoryInk(tone))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = DshType.s14m, color = c.labelPrimary)
-            if (subtitle != null) Text(subtitle, style = DshType.xxs12, color = c.labelSecondary)
+            Text(title, style = if (home) DshType.base16m else DshType.s14m, color = c.labelPrimary)
             if (stackTrailing) {
                 Spacer(Modifier.height(4.dp))
                 trailing()
@@ -325,61 +365,41 @@ internal fun InstallationRow(state: Installation) {
     val c = Dsh.colors
     val compact = LocalConfiguration.current.screenWidthDp < 370 || LocalDensity.current.fontScale > 1.1f || !isZh()
     OverviewRow(stringResource(R.string.overview_install), R.drawable.dsw_enhance_outline, LinuxExtension::requestManage,
-        subtitle = stringResource(R.string.install_search_builtin),
         stackTrailing = LocalConfiguration.current.screenWidthDp < 350 || LocalDensity.current.fontScale > 1.15f) {
         if (state.message != null) Text(stringResource(R.string.install_linux_status, stringResource(state.message)),
             color = if (state.message == R.string.overview_broken) c.error else c.labelSecondary,
             style = DshType.xxs12, modifier = Modifier.widthIn(max = 100.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         else {
-            val tags = if (compact) listOf(if (state.kit) "Linux + Android" else "Linux")
-                else listOfNotNull("Linux", if (state.kit) stringResource(R.string.overview_kit) else null)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                tags.forEach { tag ->
-                    Row(Modifier.background(c.success.copy(.10f), CircleShape).padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        DIcon(R.drawable.dsw_check_outline, size = 12.dp, tint = c.success)
-                        Text(tag, color = if (c.isDark) lerp(c.success, c.labelPrimary, .27f) else c.positiveInk, style = DshType.xxxs11m)
-                    }
-                }
+            val status = when {
+                !state.kit -> "Linux"
+                compact -> "Linux + Android"
+                else -> "Linux + " + stringResource(R.string.overview_kit)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DIcon(R.drawable.dsw_check_outline, size = 14.dp, tint = c.positiveInk)
+                Text(status, color = c.labelSecondary, style = DshType.xxs12)
             }
         }
     }
 }
+
 @Composable
 internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected: Int, select: (Int) -> Unit) {
     val c = Dsh.colors
-    val motion = LocalMotion.current
     var show by remember { mutableStateOf(false) }
-    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val position = remember(gap) { AnchoredMenuPosition(aboveFirst = true, gap = gap, margin = gap) }
-    Box {
-        OverviewRow(stringResource(title), icon, { show = true }, arrow = false) {
-            Text(names.getOrElse(selected) { names.first() }, Modifier.widthIn(max = 128.dp), color = c.labelSecondary,
-                style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp, tint = c.labelSecondary)
-        }
-        if (show) Popup(position, onDismissRequest = { show = false }, properties = PopupProperties(focusable = true)) {
-            val progress = remember { Animatable(if (motion) 0f else 1f) }
-            LaunchedEffect(Unit) { if (motion) progress.animateTo(1f, tween(280, easing = ease)) }
-            Column(Modifier.padding(6.dp).width(230.dp).heightIn(max = (LocalConfiguration.current.screenHeightDp * .65f).dp)
-                .graphicsLayer {
-                    val value = progress.value
-                    alpha = value
-                    scaleX = .89f + value * .11f
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(1f, 1f)
-                    translationY = (1f - value) * 9.dp.toPx()
-                }.shadow(7.dp, card).background(c.bgLayer1, card).border(1.dp, c.borderL2, card)
-                .verticalScroll(rememberScrollState()).padding(6.dp).selectableGroup()) {
-                names.forEachIndexed { i, name ->
-                    val chosen = i == selected
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
-                        .background(if (chosen) c.selectedFill else Color.Transparent)
-                        .selectable(chosen, role = Role.RadioButton) { show = false; if (!chosen) select(i) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.weight(1f), color = if (chosen) c.selectedInk else c.labelPrimary, style = DshType.s14m)
-                        if (chosen) DIcon(R.drawable.dsw_check_outline, size = 17.dp, tint = c.selectedInk)
-                    }
+    OverviewRow(stringResource(title), icon, { show = true }) {
+        Text(names[selected], Modifier.widthIn(max = 128.dp), color = c.labelSecondary,
+            style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (show) CapabilitySheet({ show = false }) { modifier ->
+        Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup()) {
+            names.forEachIndexed { i, name ->
+                val chosen = i == selected
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
+                    .selectable(chosen, role = Role.RadioButton) { show = false; if (!chosen) select(i) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f), color = if (chosen) c.selectedInk else c.labelPrimary, style = DshType.s14m)
+                    DRadioButton(chosen, null)
                 }
             }
         }
@@ -394,61 +414,18 @@ internal fun rememberSettingHint(): (String) -> Unit {
 
 @Composable
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
-    val c = Dsh.colors
-    val motion = LocalMotion.current
-    val showHint = rememberSettingHint()
-    val edges = jellyEdges(if (steer) 1 else 0, motion)
-    val start by edges.start
-    val end by edges.end
-    val fraction = ((start + end) * .5f).coerceIn(0f, 1f)
-    val fontScale = LocalDensity.current.fontScale
-    val large = fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
+    val large = LocalDensity.current.fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
     @Composable fun Control(modifier: Modifier) {
-        Box(modifier.heightIn(min = 48.dp).selectableGroup(), contentAlignment = Alignment.CenterStart) {
-            Canvas(Modifier.matchParentSize()) {
-                val stroke = 1.dp.toPx()
-                val outerHeight = size.height - 8.dp.toPx()
-                val half = size.width / 2f
-                // The fill and outline meet on the same arc, including at either resting edge.
-                val left = (half * start).coerceAtLeast(0f) + stroke / 2
-                val right = (half * (1f + end)).coerceAtMost(size.width) - stroke / 2
-                val tint = lerp(c.kindMessages, c.kindTools, fraction)
-                drawRoundRect(lerp(c.bgLayer1, tint, if (c.isDark) .29f else .19f),
-                    topLeft = Offset(if (layoutDirection == LayoutDirection.Ltr) left else size.width - right, (size.height - outerHeight) / 2f),
-                    size = androidx.compose.ui.geometry.Size(right - left, outerHeight),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(outerHeight / 2))
-                drawRoundRect(c.labelPrimary.copy(alpha = if (c.isDark) .31f else .21f),
-                    topLeft = Offset(stroke / 2, (size.height - outerHeight) / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, outerHeight),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(outerHeight / 2), style = Stroke(stroke))
-            }
-            Row(Modifier.fillMaxWidth()) {
-                for (i in 0..1) {
-                    val chosen = steer == (i == 1)
-                    val category = if (i == 1) c.kindTools else c.kindMessages
-                    val active = if (c.isDark) lerp(category, c.labelPrimary, .4f) else c.categoryInk(category)
-                    val ink = lerp(c.labelSecondary, active, if (i == 1) fraction else 1f - fraction)
-                    val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
-                    Row(Modifier.weight(1f).heightIn(min = 48.dp)
-                        .selectable(selected = chosen, interactionSource = remember { MutableInteractionSource() },
-                            indication = null, role = Role.RadioButton) {
-                                showHint(hint)
-                                if (!chosen) change(i == 1)
-                            }
-                        .semantics { contentDescription = hint }.padding(vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                        DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
-                            size = 14.dp, tint = ink)
-                        Text(stringResource(if (i == 0) R.string.busy_queue_short else R.string.busy_steer_short),
-                            style = DshType.xxs12m, color = ink)
-                    }
-                }
-            }
-
-        }
+        ChoiceStrip(listOf(stringResource(R.string.busy_queue_short), stringResource(R.string.busy_steer_short)),
+            if (steer) 1 else 0, modifier, compact = true, motion = LocalMotion.current, showLabels = true,
+            icon = { i, ink ->
+                val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
+                DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
+                    size = 14.dp, tint = ink, contentDescription = hint)
+            }) { if (steer != (it == 1)) change(it == 1) }
     }
     OverviewRow(stringResource(R.string.busy_send_short), R.drawable.dsw_send_outline, null, arrow = false) {
-        if (!large) Control(Modifier.width(136.dp))
+        if (!large) Control(Modifier.width(152.dp))
     }
-    if (large) Control(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+    if (large) Control(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
 }

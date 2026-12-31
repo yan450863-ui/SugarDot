@@ -48,8 +48,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,8 +56,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -100,6 +96,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.jackwener.dsh.R
+import ui.feice.mochi.basic.MochiCheckbox
+import ui.feice.mochi.basic.MochiCheckboxDefaults
+import ui.feice.mochi.basic.MochiRadioButton
+import ui.feice.mochi.basic.MochiRadioButtonDefaults
+import ui.feice.mochi.basic.MochiSlider
+import ui.feice.mochi.basic.MochiSliderDefaults
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.MochiSwitchDefaults
 
 // A small component kit mirroring dsh ui-primitives (Button, Switch, StateDot, DisclosureRow,
 // TextShimmer, Pill, SegmentedControl, Menu, Modal, RiskConfirmation, settings cards).
@@ -169,7 +173,6 @@ fun DButton(
         .pressMotion(source, buttonShape).clip(buttonShape)
     val padding = PaddingValues(horizontal = size.hPad, vertical = 6.dp)
     val enabledAlpha = if (enabled) 1f else .52f
-    val actionBrush = if (enabled) c.actionBrush else Brush.linearGradient(listOf(c.bgLayer3, c.bgLayer3))
     val contentColor = when (variant) {
         BtnVariant.Primary, BtnVariant.Info -> if (enabled) c.labelOnPrimary else c.labelSecondary
         BtnVariant.Danger -> c.error
@@ -183,12 +186,13 @@ fun DButton(
         BtnVariant.Ghost -> Color.Transparent
     }
     val fg = contentColor.copy(alpha = enabledAlpha)
-    val buttonFill = when (variant) {
-        BtnVariant.Primary -> actionBrush
-        BtnVariant.Info -> if (enabled) Brush.linearGradient(listOf(c.info, c.selectionAccent)) else Brush.linearGradient(listOf(c.bgLayer3, c.bgLayer3))
-        BtnVariant.Danger -> Brush.linearGradient(listOf(if (enabled) c.hoverDanger else c.bgLayer3, if (enabled) c.hoverDanger else c.bgLayer3))
-        BtnVariant.Outline -> Brush.linearGradient(listOf(if (enabled) c.bgLayer1 else c.bgLayer3, if (enabled) c.bgLayer1 else c.bgLayer3))
-        BtnVariant.Ghost -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+    val buttonFill = when {
+        variant == BtnVariant.Ghost -> Color.Transparent
+        !enabled -> c.bgLayer3
+        variant == BtnVariant.Danger -> c.hoverDanger
+        variant == BtnVariant.Outline -> c.bgLayer1
+        variant == BtnVariant.Info -> c.selectionAccent
+        else -> c.brandPrimary
     }
     Row(buttonModifier.background(buttonFill, buttonShape).border(Hairline, edge, buttonShape)
         .clickable(source, ripple(color = c.selectionAccent), enabled, role = Role.Button, onClick = onClick)
@@ -219,16 +223,32 @@ internal fun NamedSwitch(label: String, checked: Boolean, enabled: Boolean = tru
 internal fun SwitchControl(checked: Boolean, change: ((Boolean) -> Unit)?, enabled: Boolean, modifier: Modifier = Modifier) {
     val c = Dsh.colors
     val off = if (c.isDark) Color(0xFF58677F) else Color(0xFF737F95)
-    Switch(checked, onCheckedChange = change, modifier = modifier, enabled = enabled, colors = SwitchDefaults.colors(
-        checkedThumbColor = c.onSelectionAccent, checkedTrackColor = c.selectionAccent,
-        uncheckedThumbColor = Color.White, uncheckedTrackColor = off, uncheckedBorderColor = Color.Transparent))
+    MochiSwitch(checked, change, modifier, enabled, colors = MochiSwitchDefaults.colors(
+        checkedTrack = c.selectionAccent, uncheckedTrack = off, thumb = Color.White))
 }
 
 @Composable
-fun DCheckbox(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
+fun DCheckbox(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = Dsh.colors
-    Checkbox(checked, onChange, modifier, colors = CheckboxDefaults.colors(
-        checkedColor = c.selectionAccent, uncheckedColor = c.labelTertiary, checkmarkColor = c.onSelectionAccent))
+    MochiCheckbox(checked, onChange, modifier, enabled, colors = MochiCheckboxDefaults.colors(
+        checked = c.selectionAccent, ring = c.labelTertiary, checkmark = c.onSelectionAccent))
+}
+
+@Composable
+internal fun DRadioButton(selected: Boolean, onClick: (() -> Unit)?, enabled: Boolean = true) {
+    val c = Dsh.colors
+    MochiRadioButton(selected, onClick, enabled = enabled,
+        colors = MochiRadioButtonDefaults.colors(c.selectionAccent, c.labelTertiary))
+}
+
+@Composable
+internal fun DSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f, enabled: Boolean = true, steps: Int = 0,
+    accent: Color = Dsh.colors.selectionAccent, onValueChangeFinished: (() -> Unit)? = null) {
+    val c = Dsh.colors
+    MochiSlider(value, onValueChange, modifier, enabled = enabled, valueRange = valueRange, steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = MochiSliderDefaults.colors(activeTrack = accent, inactiveTrack = c.borderL3, thumb = Color.White))
 }
 
 enum class DotKind { Done, Warn, Error, Idle, Info }
@@ -452,17 +472,19 @@ fun DDialog(
 ) {
     val c = Dsh.colors
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().elevated(Radius.panel, c.borderL4, 12.dp)
-                .clip(Radius.panel).background(c.bgLayer2).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(title, style = DshType.l20, color = c.labelPrimary)
-            // Long content (e.g. the skills found in a repository, #76) scrolls between the fixed title and buttons.
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                CompositionLocalProvider(LocalContentColor provides c.labelSecondary) { content() }
+        FeedbackHost(newWindow = true) {
+            Column(
+                Modifier.padding(24.dp).widthIn(max = 420.dp).fillMaxWidth().elevated(Radius.panel, c.borderL4, 12.dp)
+                    .clip(Radius.panel).background(c.bgLayer2).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(title, style = DshType.l20, color = c.labelPrimary)
+                // Long content (e.g. the skills found in a repository, #76) scrolls between the fixed title and buttons.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    CompositionLocalProvider(LocalContentColor provides c.labelSecondary) { content() }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = buttons)
         }
     }
 }
@@ -568,7 +590,6 @@ fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
 @Composable
 fun SettingsGroupTitle(text: String) {
     val sugar = LocalSugarSettings.current
-    if (sugar) { Spacer(Modifier.height(12.dp)); return }
     Text(text, Modifier.padding(start = 4.dp, top = if (sugar) 12.dp else 20.dp, bottom = if (sugar) 4.dp else 8.dp),
         style = DshType.xs13m, color = if (sugar) Dsh.colors.labelSecondary else Dsh.colors.labelTertiary)
 }

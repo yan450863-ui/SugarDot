@@ -35,9 +35,9 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.copyText
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.diagnostics.Redactor
 import io.github.jackwener.dsh.core.magpie.MagpieGateway
 import io.github.jackwener.dsh.core.magpie.MagpieHttpException
@@ -282,6 +282,7 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uri = LocalUriHandler.current
+    val feedback = rememberFeedback()
     var methods by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<MagpieAccount?>(null) }
     var removing by remember { mutableStateOf<MagpieAccount?>(null) }
@@ -310,13 +311,23 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
             }
         }
         val showChat = !compact && "ChatGPT".contains(filter, true)
-        if (showChat) ServiceEntry("ChatGPT", "builtin:openai", when {
-            state.busy -> stringResource(R.string.chatgpt_working)
-            onAccounts == null -> null
-            state.accounts.isEmpty() -> stringResource(R.string.ms_signed_out)
-            else -> stringResource(R.string.deepseek_official_signed_in)
-        }, false, if (!enabled) null else onAccounts ?: { methods = true },
-            connected = true.takeIf { state.accounts.any { it.active && !it.lapsed } }, badge = state.accounts.firstOrNull { it.active && !it.lapsed }?.plan)
+        if (showChat && onAccounts == null) {
+            SettingsRow(stringResource(R.string.chatgpt_add_account),
+                if (state.busy) stringResource(R.string.chatgpt_working) else null,
+                divider = false, leading = { DIcon(R.drawable.dsw_plus_outline, tint = serviceBlue) },
+                onClick = if (enabled) ({ methods = true }) else null)
+        } else if (showChat) {
+            val active = state.accounts.firstOrNull { it.active && !it.lapsed }
+            val detail = when {
+                state.busy -> stringResource(R.string.chatgpt_working)
+                active != null -> listOf(stringResource(R.string.deepseek_official_signed_in), active.plan)
+                    .filter(String::isNotBlank).joinToString(" · ")
+                state.accounts.any { it.lapsed } -> stringResource(R.string.chatgpt_expired)
+                state.accounts.isNotEmpty() -> stringResource(R.string.chatgpt_account_count, state.accounts.size)
+                else -> stringResource(R.string.ms_signed_out)
+            }
+            ServiceEntry("ChatGPT", "builtin:openai", detail, false, onAccounts.takeIf { enabled })
+        }
         if (!compact && onAccounts == null) state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
             SettingsRow(account.user,
@@ -326,12 +337,18 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
                 trailing = { if (account.active) DIcon(R.drawable.dsw_check_outline, tint = Dsh.colors.labelSecondary) })
         }
         if (!compact && onDeepSeek != null && "DeepSeek".contains(filter, true))
-            ServiceEntry("DeepSeek", "builtin:deepseek-color", deepSeekStatus, showChat, onDeepSeek, badge = deepSeekStatus.takeIf { it == "API Key" })
+            ServiceEntry("DeepSeek", "builtin:deepseek-color", deepSeekStatus, showChat, onDeepSeek)
         if (signIn != null) {
             SettingsRow(stringResource(R.string.magpie_plugin_sign_in_waiting), signIn.code.ifBlank { null },
                 onClick = { openBrowser(signIn.url) }, trailing = {
                     if (signIn.code.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline,
-                        { copyText(context, signIn.code) }, contentDescription = stringResource(R.string.chatgpt_copy_code))
+                        {
+                            try {
+                                copyText(context, signIn.code)
+                            } catch (_: RuntimeException) {
+                                feedback.show(context.getString(R.string.turn_copy_failed), error = true)
+                            }
+                        }, contentDescription = stringResource(R.string.chatgpt_copy_code))
                 })
             DButton(stringResource(R.string.magpie_plugin_sign_in_cancel), vm::cancel, variant = BtnVariant.Ghost)
         }
@@ -360,7 +377,7 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
                 if (!account.active) DButton(stringResource(R.string.chatgpt_use), {
                     selected = null; vm.change(account, "use")
                 })
-                if (account.active && !account.lapsed) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (account.active && !account.lapsed) {
                     DButton(stringResource(R.string.chatgpt_test_chat), { selected = null; vm.test(account, false) })
                     if (account.agent == "codex") DButton(stringResource(R.string.chatgpt_test_image), {
                         selected = null; vm.test(account, true)

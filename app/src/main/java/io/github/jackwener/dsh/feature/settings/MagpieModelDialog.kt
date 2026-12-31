@@ -23,12 +23,14 @@ internal fun MagpieModelDialog(model: String, initial: ModelLimits, vision: Bool
     ServiceSheet(model, onClose, done = false) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             WindowInput(context, invalid, if (isGptFamilyModel(model)) defaultWindow.toString() else initial.detectedContextWindow?.toString() ?: defaultWindow.toString()) { context = it }
+            if (!invalid && window != initial.contextWindow) Text(stringResource(R.string.svc_apply, 1),
+                style = DshType.xxs12, color = serviceMuted)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val label = stringResource(R.string.prov_images)
                 Text(label, Modifier.weight(1f), style = DshType.s14m, color = serviceInk)
                 ServiceToggle(label, images ?: vision, true) { images = it }
             }
-            DButton(stringResource(R.string.fr_finish), {
+            DButton(stringResource(R.string.magpie_apply_models), {
                 val updated = if (window == initial.contextWindow) initial else initial.withRuntimeWindow(window)
                 onApply(updated.copy(images = images))
             }, Modifier.fillMaxWidth(), enabled = !invalid)

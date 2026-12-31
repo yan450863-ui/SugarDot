@@ -6,7 +6,12 @@ import android.os.Process
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.ui.state.ToggleableState
+import ui.feice.mochi.basic.MochiTriStateCheckbox
+import ui.feice.mochi.basic.MochiCheckboxDefaults
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -87,7 +92,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
     var days by remember { mutableIntStateOf(prefs.getInt("photoDays", 30)) }
     var clearing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val feedback = LocalFeedback.current
+    val feedback = rememberFeedback()
     var space by remember { mutableStateOf<AppSpace?>(null) }
     var available by remember { mutableLongStateOf(0) }
     var cache by remember { mutableStateOf(emptyMap<Int, Long>()) }
@@ -127,7 +132,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                 SettingsRow(stringResource(R.string.storage_used), divider = false) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(space?.let { size(it.total) } ?: if (reading) "…" else "—",
-                            style = DshType.l20, color = Dsh.colors.brandPrimary)
+                            style = DshType.l20, color = Dsh.colors.actionInk)
                         IconBtn(R.drawable.dsw_refresh_outline, { refreshId++ }, size = 48.dp,
                             contentDescription = stringResource(R.string.sd_refresh), enabled = !reading && !clearing && (details != null || failed))
                     }
@@ -140,10 +145,13 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                 } else if (!reading) {
                     Text(stringResource(R.string.storage_unknown), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
                 }
+                HDivider(Modifier.padding(start = 18.dp, top = 8.dp))
                 StorageBreakdown(details, failed)
                 if (cache.isNotEmpty()) {
-                    SettingsRow(stringResource(R.string.storage_cache_details))
-                    for ((name, bytes) in cache) SizeLine(name, size(bytes))
+                    HDivider(Modifier.padding(start = 18.dp))
+                    SettingsDisclosure(R.string.storage_cache_details, stringResource(R.string.storage_cache_details)) {
+                        for ((name, bytes) in cache) SizeLine(name, size(bytes))
+                    }
                 }
             }
         }
@@ -158,11 +166,17 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                     })
                     DButton(stringResource(R.string.storage_clear, if (clearing || reading) "…" else size(available)), {
                         clearing = true
+                        val request = feedback.begin()
                         scope.launch {
-                            val freed = withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
-                            feedback?.show(context.getString(R.string.storage_released, size(freed)))
-                            cleanupId++
-                            clearing = false
+                            try {
+                                val freed = withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
+                                feedback.show(context.getString(R.string.storage_released, size(freed)), request = request)
+                                cleanupId++
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                feedback.show(context.getString(R.string.module_failed), error = true, request = request)
+                            } finally { clearing = false }
                         }
                     }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !clearing && !reading && available > 0L)
                 }
@@ -174,18 +188,19 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
 
 @Composable
 internal fun StorageBreakdown(data: LinuxExtension.Storage?, failed: Boolean) {
-    SettingsRow(stringResource(R.string.storage_details))
+    val title = stringResource(R.string.storage_details)
     if (data == null) {
-        Text(stringResource(if (failed) R.string.storage_unknown else R.string.storage_counting),
-            Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = DshType.s14, color = Dsh.colors.labelSecondary)
+        SettingsRow(title, stringResource(if (failed) R.string.storage_unknown else R.string.storage_counting), divider = false)
         return
     }
-    val context = LocalContext.current
-    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
-    SizeLine(R.string.storage_linux, size(data.linux))
-    SizeLine(R.string.storage_kit, size(data.kit))
-    SizeLine(R.string.storage_media, size(data.attachments))
-    SizeLine(R.string.storage_logs, size(data.logs))
+    SettingsDisclosure(R.string.storage_details, title) {
+        val context = LocalContext.current
+        fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
+        SizeLine(R.string.storage_linux, size(data.linux))
+        SizeLine(R.string.storage_kit, size(data.kit))
+        SizeLine(R.string.storage_media, size(data.attachments))
+        SizeLine(R.string.storage_logs, size(data.logs))
+    }
 }
 
 @Composable
@@ -233,14 +248,20 @@ internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatu
                 variant = BtnVariant.Danger, enabled = chosen.isNotEmpty())
         }
     }) {
-        DInput(query, { query = it; selected = emptySet() }, placeholder = stringResource(R.string.search_sessions))
+        SettingsSearch(query, hintId = R.string.search_sessions) { query = it; selected = emptySet() }
         if (selecting) {
-            val all = eligible.isNotEmpty() && chosen.size == eligible.size
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(all, enabled = eligible.isNotEmpty(), role = Role.Checkbox) {
-                selected = if (all) emptySet() else eligible.mapTo(mutableSetOf()) { it.id }
+            val selection = when {
+                chosen.isEmpty() -> ToggleableState.Off
+                chosen.size == eligible.size -> ToggleableState.On
+                else -> ToggleableState.Indeterminate
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).triStateToggleable(selection, enabled = eligible.isNotEmpty(), role = Role.Checkbox) {
+                selected = if (selection == ToggleableState.On) emptySet() else eligible.mapTo(mutableSetOf()) { it.id }
             }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.ms_all_select), Modifier.weight(1f), style = DshType.s14, color = Dsh.colors.labelPrimary)
-                DCheckbox(all, null)
+                val c = Dsh.colors
+                MochiTriStateCheckbox(selection, null, enabled = eligible.isNotEmpty(),
+                    colors = MochiCheckboxDefaults.colors(c.selectionAccent, c.onSelectionAccent, c.labelTertiary))
             }
         }
         key(query) {
@@ -249,7 +270,10 @@ internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatu
                 if (matches.isEmpty()) item { EmptyNote(stringResource(if (query.isBlank()) R.string.no_sessions else R.string.no_matching_sessions)) }
                 items(matches, key = { it.id }) { session ->
                     HistoryItem(session, status[session.id] ?: RowStatus.Idle, selecting, session.id in selected,
-                        toggle = { selected = if (it) selected + session.id else selected - session.id },
+                        toggle = {
+                            if (it) selecting = true
+                            selected = if (it) selected + session.id else selected - session.id
+                        },
                         archive = { apply(listOf(session), false) }, delete = { apply(listOf(session), true) })
                 }
             }
@@ -268,7 +292,7 @@ internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatu
 
 @Composable
 internal fun SizeLine(label: Int, value: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 7.dp)) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 18.dp, vertical = 7.dp)) {
         Text(stringResource(label), Modifier.weight(1f), style = DshType.s14, color = Dsh.colors.labelSecondary)
         Text(value, style = DshType.s14, color = Dsh.colors.labelPrimary)
     }
@@ -280,19 +304,21 @@ internal fun HistoryItem(session: SessionEntity, status: RowStatus, selecting: B
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val idle = session.canManageHistory(status)
-    val selection = if (selecting) Modifier.toggleable(checked && idle, enabled = idle, role = Role.Checkbox, onValueChange = toggle) else Modifier
+    val actions = stringResource(R.string.more_actions)
+    val action = if (selecting) Modifier.toggleable(checked && idle, enabled = idle, role = Role.Checkbox, onValueChange = toggle)
+        else Modifier.pressable(onClick = { menu = true }, onClickLabel = actions,
+            onLongClick = if (idle) ({ toggle(true) }) else null)
     SettingsCard {
-        Row(Modifier.fillMaxWidth().then(selection).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().then(action).heightIn(min = 60.dp).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(session.title, style = DshType.base16, color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(if (selecting && !idle) stringResource(R.string.storage_busy) else Fmt.dateTime(session.updatedAt), style = DshType.xs13, color = Dsh.colors.labelSecondary)
             }
             if (selecting) {
-                if (idle) DCheckbox(checked, null, Modifier.padding(end = 10.dp))
+                if (idle) DCheckbox(checked, null)
             } else Box {
-                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp,
-                    contentDescription = stringResource(R.string.more_actions))
+                DIcon(R.drawable.dsw_ellipsis_outline, size = 20.dp, tint = Dsh.colors.labelSecondary)
                 DMenu(menu, { menu = false }) {
                     SessionHistoryActions(session, status, { menu = false; archive() }, { menu = false; deleting = true })
                 }

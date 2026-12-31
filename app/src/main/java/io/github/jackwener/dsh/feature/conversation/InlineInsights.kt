@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -163,10 +162,13 @@ internal fun InlineMatrix(matrix: ReplyPart.Matrix, showTitle: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (showTitle && matrix.title.isNotEmpty()) Text(matrix.title, Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary)
             else Spacer(Modifier.weight(1f))
-            Text("仅看差异", Modifier.clip(CircleShape).background(if (onlyChanges) c.selectionAccent else c.bgModule)
-                .toggleable(value = onlyChanges, role = Role.Switch) { onlyChanges = it; selectedRow = -1 }
-                .padding(horizontal = 12.dp, vertical = 8.dp), style = DshType.xs13m,
-                color = if (onlyChanges) c.onSelectionAccent else c.selectedInk)
+            Row(Modifier.heightIn(min = 48.dp).toggleable(onlyChanges, role = Role.Switch) {
+                onlyChanges = it
+                selectedRow = -1
+            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("仅看差异", style = DshType.xs13m, color = c.labelPrimary)
+                SwitchControl(onlyChanges, null, enabled = true)
+            }
         }
         if (rows.isEmpty()) Text("各项相同", Modifier.padding(vertical = 14.dp), style = DshType.s14, color = c.labelSecondary)
         else TableGrid(rows.size + 1, columns.size + 1) { r, col ->

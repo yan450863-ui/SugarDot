@@ -392,7 +392,7 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
                             Text(model.name, style = DshType.s14m)
                             if (!vendor.id.startsWith("@")) Text(vendor.name, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                         }
-                        RadioButton(checked, onClick = null, enabled = !busy)
+                        DRadioButton(checked, onClick = null, enabled = !busy)
                     }
                 }
             }
@@ -614,7 +614,7 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                                     color = c.labelSecondary, style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
-                                if (plan.auto) Checkbox(checked, null, enabled = available) else RadioButton(checked, null, enabled = available)
+                                if (plan.auto) DCheckbox(checked, null, enabled = available) else DRadioButton(checked, null, enabled = available)
                             }
                         }
                     }

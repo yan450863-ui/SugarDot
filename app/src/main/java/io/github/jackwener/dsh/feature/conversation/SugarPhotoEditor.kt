@@ -23,7 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import io.github.jackwener.dsh.core.designsystem.DSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -329,7 +329,7 @@ private fun PhotoSizeSlider(label: Int, pixels: Int, value: Float, enabled: Bool
     val name = stringResource(label)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(name, style = MaterialTheme.typography.labelMedium)
-        Slider(
+        DSlider(
             value, onChange,
             Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = name },
             enabled = enabled,

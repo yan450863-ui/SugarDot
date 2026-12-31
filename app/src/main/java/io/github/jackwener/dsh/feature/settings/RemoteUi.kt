@@ -7,7 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -23,6 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -41,6 +49,7 @@ import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.RiskConfirmDialog
 import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
@@ -219,11 +228,13 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val workspace by vm.workspace.collectAsStateWithLifecycle()
     val states by vm.states.collectAsStateWithLifecycle()
+    workspace?.let { ConnectionFeedback(it, states[it] ?: RemoteState.Idle) }
     SettingsGroupTitle(stringResource(R.string.remote_workspace))
     SettingsCard {
-        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = false,
+        SettingsRow(stringResource(R.string.remote_this_phone), divider = false,
             onClick = { onSwitchWorkspace(null) }, leading = { SettingsRowIcon(R.drawable.sugar_tetrahedron) },
-            trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
+            trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline,
+                Modifier.semantics { selected = true }, size = 17.dp, tint = c.positiveInk) })
         hosts.filter { it.workspaceHost }.forEach { h ->
             val state = states[h.id] ?: RemoteState.Idle
             val toggle = h.primaryAction(state, workspace)
@@ -231,13 +242,12 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
                 if (toggle != null) vm.disconnect(h.id) else onSwitchWorkspace(h.id)
             },
                 leading = { SettingsRowIcon(h.remoteIcon) }, trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (workspace == h.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
-                        if (toggle != null) Text(stringResource(toggle), style = DshType.xs13, color = c.link)
-                        androidx.compose.material3.IconButton({ onHost(h.id) }) {
-                            DIcon(R.drawable.dsw_settings_outline, size = 20.dp, tint = c.labelSecondary,
-                                contentDescription = stringResource(R.string.remote_host_settings))
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (workspace == h.id) RemoteStateDot(state)
+                        if (toggle != null) Text(stringResource(toggle), Modifier.widthIn(max = 80.dp),
+                            style = DshType.xs13, color = c.actionInk)
+                        IconBtn(R.drawable.dsw_settings_outline, { onHost(h.id) }, size = 48.dp, iconSize = 20.dp,
+                            contentDescription = h.displayName + " · " + stringResource(R.string.remote_host_settings))
                     }
                 })
         }
@@ -256,8 +266,7 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
             }
         }
     }
-    SettingsCard { ConnectComputer(vm, { onHost(null) }, onSwitchWorkspace) }
-    Text(stringResource(R.string.remote_scope_note), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
+    SettingsCard(Modifier.padding(top = 12.dp)) { ConnectComputer(vm, { onHost(null) }, onSwitchWorkspace) }
 }
 
 internal fun RemoteHost.primaryAction(state: RemoteState, selected: String?): Int? = when {
@@ -429,9 +438,25 @@ internal fun readPairingImage(bytes: ByteArray): String? {
 }
 
 @Composable
+private fun ConnectionFeedback(id: String, state: RemoteState) {
+    val feedback = rememberFeedback()
+    val label = remoteStateText(state)
+    var request by remember(id) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(id, state) {
+        if (state is RemoteState.Connected || state is RemoteState.Failed) {
+            request?.let { feedback.show(label, error = state is RemoteState.Failed, request = it) }
+        }
+        request = if (state is RemoteState.Connecting) feedback.begin() else null
+    }
+}
+
+@Composable
 fun RemoteStateDot(st: RemoteState) = when (st) {
     is RemoteState.Connecting -> Spinner(10.dp)
-    else -> StateDot(when (st) { is RemoteState.Connected -> DotKind.Done; is RemoteState.Failed -> DotKind.Error; else -> DotKind.Idle })
+    is RemoteState.Connected -> DIcon(R.drawable.dsw_check_outline, size = 17.dp, tint = Dsh.colors.positiveInk,
+        contentDescription = stringResource(R.string.remote_state_connected))
+    is RemoteState.Failed -> StateDot(DotKind.Error)
+    RemoteState.Idle -> StateDot(DotKind.Idle)
 }
 
 @Composable
@@ -477,6 +502,7 @@ internal fun RemoteHost.remoteSummary(state: RemoteState): String {
 }
 
 /** Add ([hostId] null) or edit one host; 测试连接 confirms the host key (TOFU) before anything runs there. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     val c = Dsh.colors
@@ -492,6 +518,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     if (existing?.webHost == true) {
         val states by vm.states.collectAsStateWithLifecycle()
         val state = states[existing.id] ?: RemoteState.Idle
+        ConnectionFeedback(existing.id, state)
         val active = state is RemoteState.Connected || state is RemoteState.Connecting
         var deleting by remember { mutableStateOf(false) }
         SettingsGroupTitle(existing.displayName)
@@ -521,7 +548,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
                 existing.coopOnly -> "跨设备协作"
                 existing.workspaceTools -> "电脑工具"
                 else -> "局域网文件"
-            }, existing.endpoint, divider = false, onClick = {})
+            }, existing.endpoint, divider = false)
         }
         Text(if (existing.coopOnly) "在本机对话右侧栏打开「子代理 → 跨设备协作」，选择这台电脑。"
             else "在本机对话右侧栏选择这台电脑。换网后地址变化，可重新扫码。", style = DshType.s14, color = c.labelSecondary)
@@ -575,35 +602,55 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
             if (submitted.copy(name = name) == draft()) test = result
         }
     }
+    var keyReadFailed by remember { mutableStateOf(false) }
     val pickKey = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { scope.launch { vm.readKey(it)?.let { k -> privateKey = k; test = null } } }
+        if (uri != null) scope.launch {
+            val key = vm.readKey(uri)
+            keyReadFailed = key.isNullOrBlank()
+            if (!key.isNullOrBlank()) { privateKey = key; test = null }
+        }
     }
     val storedNote = stringResource(R.string.remote_secret_stored)
 
-    Spacer(Modifier.height(8.dp))
-    SettingsCard {
-        SettingsRow(stringResource(R.string.remote_name), null, divider = false, stacked = true) { DInput(name, { name = it.take(40) }, placeholder = stringResource(R.string.remote_name_hint)) }
-        SettingsRow(stringResource(R.string.remote_host), stringResource(R.string.remote_host_desc), stacked = true) {
-            DInput(host, { host = it.trim(); resetKey(host, port); test = null }, placeholder = "dsh.example.com", keyboardType = KeyboardType.Uri)
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsField(name, { name = it.take(40) }, stringResource(R.string.remote_name),
+                placeholder = stringResource(R.string.remote_name_hint))
+            SettingsField(host, { host = it.trim(); resetKey(host, port); test = null }, stringResource(R.string.remote_host),
+                keyboardType = KeyboardType.Uri, placeholder = "dsh.example.com",
+                isError = host.isNotEmpty() && problem == R.string.remote_invalid_host)
+            if (problem == R.string.remote_invalid_host && host.isNotEmpty()) {
+                Text(stringResource(R.string.remote_host_desc), style = DshType.xs13, color = c.error)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsField(user, { user = it.trim(); test = null }, stringResource(R.string.remote_user),
+                    Modifier.weight(1f), placeholder = "me")
+                SettingsField(port, { port = it.filter(Char::isDigit).take(5); resetKey(host, port); test = null },
+                    stringResource(R.string.remote_port), Modifier.widthIn(max = 100.dp), keyboardType = KeyboardType.Number,
+                    isError = problem == R.string.remote_invalid_port)
+            }
         }
-        SettingsRow(stringResource(R.string.remote_port), null, stacked = true) { DInput(port, { port = it.filter(Char::isDigit).take(5); resetKey(host, port); test = null }, keyboardType = KeyboardType.Number) }
-        SettingsRow(stringResource(R.string.remote_user), null, stacked = true) { DInput(user, { user = it.trim(); test = null }, placeholder = "me") }
-        SettingsRow(stringResource(R.string.remote_auth), null, stacked = true) {
-            Segmented(listOf(stringResource(R.string.remote_auth_password), stringResource(R.string.remote_auth_key)), auth.ordinal, { auth = RemoteAuth.entries[it]; test = null })
+    }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        SettingsRow(stringResource(R.string.remote_auth), divider = false, stacked = true) {
+            Segmented(listOf(stringResource(R.string.remote_auth_password), stringResource(R.string.remote_auth_key)),
+                auth.ordinal, { auth = RemoteAuth.entries[it]; test = null })
         }
         if (auth == RemoteAuth.Password) {
             SettingsRow(stringResource(R.string.remote_password), null, stacked = true) {
-                DInput(password, { password = it; test = null }, secret = true,
+                DInput(password, { password = it; test = null }, secret = true, keyboardType = KeyboardType.Password,
                     placeholder = if (existing != null && vm.hasSecret(existing, RemoteHost.Secret.Password)) storedNote else "")
             }
         } else {
             SettingsRow(stringResource(R.string.remote_key), stringResource(R.string.remote_key_desc), stacked = true) {
-                DInput(privateKey, { privateKey = it; test = null }, singleLine = false, minHeight = 72.dp,
+                DInput(privateKey, { privateKey = it; keyReadFailed = false; test = null }, singleLine = false,
+                    minLines = 3, maxLines = 5, secret = true, keyboardType = KeyboardType.Password, isError = keyReadFailed,
                     placeholder = if (existing != null && vm.hasSecret(existing, RemoteHost.Secret.Key)) storedNote else "-----BEGIN OPENSSH PRIVATE KEY-----")
+                if (keyReadFailed) Text(stringResource(R.string.file_import_failed), style = DshType.xs13, color = c.error)
                 DButton(stringResource(R.string.remote_key_file), { pickKey.launch(arrayOf("*/*")) }, size = BtnSize.Sm, variant = BtnVariant.Outline)
             }
             SettingsRow(stringResource(R.string.remote_passphrase), stringResource(R.string.remote_passphrase_desc), stacked = true) {
-                DInput(passphrase, { passphrase = it; test = null }, secret = true,
+                DInput(passphrase, { passphrase = it; test = null }, secret = true, keyboardType = KeyboardType.Password,
                     placeholder = if (existing != null && vm.hasSecret(existing, RemoteHost.Secret.Passphrase)) storedNote else "")
             }
         }
@@ -611,11 +658,12 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     if (existing?.desktopBridge != true) {
         var terminal by remember { mutableStateOf<SshTarget?>(null) }
         val sameLogin = existing != null && existing.host == host.trim() && existing.port == port.toIntOrNull() && existing.user == user.trim()
-        SettingsCard {
-            SettingsRow("PowerShell", stringResource(R.string.pc_ps_hint), divider = false,
-                onClick = if (vm.invalid(draft(), existing.takeIf { sameLogin }) == null) ({
-                    terminal = vm.sshTarget(id, draft(), existing)
-                }) else null)
+        val canOpen = vm.invalid(draft(), existing.takeIf { sameLogin }) == null
+        SettingsCard(Modifier.padding(top = 8.dp)) {
+            SettingsRow("PowerShell", if (canOpen) null else stringResource(R.string.pc_ps_hint), divider = false,
+                onClick = if (canOpen) ({ terminal = vm.sshTarget(id, draft(), existing) }) else null,
+                titleColor = if (canOpen) c.labelPrimary else c.labelSecondary,
+                trailing = { if (canOpen) DIcon(R.drawable.dsw_chevron_right_outline, tint = c.labelSecondary) })
         }
         terminal?.let { target ->
             PcTerminal(target, { terminal = null }) { keyLine, print ->
@@ -633,11 +681,11 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         SettingsRow(stringResource(R.string.remote_command), stringResource(R.string.remote_command_desc), stacked = true) {
             DInput(command, { command = it; test = null }, placeholder = RemoteHost.DEFAULT_COMMAND)
         }
-        SettingsRow(stringResource(R.string.remote_model), stringResource(R.string.remote_model_desc), stacked = true) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DInput(provider, { provider = it.trim(); test = null }, Modifier.weight(1f), placeholder = RemoteHost.DEFAULT_PROVIDER)
-                DInput(model, { model = it.trim(); test = null }, Modifier.weight(1f), placeholder = DEFAULT_DEEPSEEK_MODEL)
-            }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsField(provider, { provider = it.trim(); test = null }, stringResource(R.string.prov_title),
+                placeholder = RemoteHost.DEFAULT_PROVIDER)
+            SettingsField(model, { model = it.trim(); test = null }, stringResource(R.string.remote_model),
+                placeholder = DEFAULT_DEEPSEEK_MODEL)
         }
         SettingsRow(stringResource(R.string.remote_share_key), stringResource(R.string.remote_share_key_desc), trailing = { DSwitch(share, { share = it; test = null }) })
         SettingsRow(stringResource(R.string.remote_env), stringResource(R.string.remote_env_desc), stacked = true) {
@@ -648,18 +696,20 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     SettingsCard {
         SettingsRow(fingerprint ?: stringResource(R.string.remote_hostkey_none), stringResource(if (fingerprint != null) R.string.remote_hostkey_desc else R.string.remote_hostkey_none_desc), divider = false)
     }
-    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        DButton(stringResource(R.string.remote_test), { runTest() }, variant = BtnVariant.Outline, enabled = problem == null && test != RemoteTest.Running)
+    problem?.let { Text(stringResource(it), Modifier.padding(start = 4.dp, top = 8.dp), style = DshType.xs13, color = c.labelSecondary) }
+    FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DButton(stringResource(R.string.remote_test), { runTest() }, variant = BtnVariant.Outline,
+            enabled = problem == null && test != RemoteTest.Running)
         DButton(stringResource(R.string.save), { vm.save(id, draft(), existing, onDone) }, enabled = problem == null)
-        if (existing != null) DButton(stringResource(R.string.delete), { confirmDelete = true }, variant = BtnVariant.Danger)
     }
-    problem?.let { Text(stringResource(it), Modifier.padding(start = 4.dp, top = 8.dp), style = DshType.xs13, color = c.labelTertiary) }
+    val resultModifier = Modifier.padding(start = 4.dp, top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }
     when (val t = test) {
         RemoteTest.Running -> Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Spinner(14.dp); Text(stringResource(R.string.remote_testing), style = DshType.xs13, color = c.labelSecondary)
         }
-        is RemoteTest.Ok -> Text(stringResource(R.string.remote_test_ok, t.cwd), Modifier.padding(start = 4.dp, top = 10.dp), style = DshType.xs13, color = c.success)
-        is RemoteTest.Failed -> Text(t.message, Modifier.padding(start = 4.dp, top = 10.dp), style = DshType.xs13, color = c.error)
+        is RemoteTest.Ok -> Text(stringResource(R.string.remote_test_ok, t.cwd), resultModifier, style = DshType.xs13, color = c.positiveInk)
+        is RemoteTest.Failed -> Text(t.message, resultModifier, style = DshType.xs13, color = c.error)
         is RemoteTest.Trust -> {
             val address = "${user.ifBlank { "?" }}@${RemoteAddress.display(host)}" + if (port != "22") ":$port" else ""
             val trust = { hostKey = t.keyLine; fingerprint = t.fingerprint; runTest() }
@@ -680,6 +730,8 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         }
         null -> {}
     }
+    if (existing != null) DButton(stringResource(R.string.delete), { confirmDelete = true },
+        Modifier.fillMaxWidth().padding(top = 16.dp), variant = BtnVariant.Danger)
     if (confirmDelete) DDialog({ confirmDelete = false }, stringResource(R.string.remote_delete_title), buttons = {
         DButton(stringResource(R.string.cancel), { confirmDelete = false }, variant = BtnVariant.Outline)
         DButton(stringResource(R.string.delete), { confirmDelete = false; vm.delete(id, onDone) }, variant = BtnVariant.Danger)

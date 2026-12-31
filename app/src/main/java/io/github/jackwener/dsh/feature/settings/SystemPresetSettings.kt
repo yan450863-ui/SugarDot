@@ -3,7 +3,8 @@ package io.github.jackwener.dsh.feature.settings
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -14,16 +15,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.Segmented
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,15 +48,16 @@ internal fun SystemPresetSettings() {
     val kinds = listOf("project" to R.string.settings_preset_projects,
         "temporary" to R.string.temporary_chat_title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        io.github.jackwener.dsh.core.designsystem.Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it })
+        Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it })
         kinds.forEachIndexed { index, (kind, title) ->
-            key(kind) { PresetEditor(kind, stringResource(title), selected == index) {} }
+            key(kind) { PresetEditor(kind, stringResource(title), selected == index) }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PresetEditor(kind: String, title: String, expanded: Boolean, onToggle: () -> Unit) {
+private fun PresetEditor(kind: String, title: String, expanded: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val file = remember(context, kind) { File(context.filesDir, "dsh-home/android/system-presets/$kind.md") }
@@ -64,7 +70,8 @@ private fun PresetEditor(kind: String, title: String, expanded: Boolean, onToggl
     var restriction by remember { mutableStateOf<String?>(null) }
     var custom by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<Int?>(null) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val feedback = rememberFeedback()
     LaunchedEffect(file, retry) {
         try {
             val (override, fallback, fixed) = withContext(Dispatchers.IO) {
@@ -80,33 +87,42 @@ private fun PresetEditor(kind: String, title: String, expanded: Boolean, onToggl
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            notice = R.string.system_preset_read_failed
+            error = R.string.system_preset_read_failed
         }
     }
+    // Keep each tab's draft and in-flight save alive while the other tab is visible.
+    if (!expanded) return
     val dirty = saved != null && text != saved
     val tooLarge = remember(text) { text.toByteArray(Charsets.UTF_8).size > PresetByteLimit }
-    if (expanded && saved != null && previewDefault) DDialog(
+    fun persist(value: String?) {
+        val request = feedback.begin()
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (value == null) Files.deleteIfExists(file.toPath()) else writePreset(file, value)
+                }
+                text = value ?: builtIn
+                saved = text
+                custom = value != null
+                feedback.show("$title · " + context.getString(R.string.saved), request = request)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = R.string.sugar_settings_save_failed
+                feedback.show("$title · " + context.getString(R.string.sugar_settings_save_failed), error = true, request = request)
+            } finally {
+                saving = false
+            }
+        }
+    }
+    if (saved != null && previewDefault) DDialog(
         { previewDefault = false }, stringResource(R.string.system_preset_view_builtin), buttons = {
             DButton(stringResource(R.string.close), { previewDefault = false }, variant = BtnVariant.Outline)
             DButton(stringResource(R.string.system_preset_restore_builtin), {
                 previewDefault = false
-                saving = true
-                notice = null
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) { Files.deleteIfExists(file.toPath()) }
-                        text = builtIn
-                        saved = builtIn
-                        custom = false
-                        notice = R.string.saved
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        notice = R.string.sugar_settings_save_failed
-                    } finally {
-                        saving = false
-                    }
-                }
+                persist(null)
             }, enabled = !saving)
         },
     ) {
@@ -115,48 +131,31 @@ private fun PresetEditor(kind: String, title: String, expanded: Boolean, onToggl
             Text(builtIn, style = DshType.s14)
         }
     }
-    if (expanded) SettingsCard {
-        Column(Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsCard {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (saved != null) {
+                DInput(text, { text = it; error = null }, Modifier.semantics { contentDescription = title }, singleLine = false,
+                    enabled = !saving, minLines = 4, maxLines = 8, isError = tooLarge)
+            }
+            val problem = if (tooLarge) R.string.system_preset_too_large else error
+            problem?.let {
+                Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = DshType.xs13, color = Dsh.colors.error)
+            }
             when {
-                saved == null && notice == null -> Text(stringResource(R.string.loading), style = DshType.s14, color = Dsh.colors.labelSecondary)
-                saved == null -> DButton(stringResource(R.string.retry), { notice = null; retry++ })
-                else -> {
-                    SettingsField(text, { text = it; notice = null }, stringResource(R.string.system_presets_title),
-                        enabled = !saving, minLines = 4, maxLines = 8, isError = tooLarge)
-                    restriction?.let { fixed ->
-                        Text(stringResource(R.string.system_preset_restriction), style = DshType.xxs12m, color = Dsh.colors.labelPrimary)
-                        Text(fixed, style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                    }
+                saved == null && error == null -> Text(stringResource(R.string.loading), style = DshType.s14, color = Dsh.colors.labelSecondary)
+                saved == null -> DButton(stringResource(R.string.retry), { error = null; retry++ })
+                else -> FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (custom || dirty) DButton(stringResource(R.string.system_preset_view_builtin),
                         { previewDefault = true }, enabled = !saving, variant = BtnVariant.Outline)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val status = if (tooLarge) R.string.system_preset_too_large else notice
-                        Text(status?.let { stringResource(it) }.orEmpty(),
-                            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.xxs12,
-                            color = if (tooLarge || status == R.string.sugar_settings_save_failed) Dsh.colors.error else Dsh.colors.labelSecondary)
-                        DButton(stringResource(if (saving) R.string.system_preset_saving else R.string.save), {
-                            val value = text
-                            saving = true
-                            notice = null
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { writePreset(file, value) }
-                                    saved = value
-                                    custom = true
-                                    notice = R.string.saved
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    notice = R.string.sugar_settings_save_failed
-                                } finally {
-                                    saving = false
-                                }
-                            }
-                        }, enabled = dirty && !tooLarge && !saving)
-                    }
+                    DButton(stringResource(if (saving) R.string.system_preset_saving else R.string.save),
+                        { persist(text) }, enabled = dirty && !tooLarge && !saving)
                 }
+            }
+            restriction?.let { fixed ->
+                Text(stringResource(R.string.system_preset_restriction), style = DshType.xxs12m, color = Dsh.colors.labelPrimary)
+                Text(fixed, style = DshType.xs13, color = Dsh.colors.labelSecondary)
             }
         }
     }

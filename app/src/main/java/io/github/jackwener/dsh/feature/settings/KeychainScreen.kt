@@ -16,10 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -28,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import io.github.jackwener.dsh.R
@@ -198,6 +194,8 @@ class KeychainActivity : ComponentActivity() {
 
     @Composable private fun VaultPage() {
         val data = index
+        val feedback = rememberFeedback()
+        val listScroll = rememberScrollState()
         var approving by remember { mutableStateOf<KeychainStore.Item?>(null) }
         var editing by remember { mutableStateOf(false) }
         var selected by remember { mutableStateOf<KeychainStore.Item?>(null) }
@@ -212,7 +210,12 @@ class KeychainActivity : ComponentActivity() {
             DTopBar(stringResource(if (!editing) R.string.kc_title else if (selected == null) R.string.kc_add else R.string.kc_edit), exit) {
                 if (data != null) DButton(stringResource(R.string.kc_lock), { lock() }, variant = BtnVariant.Ghost)
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val scroll = when {
+                approving != null -> rememberScrollState()
+                editing -> rememberScrollState()
+                else -> listScroll
+            }
+            Column(Modifier.weight(1f).verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (message != 0) Text(stringResource(message), color = Dsh.colors.error)
                 when {
                     data == null -> {
@@ -231,8 +234,9 @@ class KeychainActivity : ComponentActivity() {
                         }, Modifier.fillMaxWidth(), enabled = !busy)
                         DButton(stringResource(R.string.cancel), { approving = null }, enabled = !busy, variant = BtnVariant.Ghost)
                     }
-                    editing -> Editor(data, selected) { updated ->
+                    editing -> Editor(data, selected) { updated, saved ->
                         editing = false; selected = null; index = updated
+                        if (saved && !githubOnly) feedback.show(getString(R.string.saved))
                         if (githubOnly) approving = updated.items.singleOrNull { added -> data.items.none { it.id == added.id } }
                     }
                     else -> {
@@ -240,8 +244,7 @@ class KeychainActivity : ComponentActivity() {
                         DButton(stringResource(R.string.kc_add), { selected = null; editing = true }, Modifier.fillMaxWidth())
                         if (data.items.isEmpty()) Text(stringResource(R.string.kc_empty))
                         else {
-                            OutlinedTextField(query, { query = it.take(128) }, Modifier.fillMaxWidth(), singleLine = true,
-                                label = { Text(stringResource(R.string.kc_search)) })
+                            SettingsSearch(query, hintId = R.string.kc_search) { query = it.take(128) }
                             val rows = data.items.filter {
                                 (!githubOnly || it.cli && it.label.lowercase() in setOf("github", "github.com", "gh", "github cli")) &&
                                     (it.label.contains(query, true) || it.account.contains(query, true))
@@ -251,7 +254,8 @@ class KeychainActivity : ComponentActivity() {
                                 rows.forEachIndexed { i, item ->
                                     val kind = stringResource(if (item.cli) R.string.kc_cli else R.string.kc_site)
                                     SettingsRow(item.label, listOf(kind, item.account).filter { it.isNotBlank() }.joinToString(" · "),
-                                        onClick = { if (githubOnly) approving = item else { selected = item; editing = true } }, divider = i > 0)
+                                        onClick = { if (githubOnly) approving = item else { selected = item; editing = true } }, divider = i > 0,
+                                        trailing = { DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary) })
                                 }
                             }
                         }
@@ -261,7 +265,7 @@ class KeychainActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun Editor(data: KeychainStore.Index, old: KeychainStore.Item?, done: (KeychainStore.Index) -> Unit) {
+    @Composable private fun Editor(data: KeychainStore.Index, old: KeychainStore.Item?, done: (KeychainStore.Index, Boolean) -> Unit) {
         var cli by remember { mutableStateOf(old?.cli ?: githubOnly) }
         var label by remember { mutableStateOf(old?.label ?: if (githubOnly) "GitHub" else "") }
         var account by remember { mutableStateOf(old?.account.orEmpty()) }
@@ -275,27 +279,27 @@ class KeychainActivity : ComponentActivity() {
             DButton(stringResource(R.string.kc_delete), { perform({
                 if (old.cli) repository.forgetTemporary()
                 store.remove(data.revision, old.id)
-            }, done) },
+            }) { done(it, false) } },
                 Modifier.fillMaxWidth(), variant = BtnVariant.Danger, enabled = !busy)
             DButton(stringResource(R.string.cancel), { deleting = false }, Modifier.fillMaxWidth(), variant = BtnVariant.Ghost, enabled = !busy)
             return
         }
-        if (!githubOnly) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilterChip(!cli, { cli = false }, { Text(stringResource(R.string.kc_site)) }, enabled = !busy && old == null)
-            FilterChip(cli, { cli = true }, { Text(stringResource(R.string.kc_cli)) }, enabled = !busy && old == null)
+        if (!githubOnly && old == null) {
+            ChoiceStrip(listOf(stringResource(R.string.kc_site), stringResource(R.string.kc_cli)),
+                if (cli) 1 else 0, Modifier.fillMaxWidth(), enabled = { !busy }) { cli = it == 1 }
+        } else {
+            Text(stringResource(if (cli) R.string.kc_cli else R.string.kc_site), style = DshType.s14m, color = Dsh.colors.labelSecondary)
         }
-        OutlinedTextField(label, { if (it.length <= 128 && it.none { ch -> ch.isISOControl() }) label = it }, Modifier.fillMaxWidth(),
-            enabled = !busy && !githubOnly, singleLine = true, label = { Text(stringResource(if (cli) R.string.kc_service else R.string.kc_domain)) })
-        OutlinedTextField(account, { if (it.length <= 256 && it.none { ch -> ch.isISOControl() }) account = it }, Modifier.fillMaxWidth(),
-            enabled = !busy, singleLine = true, label = { Text(stringResource(R.string.kc_account)) })
-        OutlinedTextField(secret, { text ->
+        SettingsField(label, { if (it.length <= 128 && it.none { ch -> ch.isISOControl() }) label = it },
+            stringResource(if (cli) R.string.kc_service else R.string.kc_domain), enabled = !busy && !githubOnly)
+        SettingsField(account, { if (it.length <= 256 && it.none { ch -> ch.isISOControl() }) account = it },
+            stringResource(R.string.kc_account), enabled = !busy)
+        SettingsField(secret, { text ->
             shown = null
             invalid = text.length > 8192 || text.any { it.isISOControl() }
             if (!invalid) secret = text
-        },
-            Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
-            label = { Text(stringResource(if (cli) R.string.kc_token else R.string.kc_password)) },
-            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+        }, stringResource(if (cli) R.string.kc_token else R.string.kc_password), enabled = !busy,
+            isError = invalid, secret = true, keyboardType = KeyboardType.Password)
         if (invalid) Text(stringResource(R.string.kc_invalid), color = Dsh.colors.error)
         if (old != null) Text(stringResource(R.string.kc_keep), style = DshType.xs13, color = Dsh.colors.labelSecondary)
         shown?.let { Text(it, Modifier.clearAndSetSemantics { }) }
@@ -310,9 +314,9 @@ class KeychainActivity : ComponentActivity() {
             perform({
                 if (old?.cli == true) repository.forgetTemporary()
                 store.save(data.revision, old?.id, isCli, name, user, value)
-            }, done)
+            }) { done(it, true) }
         }, Modifier.fillMaxWidth(), enabled = !busy && !invalid && label.isNotBlank() && (secret.isNotBlank() || old != null && secret.isEmpty()))
         if (old != null) DButton(stringResource(R.string.kc_delete), { shown = null; deleting = true },
-            Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !busy)
+            Modifier.fillMaxWidth(), variant = BtnVariant.Danger, enabled = !busy)
     }
 }

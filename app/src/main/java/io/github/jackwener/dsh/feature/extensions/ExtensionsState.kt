@@ -265,6 +265,7 @@ class MarketState(
 class SkillsState(private val client: ExtensionsClient, private val scope: CoroutineScope) {
     data class Import(
         val preview: SkillPreview? = null,
+        val retryLink: String? = null,
         val selected: Set<String> = emptySet(),
         val overwrite: Set<String> = emptySet(),
         val loading: Boolean = false,
@@ -308,7 +309,9 @@ class SkillsState(private val client: ExtensionsClient, private val scope: Corou
                 else Import(preview = p, selected = p.skills.filter { it.valid }.map { it.name }.toSet())
             } catch (e: ExtException) { Import(error = e.error) }
             if (_import.value !== pending) result.preview?.let { discard(it) }
-            else _import.value = result
+            else _import.value = if (result.error != null && input.startsWith("http", ignoreCase = true)) {
+                result.copy(retryLink = input)
+            } else result
         }
     }
 

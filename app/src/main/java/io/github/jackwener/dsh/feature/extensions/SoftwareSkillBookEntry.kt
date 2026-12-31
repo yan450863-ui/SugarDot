@@ -2,6 +2,8 @@ package io.github.jackwener.dsh.feature.extensions
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
@@ -29,9 +31,8 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.HDivider
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.Chevron
+import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.skills.BROWSER
@@ -110,7 +111,7 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
     var open by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     val title = stringResource(R.string.software_skill_book_title)
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp).clip(Radius.md).background(Dsh.colors.bgLayer1)) {
+    SettingsCard {
         SettingsRow(title, stringResource(R.string.software_skill_book_count, skillCopies.size + featureGuides.size),
             divider = false, onClick = { open = true }, trailing = {
                 DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
@@ -127,17 +128,20 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
         Column(Modifier.fillMaxWidth()) {
             if (saved.isNotEmpty()) {
                 SettingsGroupTitle(stringResource(R.string.saved_linux_tools))
-                saved.forEach { item ->
-                    SettingsRow(item.key, item.brief, onClick = {
+                saved.forEachIndexed { index, item ->
+                    SettingsRow(item.key, item.brief, divider = index > 0, onClick = {
                         expanded = if (expanded == item.key) null else item.key
-                    })
+                    }, trailing = { Chevron(open = expanded == item.key) })
                     if (expanded == item.key) Text(item.usage, Modifier.padding(14.dp),
                         style = DshType.s14, color = Dsh.colors.labelPrimary)
                 }
             }
             SettingsGroupTitle(stringResource(R.string.software_skill_feature_guides))
             featureGuides.forEachIndexed { index, (heading, body) ->
-                SettingsRow(stringResource(heading), stringResource(body), divider = index > 0)
+                val id = "guide:$heading"
+                SettingsRow(stringResource(heading), if (expanded == id) stringResource(body) else null,
+                    onClick = { expanded = if (expanded == id) null else id }, divider = index > 0,
+                    trailing = { Chevron(open = expanded == id) })
             }
         }
         Column {
@@ -150,8 +154,11 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
                     expanded = if (expanded == skill.id) null else skill.id
                 }, trailing = {
                     val switchLabel = stringResource(R.string.software_skill_switch, name)
-                    Column(Modifier.semantics { contentDescription = switchLabel }) {
-                        DSwitch(skill.id !in disabled, { vm.book.setEnabled(skill.id, it) })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Chevron(open = expanded == skill.id, modifier = Modifier.padding(end = 8.dp))
+                        Column(Modifier.semantics { contentDescription = switchLabel }) {
+                            DSwitch(skill.id !in disabled, { vm.book.setEnabled(skill.id, it) })
+                        }
                     }
                 })
                 if (expanded == skill.id) {
@@ -167,7 +174,7 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
             }.take(12)
             if (knownLoads.isEmpty()) {
                 Text(stringResource(R.string.software_skill_recent_empty), Modifier.padding(horizontal = 4.dp),
-                    style = DshType.xs13, color = Dsh.colors.labelTertiary)
+                    style = DshType.xs13, color = Dsh.colors.labelSecondary)
             }
             knownLoads.forEachIndexed { index, (skill, load) ->
                 if (index > 0) HDivider()

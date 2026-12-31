@@ -2,7 +2,7 @@ package io.github.jackwener.dsh.core.designsystem
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
@@ -10,6 +10,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,11 +40,11 @@ internal fun ThemeModeShortcut() {
     val context = LocalContext.current
     val dark = Dsh.colors.isDark
     val skin = LocalSkin.current
-    val label = stringResource(if (dark) R.string.skin_off else R.string.skin_on)
-    IconBtn(if (dark) R.drawable.dsw_light_outline else R.drawable.dsw_dark_outline,
-        { scope.launch { context.saveSkin(skin.copy(mode = if (dark) ThemeMode.Light else ThemeMode.Dark), skin) } },
-        contentDescription = label, enabled = LocalThemeLibrary.current != null,
-        size = 44.dp, iconSize = 20.dp, tint = Dsh.colors.labelPrimary)
+    val label = stringResource(R.string.overview_night)
+    val feedback = rememberFeedback()
+    NamedSwitch(label, dark, enabled = LocalThemeLibrary.current != null) { checked ->
+        scope.launch { context.saveSkin(skin.copy(mode = if (checked) ThemeMode.Dark else ThemeMode.Light), skin, feedback = feedback) }
+    }
 }
 
 private val walls = listOf(R.string.skin_gradient, R.string.skin_plain, R.string.skin_meadow, R.string.skin_lake,
@@ -56,18 +59,32 @@ private data class Edit(val skin: Skin, val image: Bitmap? = null)
 @Composable
 internal fun ThemeEditor(close: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
+    val feedback = rememberFeedback()
+    val context = LocalContext.current
+    if (LocalThemeLibrary.current == null) {
+        LaunchedEffect(Unit) { feedback.show(context.getString(R.string.skin_error), error = true); close() }
+        return
+    }
     Dialog({ if (!saving) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ThemeEditorContent(close, { saving = it })
+        CompositionLocalProvider(LocalFeedback provides null) {
+            FeedbackHost {
+                ThemeEditorContent(close, { saving = it }, onApplied = {
+                    feedback.show(context.getString(R.string.skin_saved))
+                    close()
+                })
+            }
+        }
     }
 }
 
 @Composable
-internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {}) {
+internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {}, onApplied: () -> Unit = close) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedback = rememberFeedback()
     val latest = LocalThemeLibrary.current
     if (latest == null) {
-        LaunchedEffect(Unit) { Toast.makeText(context, R.string.skin_error, Toast.LENGTH_SHORT).show(); close() }
+        LaunchedEffect(Unit) { close() }
         return
     }
     val book = remember { latest }
@@ -78,6 +95,9 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     val history = remember { mutableStateListOf<Edit>() }
     var panel by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    val listScroll = rememberScrollState()
+    val panelScroll = key(panel) { rememberScrollState() }
+    BackHandler(enabled = panel != 0) { if (!busy) panel = 0 }
     fun change(next: Edit) {
         if (next == draft || busy) return
         if (history.size >= 50) history.removeAt(0)
@@ -93,7 +113,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                 decodePreview(ImageDecoder.createSource(context.contentResolver, uri), 1800)
             }.getOrNull() }
             busy = false
-            if (bitmap == null) Toast.makeText(context, R.string.skin_failed, Toast.LENGTH_SHORT).show()
+            if (bitmap == null) feedback.show(context.getString(R.string.skin_failed), error = true)
             else {
                 history.removeAll { it.image != null }
                 change(Edit(skin.copy(wall = "photo", photo = "", boxed = true), bitmap))
@@ -108,7 +128,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                 Text(stringResource(R.string.skin_title), Modifier.weight(1f), style = DshType.l20)
                 IconBtn(R.drawable.dsw_refresh_outline, { draft = history.removeAt(history.lastIndex) }, enabled = !busy && history.isNotEmpty(),
                     contentDescription = stringResource(R.string.skin_undo))
-                Button({
+                DButton(stringResource(R.string.skin_apply), {
                     busy = true
                     saving(true)
                     scope.launch {
@@ -118,15 +138,15 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                             val name = generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }.first { it !in names }
                             skin.copy(id = UUID.randomUUID().toString(), name = name)
                         }
-                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image)
+                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image, feedback)
                         busy = false
                         saving(false)
-                        if (ok) close()
+                        if (ok) onApplied()
                     }
-                }, enabled = !busy) { Text(stringResource(R.string.skin_apply)) }
+                }, size = BtnSize.Sm, enabled = !busy)
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(if (panel == 0) listScroll else panelScroll).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SkinPreview(skin, draft.image, Modifier.fillMaxWidth().heightIn(min = 235.dp), editor = true)
                 if (panel == 0) {
                     ThemeStrip(themePresets.keys.map(book::get), skin.id) { change(Edit(it)) }
@@ -134,39 +154,42 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                         Text(stringResource(R.string.skin_mine), style = DshType.base16m)
                         ThemeStrip(book.personal.values.toList(), skin.id) { change(Edit(it)) }
                     }
-                    Row(Modifier.fillMaxWidth().background(Dsh.colors.bgLayer1, Radius.lg).padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.overview_night), Modifier.weight(1f), style = DshType.s14m)
-                        Box(Modifier.fillMaxWidth(.72f)) {
-                            ChoiceChips(listOf(R.string.theme_system, R.string.skin_disabled, R.string.skin_enabled), skin.mode.ordinal) {
-                                modify(skin.copy(mode = ThemeMode.entries[it]))
-                            }
-                        }
-                    }
+                    Text(stringResource(R.string.overview_night), style = DshType.s14m, color = Dsh.colors.labelSecondary)
+                    ChoiceStrip(listOf(stringResource(R.string.theme_system), stringResource(R.string.skin_disabled),
+                        stringResource(R.string.skin_enabled)), skin.mode.ordinal, Modifier.fillMaxWidth(), compact = true,
+                        weights = listOf(1.6f, 1f, 1f)) { modify(skin.copy(mode = ThemeMode.entries[it])) }
                     Text(stringResource(R.string.skin_custom), style = DshType.s14m, color = Dsh.colors.labelSecondary)
-                    sections.forEach { item ->
-                        Row(Modifier.fillMaxWidth().clip(Radius.lg).background(Dsh.colors.bgLayer1).clickable { panel = item }.padding(16.dp)) {
-                            Text(stringResource(item), Modifier.weight(1f))
-                            when (item) {
-                                R.string.skin_wall -> if (skin.wall == "photo") Box(Modifier.size(32.dp).clip(Radius.sm)) {
-                                    SkinBackdrop(skin, skin.mode.useDarkPalette(isSystemInDarkTheme()), draft.image, 120)
-                                } else Text(stringResource(walls[themeWalls.indexOf(skin.wall)]), color = Dsh.colors.labelSecondary)
-                                R.string.skin_accent -> Box(Modifier.size(22.dp).background(skin.accent.skinColor(), CircleShape))
-                                R.string.skin_bubble -> Text(stringResource(if (skin.boxed) R.string.skin_boxed else R.string.skin_single) + " · " + skin.radius)
-                                R.string.skin_corner -> Text(skin.corner.toString())
-                                R.string.skin_text -> Text("${skin.size} · ${skin.leading}%")
+                    SettingsCard {
+                        sections.forEachIndexed { index, item ->
+                            val value = when (item) {
+                                R.string.skin_wall -> if (skin.wall == "photo") stringResource(R.string.skin_custom_photo) else stringResource(walls[themeWalls.indexOf(skin.wall)])
+                                R.string.skin_accent -> skin.accent
+                                R.string.skin_bubble -> stringResource(if (skin.boxed) R.string.skin_boxed else R.string.skin_single) + " · " + skin.radius
+                                R.string.skin_corner -> skin.corner.toString()
+                                else -> "${skin.size} · ${skin.leading}%"
                             }
-                            Text("   ›", color = Dsh.colors.labelSecondary)
+                            SettingsRow(stringResource(item), value, onClick = { panel = item }, divider = index > 0) {
+                                if (item == R.string.skin_wall && skin.wall == "photo") {
+                                    Box(Modifier.size(32.dp).clip(Radius.sm)) {
+                                        SkinBackdrop(skin, skin.mode.useDarkPalette(isSystemInDarkTheme()), draft.image, 120)
+                                    }
+                                }
+                                if (item == R.string.skin_accent) Box(Modifier.size(22.dp).background(skin.accent.skinColor(), CircleShape)
+                                    .border(Hairline, Dsh.colors.borderL3, CircleShape))
+                                DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
+                            }
                         }
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(panel), Modifier.weight(1f), style = DshType.base16m)
-                        TextButton({ panel = 0 }, enabled = !busy) { Text(stringResource(R.string.skin_done)) }
+                        DButton(stringResource(R.string.skin_done), { panel = 0 }, enabled = !busy, variant = BtnVariant.Ghost)
                     }
                     when (panel) {
                         R.string.skin_wall -> {
-                            OutlinedButton({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, enabled = !busy) { Text(stringResource(R.string.skin_photo)) }
+                            DButton(stringResource(R.string.skin_photo), {
+                                picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                            }, variant = BtnVariant.Outline, enabled = !busy)
                             ChoiceChips(walls.dropLast(1), themeWalls.indexOf(skin.wall)) { modify(skin.copy(wall = themeWalls[it])) }
                             if (skin.wall in listOf("plain", "glow")) ColorChoices(skin.base) { modify(skin.copy(base = it)) }
                             RangeRow(R.string.skin_opacity, skin.opacity, 0..100) { modify(skin.copy(opacity = it)) }
@@ -197,18 +220,21 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
 @Composable
 private fun ThemeStrip(skins: List<Skin>, active: String, select: (Skin) -> Unit) {
     val width = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 48) / 5).coerceIn(62, 90)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         items(skins, key = { it.id }) { item ->
             val dark = item.mode.useDarkPalette(isSystemInDarkTheme())
-            Column(Modifier.width(width.dp).clip(Radius.lg).clickable { select(item) }.padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(width.dp).clip(Radius.lg)
+                .selectable(item.id == active, role = Role.RadioButton) { select(item) }.padding(2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height(78.dp).clip(Radius.lg).border(if (item.id == active) 3.dp else Hairline,
                     if (item.id == active) Dsh.colors.brandPrimary else Dsh.colors.borderL2, Radius.lg)) {
                     SkinBackdrop(item, dark, edge = 240)
                     if (item.id == "glow") DIcon(R.drawable.sugar_mascot, Modifier.align(Alignment.Center), 36.dp, androidx.compose.ui.graphics.Color.Unspecified)
-                    if (item.id == active) Text("✓", Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Dsh.colors.brandPrimary, CircleShape).padding(horizontal = 5.dp),
-                        color = Dsh.colors.labelOnPrimary, style = DshType.s14m)
                 }
-                Text(item.label(), Modifier.padding(4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = DshType.xs13m)
+                Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (item.id == active) DIcon(R.drawable.dsw_check_outline, size = 14.dp, tint = Dsh.colors.actionInk)
+                    Text(item.label(), maxLines = 2, overflow = TextOverflow.Ellipsis, style = DshType.xs13m)
+                }
             }
         }
     }
@@ -216,17 +242,27 @@ private fun ThemeStrip(skins: List<Skin>, active: String, select: (Skin) -> Unit
 
 @Composable
 private fun ChoiceChips(labels: List<Int>, selected: Int, set: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEachIndexed { i, res -> FilterChip(i == selected, { set(i) }, { Text(stringResource(res)) }) }
+    val names = labels.map { stringResource(it) }
+    if (labels.size <= 3) {
+        ChoiceStrip(names, selected, Modifier.fillMaxWidth(), compact = true, onSelect = set)
+    } else {
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            names.forEachIndexed { i, name ->
+                Text(name, Modifier.choiceTile(i == selected) { set(i) }.padding(horizontal = 12.dp, vertical = 14.dp),
+                    style = DshType.s14m, color = if (i == selected) Dsh.colors.selectedInk else Dsh.colors.labelPrimary)
+            }
+        }
     }
 }
 
 @Composable
 private fun ColorChoices(value: String, set: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
         listOf("#303e57", "#425edd", "#29704b", "#226099", "#b44669", "#bca9ff", "#ffe5db", "#deefd7", "#e9e3fb", "#ffffff").forEach { hex ->
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable { set(hex) }.semantics { contentDescription = hex }
-                .padding(5.dp).background(hex.skinColor(), CircleShape).border(if (value == hex) 3.dp else Hairline, Dsh.colors.labelPrimary, CircleShape))
+            val selected = value.equals(hex, ignoreCase = true)
+            Box(Modifier.size(48.dp).clip(CircleShape).selectable(selected, role = Role.RadioButton) { set(hex) }
+                .semantics { contentDescription = hex }
+                .padding(5.dp).background(hex.skinColor(), CircleShape).border(if (selected) 3.dp else Hairline, Dsh.colors.labelPrimary, CircleShape))
         }
     }
     var hex by remember(value) { mutableStateOf(value) }
@@ -236,6 +272,11 @@ private fun ColorChoices(value: String, set: (String) -> Unit) {
 @Composable
 private fun RangeRow(label: Int, value: Int, range: IntRange, set: (Int) -> Unit) {
     val title = stringResource(label)
-    Text("$title   $value", style = DshType.s14m)
-    Slider(value.toFloat(), { set(it.roundToInt()) }, Modifier.semantics { contentDescription = title }, valueRange = range.first.toFloat()..range.last.toFloat())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, Modifier.weight(1f), style = DshType.s14m)
+        Text(if (label == R.string.skin_leading || label == R.string.skin_opacity) "$value%" else value.toString(),
+            style = DshType.s14m, color = Dsh.colors.labelSecondary)
+    }
+    DSlider(value.toFloat(), { set(it.roundToInt()) }, Modifier.semantics { contentDescription = title },
+        valueRange = range.first.toFloat()..range.last.toFloat())
 }

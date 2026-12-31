@@ -3,19 +3,16 @@ package io.github.jackwener.dsh.feature.runtime
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -54,21 +51,28 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
         SettingsPage(stringResource(R.string.overview_install), dismiss, actions = {
-            val title = stringResource(R.string.module_import)
-            Row(Modifier.heightIn(min = 48.dp).pressable({ picker.launch(arrayOf("*/*")) }, Radius.lg,
-                enabled = editable).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val color = if (editable) Dsh.colors.info else Dsh.colors.labelCaption
-                DIcon(R.drawable.dsw_upload_outline, size = 17.dp, tint = color)
-                Text(title, style = DshType.s14m, color = color)
-            }
+            DButton(stringResource(R.string.module_import), { picker.launch(arrayOf("*/*")) },
+                variant = BtnVariant.Ghost, size = BtnSize.Sm, icon = R.drawable.dsw_upload_outline, enabled = editable)
         }) {
-            val feedback = LocalFeedback.current
-            LaunchedEffect(state.notice) {
-                state.notice?.let { feedback?.show(it.text, it.failure); viewModel.consume(it) }
+            val feedback = rememberFeedback()
+            var failure by rememberSaveable { mutableStateOf<String?>(null) }
+            LaunchedEffect(state.notice, state.busy) {
+                if (state.busy) failure = null
+                state.notice?.let { notice ->
+                    failure = notice.text.takeIf { notice.failure }
+                    feedback.show(notice.text, error = notice.failure)
+                    viewModel.consume(notice)
+                }
             }
-            Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BuiltinSearchCard()
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                BuiltinSearchCard(initiallyExpanded = false)
+                failure?.let { message ->
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(message, style = DshType.s14, color = Dsh.colors.error)
+                    }
+                }
+                if (state.status.isNotBlank()) ModuleProgress(state, viewModel::cancelDownload)
+                else if (active > 0) Text(stringResource(R.string.module_busy), style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 if (!state.checked) {
                     LinearProgressIndicator(Modifier.fillMaxWidth(), color = Dsh.colors.info)
                     return@Column
@@ -102,8 +106,6 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                     action = card.action, canInstall = editable && linux, onInstall = viewModel::android,
                     removable = card.remove != null, canRemove = editable,
                     onRemove = { viewModel.requestRemoval(Module.Android) }, signing = true)
-                if (state.status.isNotBlank()) ModuleProgress(state, viewModel::cancelDownload)
-                else if (active > 0) Text(stringResource(R.string.module_busy), style = DshType.xs13, color = Dsh.colors.labelSecondary)
             }
             state.confirm?.takeUnless { state.busy }?.let { action ->
                 ModuleConfirmation(action, state, { viewModel.accept(action) }, viewModel::dismissConfirmation)
@@ -112,52 +114,34 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModuleCard(title: String, icon: Int, detail: String, checked: Boolean, canSwitch: Boolean,
     onChange: (Boolean) -> Unit, action: Int, canInstall: Boolean, onInstall: () -> Unit,
     removable: Boolean, canRemove: Boolean, onRemove: () -> Unit, signing: Boolean = false) {
-    var expanded by remember { mutableStateOf(false) }
     SettingsCard {
-        SettingsRow(title, detail, onClick = if (signing) ({ expanded = !expanded }) else null,
-            divider = false, leading = { ModuleIcon(icon) }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-            if (signing) DIcon(if (expanded) R.drawable.dsw_chevron_up_outline else R.drawable.dsw_chevron_down_outline,
-                Modifier.padding(end = 6.dp), size = 15.dp, tint = Dsh.colors.labelSecondary)
-            Box(Modifier.semantics(mergeDescendants = true) { contentDescription = title }) {
-                DSwitch(checked, onChange, canSwitch)
-            }
-            }
+        SettingsRow(title, detail, divider = false, leading = { ModuleIcon(icon) }) {
+            NamedSwitch(title, checked, canSwitch, onChange)
         }
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            if (removable) ModuleActionButton(stringResource(R.string.module_uninstall), canRemove, false, onRemove)
-            ModuleActionButton(stringResource(action), canInstall, true, onInstall)
+        FlowRow(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (signing) ReleaseSigningEntry()
+            if (removable) DButton(stringResource(R.string.module_uninstall), onRemove,
+                variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = canRemove)
+            DButton(stringResource(action), onInstall, size = BtnSize.Sm, enabled = canInstall)
         }
-        if (signing && expanded) Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) { ReleaseSigningEntry() }
     }
 }
 
 @Composable
 internal fun ModuleIcon(icon: Int) {
     val c = Dsh.colors
-    val tone = when (icon) {
-        R.drawable.dsw_code_outline -> c.kindTools
-        R.drawable.dsw_globe_outline -> c.info
-        else -> c.success
-    }
-    Box(Modifier.size(38.dp).background(tone.copy(alpha = .12f), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
-        DIcon(icon, size = 21.dp, tint = tone)
-    }
-}
-
-@Composable
-private fun ModuleActionButton(title: String, enabled: Boolean, primary: Boolean, click: () -> Unit) {
-    val c = Dsh.colors
-    Box(Modifier.heightIn(min = 48.dp).pressable(click, Radius.lg, enabled), contentAlignment = Alignment.Center) {
-        Text(title, Modifier.background(if (primary) c.info.copy(alpha = if (enabled) .12f else .055f) else c.bgLayer1,
-            RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 7.dp), style = DshType.s14m,
-            color = if (!enabled) c.labelCaption else if (primary) c.info else c.labelSecondary)
-    }
+    SettingsRowIcon(icon, when (icon) {
+        R.drawable.dsw_code_outline -> c.selectedInk
+        R.drawable.dsw_globe_outline -> c.actionInk
+        else -> c.positiveInk
+    })
 }
 
 @Composable
@@ -198,7 +182,7 @@ private fun ModuleConfirmation(action: ModuleAction, state: LinuxSetupState, acc
                 Text(stringResource(R.string.module_kit_size, Formatter.formatShortFileSize(context, action.plan.size)), style = DshType.s14)
                 Text(stringResource(R.string.module_sdk_terms), Modifier.pressable({
                     runCatching { uri.openUri(terms) }.onFailure { trouble.value = true }
-                }).padding(vertical = 10.dp), color = Dsh.colors.info, style = DshType.s14m)
+                }).padding(vertical = 10.dp), color = Dsh.colors.actionInk, style = DshType.s14m)
                 if (trouble.value) androidx.compose.foundation.text.selection.SelectionContainer { Text(terms, style = DshType.xs13) }
             }
         }
