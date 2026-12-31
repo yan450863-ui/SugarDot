@@ -5,6 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextInputTest {
+    @Test fun onlyProvenUnchangedContentAllowsAnotherMethod() {
+        assertTrue(TextInput.canFallback("草", "草稿", "草"))
+        assertFalse(TextInput.canFallback("草", "草稿", "草稿"))
+        assertFalse(TextInput.canFallback("", "草稿", "草"))
+        assertFalse(TextInput.canFallback("草", "草稿", ""))
+        assertFalse(TextInput.canFallback("", "草稿", null))
+        assertFalse(TextInput.canFallback(null, "草稿", null))
+        assertFalse(TextInput.canFallback("草稿", "草稿", "草稿"))
+    }
+
     @Test fun readBackMismatchIsReported() {
         assertFalse(TextInput.differs("hello world", "hello world"))
         // Formatting the field adds is not a mismatch.

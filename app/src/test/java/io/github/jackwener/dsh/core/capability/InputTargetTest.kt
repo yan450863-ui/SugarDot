@@ -1,0 +1,162 @@
+package io.github.jackwener.dsh.core.capability
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.Point
+import android.graphics.Rect
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.core.platform.DeviceShell
+import io.github.jackwener.dsh.core.platform.ShellAccess
+import io.github.jackwener.dsh.core.platform.ShizukuShell
+import io.github.jackwener.dsh.core.platform.adb.LocalAdb
+import io.github.jackwener.dsh.service.DshAccessibilityService
+import io.github.jackwener.dsh.service.ScreenSnapshot
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [36])
+class InputTargetTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val pkg = "com.tencent.mm"
+    private fun node(label: String = "", left: Int = 100) = AccessibilityNodeInfo.obtain(View(app)).apply {
+        packageName = pkg
+        isEditable = label.isEmpty()
+        isEnabled = true
+        isVisibleToUser = true
+        isClickable = true
+        text = label
+        setBoundsInScreen(Rect(left, 500, left + 100, 560))
+    }
+
+    private fun page(vararg nodes: AccessibilityNodeInfo) = ScreenSnapshot(7, nodes.first().packageName.toString(),
+        nodes.map { UiElement("View", null, null, null, 0, 0) }, nodes.toList(), nodes.first().windowId)
+
+    @Test fun soleFocusedAndExplicitTargets() {
+        val a = node()
+        val b = node(left = 250)
+        assertSame(a, (page(a).inputTarget(app.packageName) as InputTarget.Editor).node)
+        assertEquals(InputTarget.Ambiguous, page(a, b).inputTarget(app.packageName))
+        b.isFocused = true
+        assertSame(b, (page(a, b).inputTarget(app.packageName) as InputTarget.Editor).node)
+        assertSame(a, (page(a, b).inputTarget(app.packageName, a) as InputTarget.Editor).node)
+        assertEquals(InputTarget.Missing, page(a, b).inputTarget(app.packageName, node("发送")))
+    }
+
+    @Test fun ocrMustBeInsideExactlyOneEditor() {
+        val a = node()
+        val b = node(left = 150)
+        fun at(x: Int) = page(a, b).inputTarget(app.packageName, ocr = Point(x, 520))
+        assertSame(a, (at(100) as InputTarget.Editor).node)
+        assertEquals(InputTarget.Ambiguous, at(150))
+        assertSame(b, (at(200) as InputTarget.Editor).node)
+        assertEquals(InputTarget.Missing, at(250))
+    }
+
+    @Test fun disabledForeignAndOwnAppAreExcluded() {
+        val a = node().apply { isEnabled = false }
+        val b = node().apply { packageName = "another.app" }
+        assertEquals(InputTarget.Missing, page(a, b).inputTarget(app.packageName))
+        assertEquals(InputTarget.WindowChanged, page(a).inputTarget(pkg))
+        assertEquals(InputTarget.WindowChanged, ScreenSnapshot(7, pkg, emptyList(), emptyList()).inputTarget(app.packageName))
+        assertEquals(InputTarget.WindowChanged, page(node().apply { packageName = "com.android.systemui" }).inputTarget(app.packageName))
+        a.isEnabled = true
+        a.isPassword = true
+        assertTrue((page(a).inputTarget(app.packageName) as InputTarget.Editor).node.isPassword)
+    }
+
+    @Test fun wechatRequiresVoiceAndOneAlignedKeyboardButton() {
+        val voice = node("可按住转文字")
+        val key = node("键盘", 0)
+        fun choose(vararg buttons: AccessibilityNodeInfo) = page(voice, *buttons).inputTarget(app.packageName)
+        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
+        voice.text = "按住转文字"
+        assertEquals(InputTarget.Voice, choose())
+        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
+        voice.text = "按住 说话"
+        assertEquals(InputTarget.Voice, choose(node("发送", 0)))
+        assertEquals(InputTarget.Voice, choose(key, node("切换键盘", 0)))
+        assertEquals(InputTarget.Voice, choose(node("键盘", 300)))
+        key.isClickable = false
+        assertEquals(InputTarget.Voice, choose(key))
+        key.isClickable = true
+        voice.packageName = "another.app"
+        key.packageName = "another.app"
+        assertEquals(InputTarget.Missing, choose(key))
+    }
+
+    private fun withEditor(displayId: Int = 7, check: suspend (TextInput, DshAccessibilityService, AccessibilityNodeInfo) -> Unit) = runBlocking {
+        val service = DshAccessibilityService()
+        ReflectionHelpers.setField(service, "mBase", app)
+        val editor = node()
+        val window = AccessibilityWindowInfo.obtain()
+        shadowOf(window).apply {
+            setId(41)
+            setDisplayId(displayId)
+            setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+            setRoot(editor)
+        }
+        shadowOf(editor).setAccessibilityWindowInfo(window)
+        shadowOf(service).setWindowsOnDisplay(displayId, listOf(window))
+        val input = TextInput(app, DeviceShell(ShizukuShell(app, ShellAccess(app)), LocalAdb(app)))
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", "前台"))
+        var clipChanges = 0
+        clipboard.addPrimaryClipChangedListener { clipChanges++ }
+        ReflectionHelpers.setStaticField(DshAccessibilityService::class.java, "instance", service)
+        try {
+            check(input, service, editor)
+            assertEquals(0, clipChanges)
+            assertEquals("前台", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        } finally {
+            ReflectionHelpers.setStaticField(DshAccessibilityService::class.java, "instance", null)
+        }
+    }
+
+    @Test fun agentDisplayWritesDraftWithoutFocusPasteOrKeys() = withEditor { input, service, editor ->
+        shadowOf(editor).setOnPerformActionListener { action, args ->
+            assertEquals(AccessibilityNodeInfo.ACTION_SET_TEXT, action)
+            editor.text = args.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+            true
+        }
+        assertEquals("测试🌿", input.type(service, editor, "测试🌿", false, 7)?.fieldText)
+        assertEquals("测试🌿\n第二行", input.type(service, editor, "\n第二行", true, 7)?.fieldText)
+        shadowOf(editor).setOnPerformActionListener { _, _ -> false }
+        assertNull(input.type(service, editor, "abc", false, 7))
+        assertNull(input.type(service, editor, "中文", false, 7))
+        editor.isPassword = true
+        assertNull(input.type(service, editor, "private", false, 7))
+        assertEquals(List(4) { AccessibilityNodeInfo.ACTION_SET_TEXT }, shadowOf(editor).performedActions)
+    }
+
+    @Test fun acceptedButUnchangedOnAgentDisplayNeverRetries() = withEditor { input, service, editor ->
+        editor.text = "旧"
+        shadowOf(editor).setOnPerformActionListener { _, _ -> true }
+        assertEquals("unchanged", input.type(service, editor, "旧", false, 7)?.method)
+        val result = requireNotNull(input.type(service, editor, "草稿", false, 7))
+        assertEquals("旧", result.fieldText)
+        assertFalse(TextInput.exactReadback("草稿", result.fieldText))
+        assertEquals(listOf(AccessibilityNodeInfo.ACTION_SET_TEXT), shadowOf(editor).performedActions)
+    }
+
+    @Test fun partialWritesStopOnBothDisplays() {
+        for (display in listOf(7, 0)) withEditor(display) { input, service, editor ->
+            editor.text = "旧"
+            shadowOf(editor).setOnPerformActionListener { _, _ -> editor.text = "草"; true }
+            val result = requireNotNull(input.type(service, editor, "草稿", false, display))
+            assertNull(result.fieldText)
+            assertEquals("草", editor.text.toString())
+            assertEquals(listOf(AccessibilityNodeInfo.ACTION_SET_TEXT), shadowOf(editor).performedActions)
+        }
+    }
+}

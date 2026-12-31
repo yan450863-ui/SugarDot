@@ -15,6 +15,7 @@ import io.github.jackwener.dsh.core.capability.SendCheck
 import io.github.jackwener.dsh.core.engine.EngineCalls
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -42,6 +43,8 @@ import io.github.jackwener.dsh.service.TeachingSteps
 import io.github.jackwener.dsh.core.capability.SugarDive
 import io.github.jackwener.dsh.core.capability.Frame
 import io.github.jackwener.dsh.core.capability.InvalidArgsException
+import io.github.jackwener.dsh.core.capability.InputTarget
+import io.github.jackwener.dsh.core.capability.inputTarget
 import io.github.jackwener.dsh.core.capability.LimitNotice
 import io.github.jackwener.dsh.core.capability.OcrLine
 import io.github.jackwener.dsh.core.capability.OutwardAction
@@ -759,31 +762,56 @@ class ScreenTools @Inject constructor(
         object : ScreenTool("screen_type", Risk.write, true,
             "Replace or append draft text. Never send chat by Enter. Search requires verified field and exact readback.", {
                 string("text", "", required = true)
-                string("node", "Editor ID, default focused")
+                string("node", "Editor ID or OCR ID inside one editor. Defaults to focused or sole editor.")
                 bool("append", "")
                 bool("submit", "Search only, default false")
             }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val d = t.displayId
-                val r = read(call, d)
+                val service = svc()
+                var r = observed(call, service.snapshot(d))
                 val hit = locate(call, d, args.only("node"), r)
                 val text = args.reqStr("text")
                 val append = args.bool("append") == true
-                if (hit != null && hit.node == null) return ToolResult.error("no_focus",
-                    "A text recognition id cannot identify an editable field. Use a native input id or focus the field first.")
-                val focused = if (hit == null) focusedInput(d, r) else null
-                val target = hit?.node ?: focused ?: return ToolResult.error("no_focus",
-                    "No verified editor has focus. Tap the field first or pass its native node id.")
-                if (target.windowId != r.frame.windowId || target.packageName?.toString() != r.frame.packageName ||
-                        !target.isEditable || !target.isEnabled || !target.isVisibleToUser)
-                    return ToolResult.error("no_focus", "The original editor is no longer active. Re-read the current window.")
+                val point = hit?.takeIf { it.node == null }?.let { Point(it.x, it.y) }
+                var choice = r.snap.inputTarget(context.packageName, hit?.node, point)
+                fun voiceMode() = ToolResult.error("voice_mode", "Cannot safely switch WeChat to text input. Ask the user to select keyboard mode. Do not tap by coordinates.")
+                fun changed() = ToolResult.error("input_window_changed", "Target window not confirmed. Read the intended app again before typing.")
+                if (choice is InputTarget.Keyboard) {
+                    // Switching modes can summon the user's keyboard on a shared-focus display.
+                    if (t.agent && !agent.canSwitchKeyboard(call.sessionId, d)) return voiceMode()
+                    val original = r.snap
+                    val fresh = service.snapshot(d).inputTarget(context.packageName, hit?.node, point)
+                    EngineCalls.ensureCallActive()
+                    if (t.agent && (agent.userTookOver(call.sessionId) || agent.current(call.sessionId) != d)) return changed()
+                    if (fresh !is InputTarget.Keyboard || fresh.node != choice.node || service !== DshAccessibilityService.instance ||
+                        !fresh.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return voiceMode()
+                    val next = DiveWait(service.diveSignals).until(450, 150, { service.snapshot(d) }) {
+                        it.windowId != original.windowId || it.packageName != original.packageName || it.nodes.any { node -> node.isEditable }
+                    }
+                    if (next.windowId != original.windowId || next.packageName != original.packageName ||
+                        service !== DshAccessibilityService.instance || t.agent && agent.userTookOver(call.sessionId)) return changed()
+                    r = observed(call, next)
+                    choice = next.inputTarget(context.packageName)
+                    if (choice is InputTarget.Missing) return voiceMode()
+                }
+                val target = when (choice) {
+                    is InputTarget.Editor -> choice.node
+                    InputTarget.WindowChanged -> return changed()
+                    InputTarget.Ambiguous -> return ToolResult.error("ambiguous_input", "Multiple editors match. Read the screen and pass one native editor ID.")
+                    InputTarget.Missing -> return ToolResult.error("no_editor", "No matching native editor. Check text mode and the editor ID. Do not paste or type blindly.")
+                    else -> return voiceMode()
+                }
                 if (target.isPassword) return takeover(call, t, name, "请亲自填写密码", "login")
                 val submit = args.bool("submit") == true
                 // Capture the original field metadata before TextInput refreshes or changes the node.
                 val search = target.takeIf { submit && r.allowsKeyboard(it, searchOnly = true) }
                 val before = TextInput.shownText(target)
-                val out = textInput.type(svc(), target, text, append, d)
-                    ?: return ToolResult.error("input_failed", "Could not confirm the intended editor. Read the current draft before any further input.")
+                EngineCalls.ensureCallActive()
+                if (t.agent && (agent.userTookOver(call.sessionId) || agent.current(call.sessionId) != d)) return changed()
+                val out = textInput.type(service, target, text, append, d)
+                    ?: return if (t.agent) ToolResult.error("isolated_input_unavailable", "Cannot confirm isolated node input. Check the draft. Do not use shell keys, clipboard or the main screen.")
+                    else ToolResult.error("input_failed", "Could not confirm the intended editor. Read the current draft before any further input.")
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
                 val shown = out.fieldText
                 val expected = if (append) before?.plus(text) else text

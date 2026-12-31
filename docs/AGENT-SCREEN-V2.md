@@ -35,7 +35,7 @@
     - 诊断信息：`agent screen: degraded (untrusted display: no ADD_TRUSTED_DISPLAY, SDK 31)`；全部失败时 `unsupported (…)`，原因在 `agent screen last failure`。“诊断”和设置项说明里写明限制。
     - 仍然可用：`am start --display`（shell 有 `INTERNAL_SYSTEM_WINDOW`）、`input -d` 注入、截帧、`ACTION_SET_TEXT` 输入。
     - 限制：
-      - 输入法策略固定为“回退到主屏”（`setDisplayImePolicy` 对不受信任的屏会被拒，不再调用）：后台屏上的输入框获得焦点时，键盘会弹在用户屏幕上。输入文字本身不依赖键盘（`ACTION_SET_TEXT` / `input -d text`）。
+      - 不受信任的后台屏采用“回退到主屏”的输入法策略，应用自行请求焦点时可能在主屏弹出键盘。所有后台屏的 `screen_type` 只通过 `ACTION_SET_TEXT` 写入并核验，不请求焦点、不点击编辑框、不调用输入法、`input -d text` 或剪贴板。微信语音栏切换是单独的按钮操作，仅在受信任、具备独立焦点且 `getDisplayImePolicy` 确认为 LOCAL 时允许。旧服务或系统无法确认策略时保留语音模式。
       - 不受信任的屏只允许 `allowEmbedded` 的 Activity 由别的 App 启动上去：App 内跳到另一个 App（付款、分享）时，新 App 会落在主屏，由“跨 App 跳转回收”挪回（`moveRootTaskToDisplay` 在个别 ROM 上可能被拒，此时留在主屏）。
       - 没有独立的显示组 / 电源组：后台屏跟随主屏亮灭，不加专用唤醒锁；主屏熄灭时后台屏的调用返回 `agent_display_off`（与 Android 12 及以下相同），亮屏后恢复；“熄屏后重建”只在主屏亮着时做。
       - 没有独立焦点（`OWN_FOCUS` 需要受信任的屏）；没有系统栏；禁止截屏（`FLAG_SECURE`）的页面照旧是黑的，走接管。

@@ -28,6 +28,8 @@ interface IShellService {
     int displayFlags(int displayId) = 19;
     /** Why this device refuses trusted virtual displays to shell (remembered per boot and build), or null when not known to. */
     String trustedDisplayDenied() = 20;
+    /** True only when the system confirms the keyboard stays on this agent display. */
+    boolean hasLocalIme(int displayId) = 21;
 
     // ---- Android/data and Android/obb for FileTools (ShellFiles): java.io in this process, no shell strings.
     // Failures throw IllegalStateException / IllegalArgumentException with "<Exception>: <message>".

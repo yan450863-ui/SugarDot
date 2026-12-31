@@ -118,6 +118,15 @@ class ShellUserService : IShellService.Stub() {
 
     override fun displayFlags(displayId: Int): Int = synchronized(displays) { displays[displayId]?.flags } ?: -1
 
+    @SuppressLint("PrivateApi")
+    override fun hasLocalIme(displayId: Int): Boolean {
+        if (displayFlags(displayId) < 0 || Build.VERSION.SDK_INT < 31) return false
+        return runCatching {
+            val wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null)!!
+            wm.javaClass.getMethod("getDisplayImePolicy", Int::class.java).invoke(wm, displayId) == 0 // LOCAL
+        }.getOrDefault(false)
+    }
+
     override fun trustedDisplayDenied(): String? = trustedDenial.reason()
 
     override fun wakeDisplay(displayId: Int): Boolean {
