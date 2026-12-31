@@ -7,12 +7,8 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICAT
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
 import android.content.Context
-import io.github.jackwener.dsh.core.capability.VisualChat
 import io.github.jackwener.dsh.core.capability.CaptureArea
 import io.github.jackwener.dsh.core.capability.ScreenDecision
-import io.github.jackwener.dsh.core.capability.DirectMessage
-import io.github.jackwener.dsh.core.capability.NativeSendButton
-import io.github.jackwener.dsh.core.capability.SendCheck
 import io.github.jackwener.dsh.core.engine.EngineCalls
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -160,7 +156,7 @@ class ScreenTools @Inject constructor(
         var cur: AccessibilityNodeInfo? = n
         repeat(6) {
             val node = cur ?: return null
-            if (node.isClickable) return node
+            if (node.isClickable || node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) return node
             cur = node.parent
         }
         return null
@@ -241,7 +237,11 @@ class ScreenTools @Inject constructor(
         val service = svc()
         fun connection() = BackgroundIme.current(service)?.takeIf { it.owner == owner }
         connection()?.let { return action(it) }
-        if (owner.display == Display.DEFAULT_DISPLAY || service.windows.any {
+        if (owner.display == Display.DEFAULT_DISPLAY) {
+            val ime = DiveWait(service.diveSignals).until(600, 60, ::connection) { it != null }
+            return ime?.let { action(it) }
+        }
+        if (service.windows.any {
                 it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
             } || service.snapshot().nodes.any { it.isEditable && it.isFocused }) return null
         return agent.withEditorFocus(call.sessionId, owner.display) {
@@ -253,9 +253,8 @@ class ScreenTools @Inject constructor(
     }
 
     @androidx.annotation.RequiresApi(34)
-    private suspend fun activateComposer(call: CallContext, owner: BackgroundIme.Owner, field: OcrLine): Boolean {
+    private suspend fun activateEditor(owner: BackgroundIme.Owner): Boolean {
         val d = owner.display
-        if (!agent.gesture(call.sessionId, d, field.x, field.y)) return false
         val service = svc()
         if (DiveWait(service.diveSignals).until(220, 50, { BackgroundIme.current(service)?.owner }) { it == owner } == owner) return true
         // Android may keep the old input client when both displays retain window focus.
@@ -443,12 +442,6 @@ class ScreenTools @Inject constructor(
 
     private suspend fun shellKey(code: Int, d: Int): Boolean = shizuku.available() && shizuku.exec("input -d $d keyevent $code").code == 0
 
-    /** An element (or recognized text line) the model referred to by id or text. */
-    private suspend fun recognize(t: ScreenTarget): List<OcrLine> {
-        val bitmap = screenshot(t) ?: return emptyList()
-        return try { if (isBlank(bitmap)) emptyList() else ocr.read(bitmap) } finally { bitmap.recycle() }
-    }
-
     private suspend fun touch(call: CallContext, t: ScreenTarget, x: Int, y: Int,
                               toX: Int = x, toY: Int = y, duration: Int = 0): Boolean {
         EngineCalls.ensureCallActive()
@@ -490,8 +483,7 @@ class ScreenTools @Inject constructor(
         val els = r.frame.elements
         val targets = SugarDive.candidates(els, text) { i ->
             val node = r.snap.nodes[i]
-            if (ScreenDecision.plainSend(els[i].label)) NativeSendButton.owner(node) ?: node
-            else clickable(node) ?: node
+            clickable(node) ?: node
         }
         if (targets.size > 1) {
             val ids = targets.take(6).joinToString { r.frame.ids[it] }
@@ -517,9 +509,8 @@ class ScreenTools @Inject constructor(
         ?.takeIf { hypot((it.x - x).toDouble(), (it.y - y).toDouble()) <= 80 }?.label
 
     /** A tap that reaches other people: an outward label on something tappable (a plain text label is not). */
-    private fun outward(hit: Hit) = if (ScreenDecision.plainSend(hit.label))
-        hit.node == null || NativeSendButton.owner(hit.node) != null
-    else OutwardAction.matches(hit.label) && (hit.node == null || clickable(hit.node) != null)
+    private fun outward(hit: Hit) = !ScreenDecision.plainSend(hit.label) &&
+        OutwardAction.matches(hit.label) && (hit.node == null || clickable(hit.node) != null)
 
     /**
      * Outward actions (send, post, follow…) in one app are spaced like a person would (§5). Waits
@@ -716,7 +707,7 @@ class ScreenTools @Inject constructor(
             }
         },
         object : ScreenTool("screen_tap", Risk.write, true,
-            "Tap by ID, unique text or pixel x,y. For an explicit private message, verify app, chat and exact draft, tap Send by native or OCR ID once, then verify delivery.", {
+            "Tap by ID, unique text or pixel x,y.", {
                 string("node", "Current e12 or OCR t3")
                 string("text", "Use ID for duplicate labels.")
                 number("x", ""); number("y", "")
@@ -738,94 +729,25 @@ class ScreenTools @Inject constructor(
                 var r = read(call, d)
                 var hit = target(r)
                 fun risk(h: Hit): String? {
-                    ScreenDecision.takeover(h.label)?.let { return it }
+                    ScreenDecision.tapTakeover(h.label)?.let { return it }
                     val nodes = h.node?.let { listOfNotNull(it, clickable(it)) } ?: r.snap.nodes.filter {
                         Rect().also(it::getBoundsInScreen).contains(h.x, h.y)
                     }
                     for (n in nodes) {
-                        ScreenDecision.takeover(n.text?.toString(), n.isPassword)?.let { return it }
-                        ScreenDecision.takeover(n.contentDescription?.toString())?.let { return it }
+                        ScreenDecision.tapTakeover(n.text?.toString(), n.isPassword)?.let { return it }
+                        ScreenDecision.tapTakeover(n.contentDescription?.toString())?.let { return it }
                     }
                     return null
                 }
                 if (hit.node?.refresh() == false) return ToolResult.error("stale_target",
                     "Target disappeared. No tap performed. " + full(call, t, read(call, d), 6000, false))
-                val send = if (!long && call.viaEngine && !call.unattended && call.sessionId.isNotBlank() &&
-                    ScreenDecision.plainSend(hit.label)) sessions.get().pendingChatSend(call.sessionId) else null
-                val chatSend = send?.takeIf { r.frame.packageName != null }
-                if (chatSend == null) risk(hit)?.let { return takeover(call, t, name, "涉及敏感操作，请核对后手动完成", it) }
+                risk(hit)?.let { return takeover(call, t, name, "涉及敏感操作，请核对后手动完成", it) }
                 val paced = pace(call, r.frame.packageName, hit)?.also {
-                    if (chatSend == null) {
-                        r = read(call, d); hit = target(r)
-                        risk(hit)?.let { return takeover(call, t, name, "操作目标已变化，请手动核对", it) }
-                    }
+                    r = read(call, d); hit = target(r)
+                    risk(hit)?.let { return takeover(call, t, name, "操作目标已变化，请手动核对", it) }
                 }
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
-                if (chatSend != null) {
-                    if (t.agent && (agent.userTookOver(call.sessionId) || agent.showsProtected(d)))
-                        return ToolResult.error("user_took_over", "Screen control changed. No message sent.")
-                    // Recheck the visible composer and the independent live draft after pacing.
-                    if (hit.node == null || r.snap.elements.none { it.label in DirectMessage.titleControls }) {
-                        val pkg = r.snap.packageName ?: return DirectMessage.Issue.APP.result()
-                        val window = r.snap.windowId ?: return DirectMessage.Issue.BUTTON_WINDOW.result()
-                        if (pkg == context.packageName || pkg == android.provider.Telephony.Sms.getDefaultSmsPackage(context))
-                            return DirectMessage.Issue.PROTECTED.result()
-                        val lines = recognize(t)
-                        val page = read(call, d)
-                        if (page.snap.packageName != pkg || page.snap.windowId != window || page.snap.nodes.any { it.isPassword })
-                            return DirectMessage.Issue.BUTTON_WINDOW.result()
-                        val editors = page.snap.nodes.filter { it.isEditable && it.windowId == window && it.packageName == pkg }
-                        val draft = if (editors.isNotEmpty()) editors.singleOrNull()?.takeIf { it.isVisibleToUser && it.isEnabled && !it.isShowingHintText }?.let(TextInput::shownText)
-                            else if (Build.VERSION.SDK_INT >= 34) {
-                                val owner = BackgroundIme.Owner(d, window, pkg)
-                                val m = metrics(d)
-                                val field = VisualChat.composer(lines, m.widthPixels, m.heightPixels)
-                                withEditor(call, owner, activate = {
-                                    field != null && svc().snapshot(d).windowId == window && activateComposer(call, owner, field)
-                                }) { BackgroundIme.verifiedDraft(svc(), owner) }
-                            } else null
-                        if (draft == null) return DirectMessage.Issue.FIELD.result()
-                        val size = metrics(d)
-                        val currentLines = if (editors.isEmpty() && t.agent) recognize(t) else lines
-                        VisualChat.check(currentLines, size.widthPixels, size.heightPixels, hit.x, hit.y, draft, agent.label(pkg), chatSend.text)?.let { return it.result() }
-                        if (svc().launchPackage(d) != pkg || svc().snapshot(d).windowId != window) return DirectMessage.Issue.BUTTON_WINDOW.result()
-                        EngineCalls.ensureCallActive()
-                        if (!chatSend.claim()) return ToolResult.error("chat_send_inactive", "Request changed or Send was already attempted. Do not repeat.")
-                        if (!touch(call, t, hit.x, hit.y)) return ToolResult.error("result_unknown", "Verify delivery. Do not repeat.")
-                        guard.pacing.noteDone(pkg, SystemClock.elapsedRealtime())
-                        return after(call, t, page.frame, "Tapped verified visual Send once. Check delivery. Do not repeat.", watch)
-                    }
-                    fun verify(sample: Read): SendCheck {
-                        if (sample.frame.packageName != r.frame.packageName)
-                            return SendCheck.Correct(DirectMessage.Issue.APP)
-                        if (sample.frame.windowId != r.frame.windowId)
-                            return SendCheck.Correct(DirectMessage.Issue.BUTTON_WINDOW)
-                        val selected = try { target(sample) } catch (_: InvalidArgsException) {
-                            return SendCheck.Correct(DirectMessage.Issue.BUTTON)
-                        }
-                        val size = metrics(d)
-                        return NativeSendButton.verify(context, sample.snap, selected.node, chatSend.text,
-                            size.widthPixels, size.heightPixels)
-                    }
-                    var fresh = read(call, d)
-                    val checked = NativeSendButton.recheckInactive(verify(fresh)) {
-                        if (t.agent && (agent.current(call.sessionId) != d || agent.userTookOver(call.sessionId) ||
-                                agent.showsProtected(d))) return@recheckInactive SendCheck.Correct(DirectMessage.Issue.PROTECTED)
-                        fresh = read(call, d)
-                        verify(fresh)
-                    }
-                    val button = when (checked) {
-                        is SendCheck.Correct -> return checked.issue.result()
-                        is SendCheck.Ready -> checked.button
-                    }
-                    EngineCalls.ensureCallActive()
-                    if (!chatSend.claim()) return ToolResult.error("chat_send_inactive",
-                        "Request changed or Send was already attempted. No further tap. Read the chat, do not retry.")
-                    if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                        return ToolResult.error("result_unknown", "Send was not confirmed. Check the chat. Do not retry automatically.")
-                    fresh.frame.packageName?.let { guard.pacing.noteDone(it, SystemClock.elapsedRealtime()) }
-                    return after(call, t, fresh.frame, listOfNotNull(paced, "Tapped Send once. Verify delivery in the chat.").joinToString("\n"), watch)
-                }
+                EngineCalls.ensureCallActive()
                 val c = hit.node?.let(::clickable)
                 var tapped = true
                 val done = if (c != null && c.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK)) {
@@ -844,21 +766,23 @@ class ScreenTools @Inject constructor(
 
         },
         object : ScreenTool("screen_type", Risk.write, true,
-            "Replace or append via screen_type even on voice rows or OCR-only fields. Omit node. Never use clipboard or Enter for chat. Search requires verified field and exact readback.", {
+            "Type in a native or focused field. Without nodes, tap the field first or supply its pixel x,y.", {
                 string("text", "", required = true)
-                string("node", "Editor ID or OCR ID inside one editor. Omit for a focused editor or keyboard switch without native nodes.")
+                string("node", "Editor or OCR ID")
+                int("x", "Field x"); int("y", "Field y")
                 bool("append", "")
                 bool("submit", "Search only, default false")
             }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val d = t.displayId
                 val service = svc()
-                var r = observed(call, service.snapshot(d))
+                val r = observed(call, service.snapshot(d))
                 val hit = locate(call, d, args.only("node"), r)
                 val text = args.reqStr("text")
                 val append = args.bool("append") == true
                 val point = hit?.takeIf { it.node == null }?.let { Point(it.x, it.y) }
-                var choice = r.snap.inputTarget(context.packageName, hit?.node, point)
+                    ?: args.int("x")?.let { Point(it, args.int("y") ?: throw InvalidArgsException("missing y")) }
+                val choice = r.snap.inputTarget(context.packageName, hit?.node, point)
                 val original = r.snap
                 fun sameWindow(page: ScreenSnapshot) = original.windowId != null && page.windowId == original.windowId &&
                     page.packageName == original.packageName && service === DshAccessibilityService.instance &&
@@ -867,71 +791,27 @@ class ScreenTools @Inject constructor(
                     EngineCalls.ensureCallActive()
                     return !t.agent || agent.canSwitchKeyboard(call.sessionId, d) && !agent.showsProtected(d)
                 }
-                fun voiceMode() = ToolResult.error("voice_mode", "Read the voice row. Tap its keyboard switch once, then focus the message field and retry screen_type without node.")
-                fun changed() = ToolResult.error("input_window_changed", "Target window changed. Read the intended app again before typing.")
-                val size = metrics(d)
-                val visual = choice in listOf(InputTarget.Missing, InputTarget.Voice) && hit == null &&
-                    VisualChat.voice(view(call, d).ocr, size.widthPixels, size.heightPixels) != null
-                val switched = choice is InputTarget.Keyboard || visual
-                val previousIme = if (switched && Build.VERSION.SDK_INT >= 34) BackgroundIme.current(service) else null
-                if (switched) {
-                    if (!allowIme()) return ToolResult.error("isolated_input_unavailable", "No local keyboard on this display.")
-                    val key = if (visual) VisualChat.keyboard(recognize(t), size.widthPixels, size.heightPixels) ?: return voiceMode() else null
-                    val page = service.snapshot(d)
-                    if (!sameWindow(page)) return changed()
-                    val fresh = page.inputTarget(context.packageName, hit?.node, point)
-                    EngineCalls.ensureCallActive()
-                    val ok = when {
-                        fresh is InputTarget.Keyboard && choice is InputTarget.Keyboard && fresh.node == choice.node -> {
-                            val bounds = Rect().also(fresh.node::getBoundsInScreen)
-                            fresh.node.performAction(AccessibilityNodeInfo.ACTION_CLICK) ||
-                                !bounds.isEmpty && sameWindow(service.snapshot(d)) && touch(call, t, bounds.centerX(), bounds.centerY())
-                        }
-                        key != null && (fresh == InputTarget.Missing || fresh == InputTarget.Voice) -> touch(call, t, key.x, key.y)
-                        else -> false
-                    }
-                    if (!ok) return voiceMode()
-                    val next = DiveWait(service.diveSignals).until(750, 100, { service.snapshot(d) }) {
-                        !sameWindow(it) || it.nodes.any { node -> node.isEditable } || Build.VERSION.SDK_INT >= 34 &&
-                            BackgroundIme.current(service)?.let { ime -> ime !== previousIme && ime.owner.display == d } == true
-                    }
-                    if (!sameWindow(next)) return changed()
-                    r = observed(call, next)
-                    choice = next.inputTarget(context.packageName)
-                }
-                if (choice is InputTarget.Missing && Build.VERSION.SDK_INT >= 34 &&
-                    (switched || hit?.node == null) && r.snap.nodes.none { it.isEditable || it.isPassword }) {
-                    val pkg = r.snap.packageName ?: return changed()
-                    val window = r.snap.windowId ?: return changed()
-                    val hint = if (switched) null else hit?.label
-                    val lines = recognize(t)
-                    if (lines.isEmpty()) return changed()
-                    if (hint != null && (hint.isBlank() || lines.count { it.text == hint } != 1)) return changed()
-                    if (lines.any { BackgroundIme.sensitive(it.text) } || r.snap.elements.any { BackgroundIme.sensitive(it.label) })
-                        return ToolResult.error("needs_user", "Sensitive page. Leave input to the user.")
-                    if (VisualChat.voice(lines, size.widthPixels, size.heightPixels) != null) return voiceMode()
-                    if (!allowIme()) return ToolResult.error("isolated_input_unavailable", "No independent local keyboard. Do not switch screens or use the clipboard.")
-                    val owner = BackgroundIme.Owner(d, window, pkg)
+                fun changed() = ToolResult.error("input_window_changed", "Target window changed.")
+                if (choice == InputTarget.Missing && Build.VERSION.SDK_INT >= 34 && hit?.node == null &&
+                    r.snap.nodes.none { it.isPassword }) {
+                    val owner = BackgroundIme.Owner(d, r.snap.windowId ?: return changed(), r.snap.packageName ?: return changed())
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
-                    val field = VisualChat.composer(lines, size.widthPixels, size.heightPixels)
+                    if (point != null) {
+                        if (!touch(call, t, point.x, point.y)) return changed()
+                        delay(80)
+                    }
                     val out = withEditor(call, owner, activate = {
-                        field != null && sameWindow(service.snapshot(d)) && activateComposer(call, owner, field)
+                        sameWindow(service.snapshot(d)) && activateEditor(owner)
                     }) { ime ->
-                        if (ime === previousIme) return@withEditor null
-                        ime.write(service, owner, text, append, null, hint) {
-                            allowIme() && service.snapshot(d).let { page -> page.windowId == window && page.packageName == pkg &&
-                                page.nodes.none { it.isEditable || it.isPassword } && page.inputTarget(context.packageName) == InputTarget.Missing }
-                        }
-                    } ?: return ToolResult.error("ime_unavailable", "Check focus and existing draft. Never use clipboard, change modes or move to main. If already focused, stop.")
-                    if (out.fieldText == null) return ToolResult.error("input_unconfirmed", "Draft could not be verified. Nothing submitted. Do not repeat.")
-                    return after(call, t, r.frame, "Verified draft via ${out.method}. If explicitly requested, verify the chat and tap Send by ID once. Never press Enter or retype.", watch)
+                        ime.write(service, owner, text, append) { allowIme() && sameWindow(service.snapshot(d)) }
+                    } ?: return ToolResult.error("ime_unavailable", "Tap the input field or switch to keyboard mode.")
+                    return after(call, t, r.frame, "Typed via " + out.method, watch)
                 }
                 val target = when (choice) {
                     is InputTarget.Editor -> choice.node
                     InputTarget.WindowChanged -> return changed()
                     InputTarget.Ambiguous -> return ToolResult.error("ambiguous_input", "Multiple editors match. Read the screen and pass one native editor ID.")
                     InputTarget.Missing -> return ToolResult.error("no_editor", "No matching native editor. Check text mode and the editor ID. Do not paste or type blindly.")
-                    else -> return voiceMode()
                 }
                 if (target.isPassword) return takeover(call, t, name, "请亲自填写密码", "login")
                 if (t.agent && Build.VERSION.SDK_INT >= 34 &&
@@ -943,20 +823,17 @@ class ScreenTools @Inject constructor(
                 val before = TextInput.shownText(target)
                 EngineCalls.ensureCallActive()
                 if (t.agent && (agent.userTookOver(call.sessionId) || agent.current(call.sessionId) != d)) return changed()
-                val out = textInput.type(service, target, text, append, d, ::allowIme)
+                val out = textInput.type(service, target, text, append, d, readback = search != null, allowIme = ::allowIme)
                     ?: return if (t.agent) ToolResult.error("isolated_input_unavailable", "Cannot confirm isolated node input. Check the draft. Do not use shell keys, clipboard or the main screen.")
                     else ToolResult.error("input_failed", "Could not confirm the intended editor. Read the current draft before any further input.")
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
-                val shown = out.fieldText
                 val expected = if (append) before?.plus(text) else text
-                if (!TextInput.exactReadback(expected, shown))
-                    return ToolResult.error("input_unconfirmed", "Full input did not match or could not be read back. Nothing submitted. Check the editor before any further typing; do not repeat automatically.")
                 val submission = when {
                     !submit -> null
-                    search == null -> "Left as a draft; no verified search field. Do not press Enter. For chat, use only the verified native or OCR Send button."
-                    else -> submitSearch(call, t, r, search, requireNotNull(expected), out.fieldText)
+                    search == null || expected == null -> "No search field."
+                    else -> submitSearch(call, t, r, search, expected, out.fieldText)
                 }
-                return after(call, t, r.frame, listOfNotNull(hit?.note, "Verified input (${out.method})", submission).joinToString("\n"), watch)
+                return after(call, t, r.frame, listOfNotNull(hit?.note, "Typed (${out.method})", submission).joinToString("\n"), watch)
             }
         },
         object : ScreenTool("screen_set_wheel", Risk.write, true,
@@ -1034,7 +911,7 @@ class ScreenTools @Inject constructor(
             }
         },
         object : ScreenTool("screen_key", Risk.write, true,
-            "Search only in verified fields. Never use Enter for chat, credentials or retrying a submission. Agent screen supports enter/search/delete/back/home.", {
+            "Agent screen supports enter/search/delete/back/home.", {
             string("key", "Key", required = true, enum = listOf("enter", "search", "delete", "back", "home", "recents", "notifications", "quick_settings", "lock_screen"))
         }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
@@ -1044,8 +921,12 @@ class ScreenTools @Inject constructor(
                 val r = read(call, d)
                 if (key == "enter" || key == "search") {
                     val focused = focusedInput(d, r)
-                    if (focused == null || !focused.isFocused || !r.allowsKeyboard(focused, searchOnly = key == "search") ||
-                        !editorAllowsKey(d, r.frame.packageName, searchOnly = key == "search"))
+                    val connected = focused == null && key == "enter" && Build.VERSION.SDK_INT >= 34 &&
+                        BackgroundIme.current(svc())?.owner == r.snap.windowId?.let { id ->
+                            r.snap.packageName?.let { BackgroundIme.Owner(d, id, it) }
+                        } && r.snap.windowId != null && r.snap.packageName != null
+                    if (!connected && (focused == null || !focused.isFocused || !r.allowsKeyboard(focused, searchOnly = key == "search") ||
+                        !editorAllowsKey(d, r.frame.packageName, searchOnly = key == "search")))
                         return ToolResult.error("explicit_action_required",
                             "Do not submit this field by keyboard. Use the verified native action or leave it to the user.")
                     EngineCalls.ensureCallActive()
@@ -1149,7 +1030,7 @@ class ScreenTools @Inject constructor(
         if (d != Display.DEFAULT_DISPLAY || Build.VERSION.SDK_INT < 33) return true
         val editor = svc().inputMethod?.currentInputEditorInfo ?: return true
         val action = editor.imeOptions and EditorInfo.IME_MASK_ACTION
-        if (editor.packageName != pkg || action == EditorInfo.IME_ACTION_SEND) return false
+        if (editor.packageName != pkg) return false
         return !searchOnly || (action == EditorInfo.IME_ACTION_SEARCH &&
             (editor.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0)
     }

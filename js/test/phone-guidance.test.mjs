@@ -64,7 +64,7 @@ test('permission guidance follows the root chat live and stays isolated', t => {
   assert.match(h.prompt(a), /compiling, testing and correcting routine failures/)
   assert.doesNotMatch(h.prompt(a), /Only an explicit approval card decision grants access/)
   assert.match(h.prompt(a), /private home and temp folders/)
-  assert.match(h.prompt(a), /verify the named chat and exact draft/)
+  assert.match(h.prompt(a), /regular screen tools/)
   assert.doesNotMatch(h.prompt(b), /Current permission mode: Full|private home and temp folders/)
   method({ sessionId: 'permission-a', preset: 'read-only' })
   assert.match(h.prompt(a), /Current permission mode: Read-only/)

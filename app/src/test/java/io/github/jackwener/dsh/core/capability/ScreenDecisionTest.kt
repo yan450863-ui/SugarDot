@@ -10,6 +10,9 @@ class ScreenDecisionTest {
         assertEquals("other", ScreenDecision.takeover("确认删除"))
         assertEquals("other", ScreenDecision.takeover("Send message"))
         assertNull(ScreenDecision.takeover("设置"))
+        repeat(2) { assertNull(ScreenDecision.tapTakeover("发送")) }
+        assertNull(ScreenDecision.tapTakeover("Send message"))
+        assertEquals("payment", ScreenDecision.tapTakeover("发送红包"))
     }
 
     private val input = UiElement("EditText", "北京", null, null, 80, 20, editable = true)
@@ -35,17 +38,17 @@ class ScreenDecisionTest {
         assertFalse(allowed(search.copy(flags = listOf("disabled"))))
     }
 
-    @Test fun chatPasswordAndSensitiveActionsOverrideSearchAndExplicitKeys() {
+    @Test fun explicitEnterWorksInChatAndSearchRemainsSeparate() {
         val send = UiElement("Button", "发送", null, null, 120, 20)
         for (searchOnly in listOf(true, false)) {
             assertFalse(allowed(password = true, searchOnly = searchOnly))
-            assertFalse(allowed(extra = send, searchOnly = searchOnly))
-            assertFalse(allowed(extra = send.copy(text = "→", desc = "Send message"), searchOnly = searchOnly))
-            assertFalse(allowed(extra = send.copy(text = null, resId = "btn_send"), searchOnly = searchOnly))
-            assertFalse(allowed(search.copy(desc = "输入消息"), searchOnly = searchOnly))
-            assertFalse(allowed(input.copy(resId = "chat_input"), hint = "搜索", searchOnly = searchOnly))
+            assertEquals(!searchOnly, allowed(extra = send, searchOnly = searchOnly))
+            assertEquals(!searchOnly, allowed(extra = send.copy(text = "→", desc = "Send message"), searchOnly = searchOnly))
+            assertEquals(!searchOnly, allowed(extra = send.copy(text = null, resId = "btn_send"), searchOnly = searchOnly))
+            assertEquals(!searchOnly, allowed(search.copy(desc = "输入消息"), searchOnly = searchOnly))
+            assertEquals(!searchOnly, allowed(input.copy(resId = "chat_input"), hint = "搜索", searchOnly = searchOnly))
             assertFalse(allowed(hint = "请输入验证码", searchOnly = searchOnly))
-            assertFalse(allowed(action = "Send", searchOnly = searchOnly))
+            assertEquals(!searchOnly, allowed(action = "Send", searchOnly = searchOnly))
             assertFalse(allowed(action = "确认支付", searchOnly = searchOnly))
         }
     }

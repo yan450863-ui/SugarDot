@@ -208,10 +208,7 @@ packages: ["com.shop"]
         assertEquals(StableIds.Lookup.Gone, ids.resolve(old.ids[3], changed))
     }
 
-    @Test fun editorReadbackAndCursorAreExact() {
-        assertFalse(TextInput.exactReadback("好好", "好"))
-        assertFalse(TextInput.exactReadback("", null))
-        assertTrue(TextInput.exactReadback("好好", "好好"))
+    @Test fun editorCursorIsExact() {
         assertEquals("ACD" to 1, TextInput.deleteRange("ABCD", 2, 2))
         assertEquals("AD" to 1, TextInput.deleteRange("ABCD", 3, 1))
         assertEquals("AB" to 1, TextInput.deleteRange("A🌿B", 3, 3))

@@ -79,47 +79,6 @@ class InputTargetTest {
         assertTrue((page(a).inputTarget(app.packageName) as InputTarget.Editor).node.isPassword)
     }
 
-    @Test fun visualComposerRequiresTheRightRowAndExactMessage() {
-        fun line(text: String, x: Int, y: Int) = OcrLine(text, x, y, Rect(x-25,y-14,x+25,y+14))
-        val lines = listOf(line("文件传输助手", 360, 92), line("678", 185, 930), line("发送", 650, 930))
-        fun check(sample: List<OcrLine> = lines, body: String = "678", y: Int = 930) =
-            VisualChat.check(sample, 720, 1560, 650, y, body, "微信", "在后台打开微信，给文件传输助手发送678")
-        assertNull(check())
-        assertSame(lines[1], VisualChat.composer(lines, 720, 1560))
-        assertNull(VisualChat.composer(lines + lines[1], 720, 1560))
-        assertNull(VisualChat.composer(lines.dropLast(1), 720, 1560))
-        assertNull(check(lines + line("话音", 85, 935)))
-        assertNull(check(lines.toMutableList().apply { set(1, line("678|", 195, 930)) }))
-        assertEquals(DirectMessage.Issue.DRAFT, check(lines + line("其他", 321, 930)))
-        assertEquals(DirectMessage.Issue.DRAFT, check(body = "679"))
-        assertEquals(DirectMessage.Issue.BUTTON_POSITION, check(y = 331))
-        assertEquals(DirectMessage.Issue.BUTTON, check(lines + lines.last()))
-        assertEquals(DirectMessage.Issue.RECIPIENT, check(listOf(line("其他联系人", 300, 91)) + lines.drop(1)))
-        assertNull(AgentScreen.gestureCommand(0, 1, 2, 1, 2, 0))
-        assertEquals("input -d 7 swipe 5 10 30 41 300", AgentScreen.gestureCommand(7,5,10,30,41,300))
-    }
-
-    @Test fun voiceSwitchRequiresOneAlignedButtonInSameApp() {
-        val voice = node("可按住转文字")
-        val key = node("键盘", 0)
-        fun choose(vararg buttons: AccessibilityNodeInfo) = page(voice, *buttons).inputTarget(app.packageName)
-        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
-        voice.text = "按住转文字"
-        assertEquals(InputTarget.Voice, choose())
-        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
-        voice.text = "按住 说话"
-        assertEquals(InputTarget.Voice, choose(node("发送", 0)))
-        assertEquals(InputTarget.Voice, choose(key, node("切换键盘", 0)))
-        assertEquals(InputTarget.Voice, choose(node("键盘", 300)))
-        key.isClickable = false
-        assertEquals(InputTarget.Voice, choose(key))
-        key.isClickable = true
-        key.packageName = "another.app"
-        assertEquals(InputTarget.Voice, choose(key))
-        voice.packageName = "another.app"
-        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
-    }
-
     private fun withEditor(displayId: Int = 7, check: suspend (TextInput, DshAccessibilityService, AccessibilityNodeInfo) -> Unit) = runBlocking {
         val service = DshAccessibilityService()
         ReflectionHelpers.setField(service, "mBase", app)
@@ -179,7 +138,8 @@ class InputTargetTest {
         var writes = 0
         bind(service, { editor.text.toString() }) { writes++; editor.text = editor.text.toString() + it }
         assertNull(input.type(service, editor, "草稿", true, 7) { false })
-        assertEquals("旧草稿", input.type(service, editor, "草稿", true, 7) { true }?.fieldText)
+        assertNotNull(input.type(service, editor, "草稿", true, 7) { true })
+        assertEquals("旧草稿", editor.text.toString())
         assertEquals(1, writes)
         shadowOf(editor).setOnPerformActionListener { _, _ -> editor.text = "部分"; false }
         assertNull(input.type(service, editor, "更多", true, 7) { true })
@@ -196,20 +156,18 @@ class InputTargetTest {
         assertTrue(editor.isFocused)
     }
 
-    @Test fun noNodeDraftIsVerifiedOnceAndNeverOverwritten() = withEditor { _, service, editor ->
+    @Test fun noNodeInputCanReplaceAndRepeatWithoutReadingBack() = withEditor { _, service, editor ->
         editor.isEditable = false
-        var draft = ""
-        var writes = 0
-        val ime = bind(service, { draft }) { writes++; draft += it }
-        suspend fun write(text: String, append: Boolean = false) = ime.write(service, owner, text, append, null, null) { true }
-        assertEquals("123", write("123")?.fieldText)
-        assertEquals("123", write("123")?.fieldText)
-        assertNull(write("覆盖"))
-        assertEquals("123🌿", write("🌿", true)?.fieldText)
-        assertEquals(2, writes)
-        val partial = bind(service, { draft }) { writes++; draft += it.take(1) }
-        assertNull(requireNotNull(partial.write(service, owner, "文字", true, null, null) { true }).fieldText)
-        assertEquals(3, writes)
+        val writes = mutableListOf<String>()
+        val selections = mutableListOf<Pair<Int, Int>>()
+        val ime = BackgroundIme(owner, info, "a11y_ime", { true }, {
+            SurroundingText("旧", 1, 1, 0)
+        }, { a, b -> selections.add(a to b) }, { writes.add(it) })
+        ReflectionHelpers.setField(service, "backgroundIme", ime)
+        repeat(2) { assertNotNull(ime.write(service, owner, "新67890", false) { true }) }
+        assertNotNull(ime.write(service, owner, "追加", true) { true })
+        assertEquals(listOf("新67890", "新67890", "追加"), writes)
+        assertEquals(listOf(0 to 1, 0 to 1), selections)
     }
 
     @Test fun mainWindowCanLoseFocusDuringBackgroundEditing() = withEditor { _, service, _ ->
@@ -225,10 +183,9 @@ class InputTargetTest {
         val ime = bind(service, { "" }) { fail("Must not write") }
         assertEquals(owner, BackgroundIme.owner(service, info))
         for (target in listOf(owner.copy(display = 0), owner.copy(window = 2), owner.copy(pkg = "other")))
-            assertNull(ime.write(service, target, "123", false, null, null) { true })
+            assertNull(ime.write(service, target, "123", false) { true })
         var checks = 0
-        assertNull(ime.write(service, owner, "123", false, null, null) { ++checks == 1 })
-        assertNull(ime.write(service, owner, "验证码", false, null, null) { true })
+        assertNull(ime.write(service, owner, "123", false) { ++checks == 1 })
         info.hintText = "Verification code"
         assertNull(BackgroundIme.owner(service, info))
         info.hintText = null
@@ -236,7 +193,7 @@ class InputTargetTest {
         assertNull(BackgroundIme.owner(service, info))
         info.inputType = InputType.TYPE_CLASS_TEXT
         ReflectionHelpers.setField(service, "backgroundIme", null)
-        assertNull(ime.write(service, owner, "123", false, null, null) { true })
+        assertNull(ime.write(service, owner, "123", false) { true })
         editor.packageName = "main.app"
         info.packageName = "main.app"
         assertNull(BackgroundIme.owner(service, info))
@@ -257,8 +214,10 @@ class InputTargetTest {
             editor.text = args.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
             true
         }
-        assertEquals("测试🌿", input.type(service, editor, "测试🌿", false, 7)?.fieldText)
-        assertEquals("测试🌿\n第二行", input.type(service, editor, "\n第二行", true, 7)?.fieldText)
+        assertNotNull(input.type(service, editor, "测试🌿", false, 7))
+        assertEquals("测试🌿", editor.text.toString())
+        assertNotNull(input.type(service, editor, "\n第二行", true, 7))
+        assertEquals("测试🌿\n第二行", editor.text.toString())
         shadowOf(editor).setOnPerformActionListener { _, _ -> false }
         assertNull(input.type(service, editor, "abc", false, 7))
         assertNull(input.type(service, editor, "中文", false, 7))
@@ -272,8 +231,7 @@ class InputTargetTest {
         shadowOf(editor).setOnPerformActionListener { _, _ -> true }
         assertEquals("unchanged", input.type(service, editor, "旧", false, 7)?.method)
         val result = requireNotNull(input.type(service, editor, "草稿", false, 7))
-        assertEquals("旧", result.fieldText)
-        assertFalse(TextInput.exactReadback("草稿", result.fieldText))
+        assertNull(result.fieldText)
         assertEquals(listOf(AccessibilityNodeInfo.ACTION_SET_TEXT), shadowOf(editor).performedActions)
     }
 

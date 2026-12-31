@@ -15,6 +15,9 @@ internal object ScreenDecision {
         }
     }
 
+    fun tapTakeover(label: String?, password: Boolean = false) =
+        if (!password && plainSend(label)) null else takeover(label, password)
+
     // A native label and its accessibility description can differ by a role suffix.
     // Match the entire value. A recipient, count, payment or other extra words are not a role.
     private val sendLabel = Regex(
@@ -42,10 +45,12 @@ internal object ScreenDecision {
         actionLabel: String?,
     ): Boolean {
         if (password || !field.editable || field.system || "disabled" in field.flags) return false
+        if (!searchOnly) return listOfNotNull(field.desc, hint, actionLabel).none {
+            takeover(it) in listOf("login", "payment")
+        }
         if (elements.any { plainSend(it.text) || plainSend(it.desc) || id(it.resId) in sendIds }) return false
         val metadata = listOfNotNull(field.resId?.substringAfterLast('/'), field.cls, field.desc, hint, actionLabel)
         if (metadata.any { sensitiveField.containsMatchIn(it) || takeover(it) != null }) return false
-        if (!searchOnly) return true
         if (!actionLabel.isNullOrBlank() && !searchLabel(actionLabel)) return false
         return id(field.resId) in searchIds || field.cls in setOf("SearchView", "SearchAutoComplete", "SearchEditText") ||
             searchLabel(hint) || (field.desc != field.text && searchLabel(field.desc))

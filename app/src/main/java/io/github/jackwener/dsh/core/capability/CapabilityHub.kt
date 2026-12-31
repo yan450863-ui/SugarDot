@@ -417,10 +417,6 @@ class CapabilityHub @Inject constructor(
                 "tool_not_authorized: '$name' is not in this automation's approved tool list.")
         }
         val unattended = ruleId != null
-        if (viaEngine && name == "clipboard_set" && agentScreen.current(sessionId) != null &&
-            sessions.get().pendingChatSend(sessionId)?.text?.let { ("发送" in it || "发给" in it || it.contains("send", true)) &&
-                "剪贴板" !in it && !it.contains("clipboard", true) } == true)
-            return ToolResult.error("shared_clipboard", "Use screen_type without node on the agent display. Never paste chat drafts via the shared clipboard.")
         if (unattended && args.str("screen") == "main") return ToolResult.error("not_authorized",
             "This automation cannot access the user's screen. Use screen: agent or skip this step.")
         val requested = params["timeoutMs"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }

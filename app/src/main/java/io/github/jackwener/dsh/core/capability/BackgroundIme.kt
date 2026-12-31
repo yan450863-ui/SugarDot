@@ -9,7 +9,6 @@ import androidx.annotation.RequiresApi
 import io.github.jackwener.dsh.feature.settings.KeychainWindow
 import io.github.jackwener.dsh.service.DshAccessibilityService
 import io.github.jackwener.dsh.service.DshInputMethodService
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -26,46 +25,23 @@ internal class BackgroundIme(
 ) {
     data class Owner(val display: Int, val window: Int, val pkg: String)
 
-    /** null means no text dispatched. A dispatched but uncertain write must never select another path. */
     suspend fun write(svc: DshAccessibilityService, target: Owner, text: String, append: Boolean,
-                      nativeBefore: String?, hint: String?, allowed: suspend (String?) -> Boolean): TextInput.Typed? {
-        if (owner != target || !ScreenDecision.ordinaryText(text) ||
-            hint != null && info.hintText?.toString()?.trim() != hint.trim()) return null
-        suspend fun valid(content: String? = nativeBefore): Boolean {
-            if (!allowed(content) || DshAccessibilityService.instance !== svc || owner(svc, info) != target) return false
-            currentCoroutineContext().ensureActive()
-            return active() && current(svc) === this
+                      allowed: suspend () -> Boolean): TextInput.Typed? {
+        suspend fun connected(): Boolean = owner == target && allowed() && active() && current(svc) === this &&
+            DshAccessibilityService.instance === svc && owner(svc, info) == target
+        if (!connected()) return null
+        // Only the selection range is needed. The editor need not expose its contents.
+        val range = read(8192)
+        if (range != null) {
+            val end = range.offset + range.text.length
+            val start = if (append) end else 0
+            if (range.offset + range.selectionStart != start || range.offset + range.selectionEnd != end)
+                select(start, end)
         }
-        // Request more than the accepted length and require the start of the document.
-        fun draft() = read(512)?.takeIf { it.offset == 0 && it.text.length < 512 }
-        var dispatched = false
-        try {
-            if (!valid()) return null
-            val original = draft() ?: return null
-            val before = original.text.toString()
-            if (nativeBefore != null && before != nativeBefore) return null
-            val expected = if (append) before + text else text
-            if (!ScreenDecision.ordinaryText(expected)) return null
-            if (before == expected) return if (valid()) TextInput.Typed(method, before) else null
-            // Without a native target never erase an existing, unseen draft.
-            if (nativeBefore == null && !append && before.isNotEmpty()) return null
-            val start = if (append) before.length else 0
-            if (original.selectionStart != start || original.selectionEnd != before.length) {
-                if (!valid()) return null
-                select(start, before.length)
-                val selected = draft() ?: return null
-                if (selected.text.toString() != before || selected.selectionStart != start || selected.selectionEnd != before.length) return null
-            }
-            if (!valid()) return null
-            dispatched = true
-            commit(text)
-            val shown = draft()?.text?.toString()
-            return TextInput.Typed(method, shown?.takeIf { it == expected && valid(expected) })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: RuntimeException) {
-            return if (dispatched) TextInput.Typed(method, null) else null
-        }
+        if (!connected()) return null
+        currentCoroutineContext().ensureActive()
+        commit(text)
+        return TextInput.Typed(method, null)
     }
 
     companion object {
@@ -73,13 +49,6 @@ internal class BackgroundIme(
 
         fun sensitive(label: CharSequence?) = label != null &&
             (ScreenDecision.takeover(label.toString()) in listOf("login", "payment") || sensitiveField.containsMatchIn(label))
-
-        fun verifiedDraft(svc: DshAccessibilityService, target: Owner): String? {
-            val ime = current(svc) ?: return null
-            if (ime.owner != target || !ime.active() || owner(svc, ime.info) != target) return null
-            val draft = ime.read(512) ?: return null
-            return draft.text.toString().takeIf { draft.offset == 0 && it.length < 512 && ime.active() && current(svc) === ime }
-        }
 
         fun current(svc: DshAccessibilityService): BackgroundIme? =
             DshInputMethodService.instance?.backgroundIme ?: svc.backgroundIme

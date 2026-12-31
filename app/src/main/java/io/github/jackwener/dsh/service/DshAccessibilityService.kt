@@ -19,8 +19,6 @@ import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.BackgroundIme
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.Frame
-import io.github.jackwener.dsh.core.capability.NativeSendButton
-import io.github.jackwener.dsh.core.capability.ScreenDecision
 import io.github.jackwener.dsh.core.capability.UiElement
 import io.github.jackwener.dsh.core.capability.WheelItem
 import io.github.jackwener.dsh.core.capability.WheelPlan
@@ -376,7 +374,7 @@ class DshAccessibilityService : AccessibilityService() {
             out += n
             val r = Rect().also(n::getBoundsInScreen)
             val flags = buildList {
-                if (n.isClickable || (ScreenDecision.plainSend(text?.takeIf { it.isNotBlank() } ?: desc) && NativeSendButton.actionable(n))) add("click")
+                if (n.isClickable || n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) add("click")
                 if (n.isLongClickable) add("long"); if (n.isEditable) add("edit")
                 if (n.isScrollable) add("scroll"); if (n.isCheckable) add(if (n.isChecked) "checked" else "unchecked")
                 if (!n.isEnabled) add("disabled"); if (n.isFocused) add("focused")

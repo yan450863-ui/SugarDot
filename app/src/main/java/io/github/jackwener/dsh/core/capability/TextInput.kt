@@ -37,7 +37,7 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
      * fields fail a strict check), so we stop rather than type the text a second time.
      */
     suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean,
-                     displayId: Int = Display.DEFAULT_DISPLAY, allowIme: suspend () -> Boolean = { false }): Typed? {
+                     displayId: Int = Display.DEFAULT_DISPLAY, readback: Boolean = false, allowIme: suspend () -> Boolean = { false }): Typed? {
         if (target == null || target.isPassword) return null
         val main = displayId == Display.DEFAULT_DISPLAY
         val window = target.windowId
@@ -46,16 +46,17 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         if (append && before == null) return null
         val full = if (append) before.orEmpty() + text else text
         // Only use a focus-based fallback when the original field is still the actual input target.
-        fun valid(focused: Boolean, content: String? = before): Boolean {
+        fun valid(focused: Boolean): Boolean {
             if (DshAccessibilityService.instance !== svc || io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return false
             if (!target.refresh() || target.isPassword || !target.isVisibleToUser || !target.isEnabled || !target.isEditable ||
-                target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != content) return false
+                target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != before) return false
             val snap = svc.snapshot(displayId)
             if (snap.windowId != window || snap.packageName != pkg || target !in snap.nodes) return false
             return !focused || target.isFocused && (if (main) svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 else snap.nodes.singleOrNull { it.isEditable && it.isFocused && it.windowId == window }) == target
         }
         suspend fun result(method: String): Typed? {
+            if (!readback) return Typed(method, null)
             val shown = verify(target, full, before)
             val active = svc.snapshot(displayId)
             if (active.windowId != window || active.packageName != pkg || target !in active.nodes ||
@@ -72,7 +73,7 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         if (accepted) result("set_text")?.let { return it }
         if (!main) {
             // Only an explicit rejection with unchanged content may fall back. Never click or send keys.
-            if (Build.VERSION.SDK_INT < 34 || before == null || !ScreenDecision.ordinaryText(text) || !allowIme() || !valid(false)) return null
+            if (Build.VERSION.SDK_INT < 34 || !allowIme() || !valid(false)) return null
             val previous = if (target.isFocused) null else {
                 val old = BackgroundIme.current(svc)
                 if (!target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) return null
@@ -82,9 +83,7 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             val ime = DiveWait(svc.diveSignals).until(350, 100, {
                 BackgroundIme.current(svc)?.takeIf { it !== previous && it.owner == owner }
             }) { it != null } ?: return null
-            return ime.write(svc, owner, text, append, before, null) { content ->
-                allowIme() && valid(true, content)
-            }
+            return ime.write(svc, owner, text, append) { allowIme() && valid(true) }
         }
 
         if (!target.isFocused) {
@@ -161,8 +160,6 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
     companion object {
         internal fun canFallback(before: String?, expected: String, shown: String?) =
             before != null && shown == before && shown != expected
-
-        fun exactReadback(expected: String?, shown: String?) = expected != null && expected == shown
 
         fun deleteRange(text: String, start: Int, end: Int): Pair<String, Int>? {
             if (start !in 0..text.length || end !in 0..text.length) return null

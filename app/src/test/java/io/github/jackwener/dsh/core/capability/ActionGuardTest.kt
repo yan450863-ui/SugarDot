@@ -77,7 +77,7 @@ class ActionGuardTest {
     @Test fun refusalsUnknownSubmissionsAndHandoffsNeverGainRetryHints() {
         val g = ActionGuard()
         for (code in listOf("not_authorized", "permission_missing", "result_unknown", "user_took_over", "user_declined",
-                "input_unconfirmed", "chat_sensitive", "chat_send_inactive", "screen_not_visible")) {
+                "input_unconfirmed", "screen_not_visible")) {
             val error = ToolResult.error(code, "already handled")
             repeat(14) { assertSame(error, g.after("s1", scroll, down, error)) }
         }
