@@ -40,7 +40,9 @@ export function registerConversationExtensions(ctx, call) {
         action: { type: 'string', enum: actions }, kind: { type: 'string', enum: ['plugin', 'skill'] },
         name: { type: 'string', minLength: 1 }, ...fields,
       } },
-      output: { schema: {}, render: (_, value) => [{ type: 'text', text: JSON.stringify(value) }] }, execute,
+      output: { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] },
+      // SDK tool results must round-trip as lossless JSON, including optional SDK fields.
+      execute: async (args, exec) => JSON.stringify(await execute(args, exec)),
     })
     register('extension_query', 'List installed SugarDot plugins or skills, optionally by name, or check npm plugin updates.',
       ['list', 'updates'], {}, [], async ({ action, kind, name }) => {
