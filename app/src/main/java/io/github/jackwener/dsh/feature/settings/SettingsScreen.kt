@@ -917,8 +917,10 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                     if (capability.screenControls) {
                         Text(stringResource(R.string.phone_screen_connections), Modifier.padding(start = 4.dp, top = 6.dp),
                             style = DshType.xs13m, color = c.labelSecondary)
-                        LocalAdbCard()
-                        ShellAccessCard(showSwitch = true)
+                        val wireless = remember(context) { localAdbOf(context) }
+                        val adb by wireless.state.collectAsStateWithLifecycle()
+                        if (wireless.supported) LocalAdbCard()
+                        if (!adb.pairedOn) ShellAccessCard(showSwitch = true)
                     }
                     if (capability.runtimePermissions) {
                         Text(stringResource(R.string.phone_global_permissions_hint), Modifier.padding(horizontal = 4.dp),
@@ -1151,7 +1153,11 @@ fun NotificationAppsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewM
 @Composable
 private fun screenShellReady(): Boolean {
     val context = LocalContext.current
-    val adb by remember(context) { localAdbOf(context) }.state.collectAsStateWithLifecycle()
+    val wireless = remember(context) { localAdbOf(context) }
+    val adb by wireless.state.collectAsStateWithLifecycle()
+    if (adb.pairedOn) {
+        return adb.ready
+    }
     val shizuku by remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle()
-    return adb.ready || shizuku.ready
+    return shizuku.ready
 }

@@ -61,6 +61,23 @@ test('pinned GitHub rejects other transports and unsafe or unfixed links before 
   assert.equal(requested, false)
 })
 
+test('GitHub tree links accept patch-only bundles and require their declared patch', async context => {
+  const staging = mkdtempSync(join(tmpdir(), 'dsh-tree-plugin-'))
+  const input = 'https://github.com/Some-Owner/sample/tree/v1.0.0/plugins/hello'
+  const resolve = files => resolveSource(input, { staging, fetchImpl: async url => {
+    assert.equal(url, 'https://codeload.github.com/Some-Owner/sample/tar.gz/v1.0.0')
+    return new Response(writeTgz([
+      { path: 'package.json', data: JSON.stringify({ name: 'hello', version: '1.0.0', dsh: { bundle: { patch: './plugin.yml' } } }) },
+      ...files,
+    ], 'sample-1.0.0/plugins/hello/'))
+  } })
+  context.after(() => rmdirSync(staging))
+  await assert.rejects(resolve([]), { code: 'needs-build' })
+  const result = await resolve([{ path: 'plugin.yml', data: '[]' }])
+  unlinkSync(result.spec.slice(5))
+  assert.equal(result.display, 'hello')
+})
+
 test('pinned archives still require declared files before staging', async () => {
   for (const manifest of [
     { main: 'dist/index.js', dsh: { bundle: { patch: './cordis.patch.yml' } } },

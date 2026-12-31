@@ -43,6 +43,8 @@ class ShizukuShell @Inject constructor(@ApplicationContext private val context: 
     private val args = Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, ShellUserService::class.java.name))
         .daemon(false).processNameSuffix("shell").debuggable(BuildConfig.DEBUG).version(BuildConfig.VERSION_CODE)
 
+    internal fun owns(candidate: IShellService) = service === candidate
+
     suspend fun service(): IShellService = mutex.withLock {
         service?.takeIf { it.asBinder().pingBinder() }?.let { return it }
         access.refresh().let { if (!it.ready) throw ShellUnavailableException(it) }

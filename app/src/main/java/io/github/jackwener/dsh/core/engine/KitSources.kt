@@ -103,8 +103,9 @@ internal object KitDownload {
     suspend fun fetch(context: Context, plan: KitSources, progress: (Long, Long) -> Unit): Map<String, File> {
         val root = directory(context)
         check(root.isDirectory || root.mkdirs()) { "无法创建编程工具下载目录" }
-        check(root.usableSpace >= plan.size - cached(context, plan) + (1400L shl 20)) {
-            "安装编程工具空间不足，请至少预留 2 GB 空间。"
+        val remaining = plan.size - cached(context, plan)
+        check(root.usableSpace >= remaining + plan.size + (1400L shl 20)) {
+            "安装编程工具空间不足，请预留 3 GB 空间。"
         }
         return fetch(root, plan, ReleaseDownloader(HttpUpdateNet("SugarDot/" + BuildConfig.VERSION_NAME, 12_000, 90_000), retries = 1), progress)
     }

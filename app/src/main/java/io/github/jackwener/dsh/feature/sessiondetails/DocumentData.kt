@@ -95,13 +95,18 @@ internal fun csvPreview(source: String, separator: Char = ','): SheetPreview {
 }
 
 /** OOXML is read locally. Neither formulas nor external relationships are executed. */
-private fun ZipFile.parsePart(path: String, handler: DefaultHandler, limit: Int = 4 * 1024 * 1024) {
+internal fun ZipFile.previewXml(path: String, limit: Int = 4 * 1024 * 1024): String {
     val entry = requireNotNull(getEntry(path)) { "缺少工作表数据" }
     require(entry.size in 1..limit.toLong()) { "工作表超过预览大小限制" }
     val bytes = getInputStream(entry).use { io.github.jackwener.dsh.core.workspace.WorkspaceFiles.readLimited(it, limit + 1) }
     require(bytes.size <= limit)
     val xml = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
     require(!xml.contains("<!DOCTYPE", true) && !xml.contains("<!ENTITY", true) && '\u0000' !in xml)
+    return xml
+}
+
+private fun ZipFile.parsePart(path: String, handler: DefaultHandler, limit: Int = 4 * 1024 * 1024) {
+    val xml = previewXml(path, limit)
     val parser = SAXParserFactory.newInstance().apply { isNamespaceAware = true }.newSAXParser().xmlReader
     parser.setEntityResolver { _, _ -> throw SAXException("禁止外部实体") }
     parser.contentHandler = handler
@@ -225,7 +230,7 @@ internal fun officeText(file: File, slides: Boolean): OfficePreview = ZipFile(fi
 }
 
 // PowerPoint keeps the original part numbers when the user reorders slides.
-private fun slideParts(zip: ZipFile): List<String> {
+internal fun slideParts(zip: ZipFile): List<String> {
     if (zip.getEntry("ppt/presentation.xml") == null || zip.getEntry("ppt/_rels/presentation.xml.rels") == null) {
         return zip.entries().asSequence().map { it.name }.filter(slidePath::matches)
             .sortedBy { it.substringAfterLast("slide").substringBefore('.').toIntOrNull() }.take(257).toList()

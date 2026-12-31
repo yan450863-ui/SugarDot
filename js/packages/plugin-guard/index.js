@@ -36,7 +36,7 @@ export { lockFreeExamples, screenSection, systemPromptSection, unattendedContext
 import { setupExperience } from './experience.js'
 import { forwardAssistantReplies } from './assistant-reply.js'
 import { setupContinuation } from './continuation.js'
-import { activeTaskMode, taskModePrompt, taskModeRefusal, taskRegistry, contractPrompt, taskDispatchRefusal } from './task-mode.js'
+import { activeTaskMode, selectedTaskMode, taskModePrompt, taskModeRefusal, taskRegistry, contractPrompt, taskDispatchRefusal } from './task-mode.js'
 import { feedbackPublishRequest, PUBLISH_FEEDBACK } from './feedback-publish.js'
 import { delegationPrompt } from './delegation.js'
 import { setupSessionModel } from './session-model.js'
@@ -280,11 +280,19 @@ export function apply(ctx, config = {}) {
   const isUnattended = root => typeof root === 'string' && root.startsWith(AUTO_PREFIX)
   const contracts = taskRegistry()
   const missionOf = agent => contracts.get(rootSessionId(ctx, agent))
+  // The first prompt is assembled before the claimed message enters session history.
+  const claimedModes = new WeakMap()
+  ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
+    const session = agent.session
+    if (message.source.kind !== 'user' || claimedModes.get(session)?.turn === turn) return
+    const mode = selectedTaskMode([{ type: 'user/message', data: message }], session.snapshotEvents())
+    claimedModes.set(session, { turn, mode })
+  })
   const modeOf = agent => {
     const root = rootSessionId(ctx, agent)
     const rootSession = agent?.session?.header?.parentSession === undefined ? agent?.session
       : ctx.get('agents')?.list?.().find(a => String(a.session.id) === root)?.session
-    return contracts.get(root)?.mode ?? activeTaskMode(rootSession)
+    return contracts.get(root)?.mode ?? activeTaskMode(rootSession, claimedModes.get(rootSession))
   }
   const sessionCwd = agent => {
     try { return agent === undefined ? undefined : ctx.get('workingDirectory')?.get(agent.session) } catch { return undefined }

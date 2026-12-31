@@ -11,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.DisplayTiers
 import io.github.jackwener.dsh.core.platform.DeviceShell
+import io.github.jackwener.dsh.core.platform.IShellService
 import io.github.jackwener.dsh.service.DshAccessibilityService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +104,7 @@ class AgentScreen @Inject constructor(
     private val agentShell: DeviceShell,
     private val settings: SettingsRepository,
 ) {
-    private class Slot(@Volatile var displayId: Int, @Volatile var flags: Int?) {
+    private class Slot(val service: IShellService, @Volatile var displayId: Int, @Volatile var flags: Int?) {
         /** In its own display (power) group (Android 13+ trusted display); null when the service did not say. */
         val ownGroup: Boolean? get() = flags?.let(DisplayTiers::ownGroup)
         @Volatile var lastUsed = SystemClock.elapsedRealtime()
@@ -177,12 +178,17 @@ class AgentScreen @Inject constructor(
         else -> null
     }
 
+    private fun Slot.valid() = agentShell.owns(service) && service.asBinder().isBinderAlive && alive(displayId)
+
     /** The session's live agent display, or null (a display lost with a shell service restart is dropped here). */
     fun current(sessionId: String): Int? {
         val k = key(sessionId)
         val s = slots[k] ?: return null
-        if (alive(s.displayId)) return s.displayId
-        slots.remove(k, s); publish()
+        if (s.valid()) return s.displayId
+        if (slots.remove(k, s)) {
+            publish()
+            scope.launch { dispose(s) }
+        }
         return null
     }
 
@@ -207,38 +213,37 @@ class AgentScreen @Inject constructor(
 
     private suspend fun ensure(sessionId: String): Int? = mutex.withLock {
         current(sessionId)?.let { return it }
-        val id = create() ?: return null
-        slots[key(sessionId)] = Slot(id, flagsOf(id))
+        val slot = create() ?: return null
+        slots[key(sessionId)] = slot
         publish()
-        id
+        slot.displayId
     }
 
     /** A new agent display the size of the main screen (caller holds [mutex]), or null with [lastCreateError] set. */
-    private suspend fun create(): Int? {
+    private suspend fun create(owner: IShellService? = null): Slot? {
         val m = DisplayMetrics().also {
             @Suppress("DEPRECATION") context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(it)
         }
+        var reason: String? = null
         val created = runCatching {
             withContext(Dispatchers.IO) {
-                val svc = agentShell.service()
+                val svc = owner ?: agentShell.service()
                 val id = svc.createDisplay(m.widthPixels, m.heightPixels, m.densityDpi)
-                // An older service process (before lastDisplayError) answers without a reason.
-                id to if (id < 0) runCatching { svc.lastDisplayError() }.getOrNull() else null
+                if (id < 0) {
+                    reason = runCatching { svc.lastDisplayError() }.getOrNull()
+                    null
+                } else Slot(svc, id, flagsOf(svc, id))
             }
-        }.onFailure { Log.w(TAG, "createDisplay failed", it) }
-        val id = created.getOrNull()?.first?.takeIf { it >= 0 }
-        if (id == null) {
-            lastCreateError = createFailure(created.getOrNull()?.second, created.exceptionOrNull())
-            Log.w(TAG, "agent screen not created: $lastCreateError")
-            return null
         }
-        lastCreateError = null
-        return id
+        val slot = created.getOrNull()
+        lastCreateError = if (slot == null) createFailure(reason, created.exceptionOrNull()) else null
+        if (slot == null) Log.w(TAG, "agent screen not created: $lastCreateError")
+        return slot
     }
 
     /** The flags [displayId] was created with (null: unknown, an older service), noting a degraded screen for diagnostics. */
-    private suspend fun flagsOf(displayId: Int): Int? {
-        val flags = runCatching { withContext(Dispatchers.IO) { agentShell.service().displayFlags(displayId) } }.getOrNull()?.takeIf { it > 0 } ?: return null
+    private fun flagsOf(service: IShellService, displayId: Int): Int? {
+        val flags = runCatching { service.displayFlags(displayId) }.getOrNull()?.takeIf { it > 0 } ?: return null
         val degraded = DisplayTiers.degradedReason(flags, Build.VERSION.SDK_INT)
         if (degraded != null) Log.w(TAG, "agent display $displayId is degraded: $degraded")
         val stored = degraded?.let { Build.FINGERPRINT.orEmpty().replace('\t', ' ') + "\t" + it }
@@ -260,7 +265,7 @@ class AgentScreen @Inject constructor(
             // Another call may have brought it back meanwhile.
             if (!displayOff(state(s.displayId))) return@withLock ScreenTarget(s.displayId, true)
             Log.w(TAG, "agent display ${s.displayId} is off (state ${state(s.displayId)})")
-            if (runCatching { withContext(Dispatchers.IO) { agentShell.service().wakeDisplay(s.displayId) } }.getOrDefault(false)) {
+            if (runCatching { withContext(Dispatchers.IO) { s.service.wakeDisplay(s.displayId) } }.getOrDefault(false)) {
                 repeat(10) {
                     if (!displayOff(state(s.displayId))) return@withLock ScreenTarget(s.displayId, true)
                     delay(100)
@@ -274,17 +279,18 @@ class AgentScreen @Inject constructor(
     /** Replaces [s]'s display with a new one; its tasks are moved over (keeping their state) or, failing that, relaunched. */
     private suspend fun recreate(s: Slot): ScreenTarget {
         val old = s.displayId
-        val carried = carryOver(tasks(), old)
-        val id = create() ?: return ScreenTarget(old, true, off = offMessage(lastCreateError))
+        val carried = carryOver(tasks(s), old)
+        val replacement = create(s.service) ?: return ScreenTarget(old, true, off = offMessage(lastCreateError))
+        val id = replacement.displayId
         s.displayId = id
-        s.flags = flagsOf(id)
+        s.flags = replacement.flags
         publish()
-        val stuck = carried.filterNot { move(it.taskId, id) }
+        val stuck = carried.filterNot { move(s, it.taskId, id) }
         // Content left on the old display goes with it (DESTROY_CONTENT_ON_REMOVAL); relaunched below.
-        runCatching { withContext(Dispatchers.IO) { agentShell.service().releaseDisplay(old) } }.onFailure { Log.w(TAG, "release failed", it) }
+        runCatching { withContext(Dispatchers.IO) { s.service.releaseDisplay(old) } }.onFailure { Log.w(TAG, "release failed", it) }
         stuck.map { it.packageName }.distinct().forEach { pkg ->
             val c = runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.component }.getOrNull() ?: return@forEach
-            agentShell.exec("am start --display $id -n ${c.flattenToShortString()}", 10_000)
+            withContext(Dispatchers.IO) { s.service.exec("am start --display $id -n ${c.flattenToShortString()}", 10_000) }
         }
         Log.i(TAG, "agent display $old was off; recreated as $id with ${carried.size} task(s)")
         return ScreenTarget(id, true, recoveredNote(carried.map { label(it.packageName) }.distinct()))
@@ -322,8 +328,12 @@ class AgentScreen @Inject constructor(
     private suspend fun releaseLocked(key: String) {
         val s = slots.remove(key) ?: return
         publish()
+        dispose(s)
+    }
+
+    private suspend fun dispose(s: Slot) {
         s.muted.toList().forEach { unmute(s, it) }
-        runCatching { withContext(Dispatchers.IO) { agentShell.service().releaseDisplay(s.displayId) } }.onFailure { Log.w(TAG, "release failed", it) }
+        runCatching { withContext(Dispatchers.IO) { s.service.releaseDisplay(s.displayId) } }.onFailure { Log.w(TAG, "release failed", it) }
     }
 
     private fun publish() {
@@ -342,24 +352,26 @@ class AgentScreen @Inject constructor(
      * per app, so an app the user has open on the main screen is left alone.
      */
     suspend fun mute(sessionId: String, pkg: String?) {
-        val s = slots[key(sessionId)] ?: return
-        if (pkg.isNullOrEmpty() || pkg == context.packageName || pkg in s.muted || inUseOnMain(pkg)) return
+        val s = slots[key(sessionId)]?.takeIf { it.valid() } ?: return
+        if (pkg.isNullOrEmpty() || pkg == context.packageName || pkg in s.muted || TaskRow.inUseOnMain(tasks(s), pkg)) return
         prefs.edit().putBoolean(MUTE_PENDING, true).apply()
-        if (runCatching { withContext(Dispatchers.IO) { agentShell.service().setAudioMuted(pkg, true) } }.getOrDefault(false)) s.muted += pkg
+        if (runCatching { withContext(Dispatchers.IO) { s.service.setAudioMuted(pkg, true) } }.getOrDefault(false)) s.muted += pkg
     }
 
     /** The sound comes back once no conversation's agent screen holds [pkg] muted. */
     private suspend fun unmute(s: Slot, pkg: String) {
         if (!s.muted.remove(pkg) || slots.values.any { pkg in it.muted }) return
-        val ok = runCatching { withContext(Dispatchers.IO) { agentShell.service().setAudioMuted(pkg, false) } }.getOrDefault(false)
+        val ok = runCatching { withContext(Dispatchers.IO) { s.service.setAudioMuted(pkg, false) } }.getOrDefault(false)
         if (ok && slots.values.all { it.muted.isEmpty() }) prefs.edit().remove(MUTE_PENDING).apply()
     }
 
     /** Muted apps the user opened on the main screen get their sound back. */
     private suspend fun unmuteOnMain() {
         if (slots.values.all { it.muted.isEmpty() }) return
-        val rows = tasks()
-        slots.values.forEach { s -> s.muted.filter { TaskRow.inUseOnMain(rows, it) }.forEach { unmute(s, it) } }
+        slots.values.filter { it.muted.isNotEmpty() }.groupBy { it.service }.values.forEach { group ->
+            val rows = tasks(group.first())
+            group.forEach { s -> s.muted.filter { TaskRow.inUseOnMain(rows, it) }.forEach { unmute(s, it) } }
+        }
     }
 
     /** A previous DSH process ended with apps muted (killed before it could restore them): restore them now. */
@@ -371,7 +383,9 @@ class AgentScreen @Inject constructor(
 
     // ---- tasks ---------------------------------------------------------------------------------
 
-    suspend fun tasks(): List<TaskRow> = runCatching { withContext(Dispatchers.IO) { TaskRow.parse(agentShell.service().tasks()) } }.getOrDefault(emptyList())
+    suspend fun tasks(): List<TaskRow> = tasks(null)
+
+    private suspend fun tasks(slot: Slot?): List<TaskRow> = runCatching { withContext(Dispatchers.IO) { TaskRow.parse((slot?.service ?: agentShell.service()).tasks()) } }.getOrDefault(emptyList())
 
     suspend fun inUseOnMain(pkg: String): Boolean = TaskRow.inUseOnMain(tasks(), pkg)
 
@@ -384,15 +398,15 @@ class AgentScreen @Inject constructor(
         return focused == pkg || inUseOnMain(pkg)
     }
 
-    private suspend fun move(taskId: Int, displayId: Int) = runCatching { withContext(Dispatchers.IO) { agentShell.service().moveTask(taskId, displayId) } }.getOrDefault(false)
+    private suspend fun move(s: Slot, taskId: Int, displayId: Int) = runCatching { withContext(Dispatchers.IO) { s.service.moveTask(taskId, displayId) } }.getOrDefault(false)
 
     /** Moves the agent screen's top task (login and payment pages often open their own task) to the user's screen, with sound. */
     suspend fun handToUser(sessionId: String, byUser: Boolean = false): TaskRow? {
-        val s = slots[key(sessionId)] ?: return null
-        val top = tasks().firstOrNull { it.displayId == s.displayId } ?: return null
+        val s = slots[key(sessionId)]?.takeIf { it.valid() } ?: return null
+        val top = tasks(s).firstOrNull { it.displayId == s.displayId } ?: return null
         // Set first, so the pull-back watcher does not take the arriving task for a spill.
         s.handedOver = top
-        if (!move(top.taskId, Display.DEFAULT_DISPLAY)) { s.handedOver = null; return null }
+        if (!move(s, top.taskId, Display.DEFAULT_DISPLAY)) { s.handedOver = null; return null }
         if (byUser) {
             s.userTookOver = true
             publishUserTakeovers()
@@ -403,11 +417,11 @@ class AgentScreen @Inject constructor(
 
     /** Puts the handed-over task back on the agent screen (muted again). False when it is gone or could not move. */
     suspend fun takeBack(sessionId: String): Boolean {
-        val s = slots[key(sessionId)] ?: return false
+        val s = slots[key(sessionId)]?.takeIf { it.valid() } ?: return false
         val t = s.handedOver ?: return false
         s.handedOver = null
         s.lastUsed = SystemClock.elapsedRealtime()
-        if (tasks().none { it.taskId == t.taskId } || !move(t.taskId, s.displayId)) return false
+        if (tasks(s).none { it.taskId == t.taskId } || !move(s, t.taskId, s.displayId)) return false
         mute(sessionId, t.packageName)
         return true
     }
@@ -419,9 +433,9 @@ class AgentScreen @Inject constructor(
 
     internal suspend fun canSwitchKeyboard(sessionId: String, displayId: Int): Boolean {
         val slot = slots[key(sessionId)] ?: return false
-        if (slot.displayId != displayId || slot.flags?.let(DisplayTiers::ownFocus) != true) return false
+        if (!slot.valid() || slot.displayId != displayId || slot.flags?.let(DisplayTiers::ownFocus) != true) return false
         // Older shell services and ROMs may not support policy readback.
-        return withContext(Dispatchers.IO) { runCatching { agentShell.service().hasLocalIme(displayId) }.getOrDefault(false) }
+        return withContext(Dispatchers.IO) { runCatching { slot.service.hasLocalIme(displayId) }.getOrDefault(false) }
     }
 
     /** The user spoke again: agent-screen actions may resume, and an app they took over stays theirs. */
@@ -436,8 +450,8 @@ class AgentScreen @Inject constructor(
     class Watch internal constructor(internal val topBefore: Int?, internal val since: Long)
 
     suspend fun watch(sessionId: String): Watch? {
-        if (current(sessionId) == null) return null
-        return Watch(tasks().firstOrNull { it.displayId == Display.DEFAULT_DISPLAY }?.taskId, SystemClock.elapsedRealtime())
+        val s = slots[key(sessionId)]?.takeIf { it.valid() } ?: return null
+        return Watch(tasks(s).firstOrNull { it.displayId == Display.DEFAULT_DISPLAY }?.taskId, SystemClock.elapsedRealtime())
     }
 
     /**
@@ -459,13 +473,13 @@ class AgentScreen @Inject constructor(
     }
 
     private suspend fun check(sessionId: String, w: Watch): String? {
-        val s = slots[key(sessionId)] ?: return null
+        val s = slots[key(sessionId)]?.takeIf { it.valid() } ?: return null
         // The user clicked something on their own screen meanwhile: what opened there is theirs.
         if (DshAccessibilityService.lastMainClickAt > w.since) return null
-        val t = TaskRow.spilled(tasks(), w.topBefore, setOf(context.packageName, SYSTEM_UI), s.handedOver?.taskId) ?: return null
+        val t = TaskRow.spilled(tasks(s), w.topBefore, setOf(context.packageName, SYSTEM_UI), s.handedOver?.taskId) ?: return null
         val label = label(t.packageName)
         if (TaskRow.isChooser(t)) return "A system chooser (\"open with…\") appeared on the user's screen; ask the user to pick an app there."
-        if (!move(t.taskId, s.displayId)) return null
+        if (!move(s, t.taskId, s.displayId)) return null
         mute(sessionId, t.packageName)
         return "$label (${t.packageName}) opened on the user's screen after this action and was moved back to the agent screen."
     }
@@ -476,10 +490,11 @@ class AgentScreen @Inject constructor(
 
     /** Latest frame as JPEG ([maxWidth] 0 = full size), or null. */
     suspend fun frame(displayId: Int, maxWidth: Int = 0): ByteArray? {
-        if (!alive(displayId) || displayOff(state(displayId))) return null
+        val s = slots.values.firstOrNull { it.displayId == displayId && it.valid() } ?: return null
+        if (displayOff(state(displayId))) return null
         return try {
-            withContext(Dispatchers.IO) { agentShell.service().captureDisplay(displayId, maxWidth) }
-                ?.takeIf { alive(displayId) && !displayOff(state(displayId)) }
+            withContext(Dispatchers.IO) { s.service.captureDisplay(displayId, maxWidth) }
+                ?.takeIf { s.displayId == displayId && s.valid() && !displayOff(state(displayId)) }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -490,7 +505,8 @@ class AgentScreen @Inject constructor(
     /** An app window is present but samples stay uniformly black. This may be a protected page; do not act blind. */
     suspend fun showsProtected(displayId: Int): Boolean {
         if (runCatching { DshAccessibilityService.instance?.snapshot(displayId)?.packageName }.getOrNull() == null) return false
-        suspend fun blank() = runCatching { withContext(Dispatchers.IO) { agentShell.service().frameBlank(displayId) } }.getOrDefault(-1) == 1
+        val s = slots.values.firstOrNull { it.displayId == displayId && it.valid() } ?: return false
+        suspend fun blank() = runCatching { withContext(Dispatchers.IO) { s.service.frameBlank(displayId) } }.getOrDefault(-1) == 1
         if (!blank()) return false
         delay(300)
         return blank()

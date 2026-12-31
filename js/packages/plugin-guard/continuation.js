@@ -11,9 +11,13 @@ const BLOCKED = /暂停|停止|取消|拒绝|审批|授权|无法|失败|受阻|
 const MORE_WORK = /(?:我将|我会|接下来|下一步|还需|仍需|继续)(?:继续)?(?:核验|验证|检查|处理|执行|完成|修复|测试|确认)|下一轮|自动继续|稍后继续|\b(?:I(?:'ll| will| am going to) (?:continue|resume|verify|check|test|finish)|next round|still need to|one item remains)\b/i
 const textOf = content => Array.isArray(content) ? content.filter(b => b?.type === 'text').map(b => b.text ?? '').join('\n').trim() : ''
 
+// Ignore incidental mentions in assistant progress only. User steering and
+// actual tool decisions are checked independently, without rewriting them.
+const progressText = content => textOf(content).replace(/(?:无需(?:再次)?|已获得|已经?完成)(?:授权|审批)|\bpermission\.gradle\b|\bno (?:further )?(?:permission|approval) (?:is )?(?:needed|required)\b/gi, '')
+
 // Call IDs change on retries. Only a new successful observation since the last notice
 // can justify another step. Keep fingerprints local to this turn and out of the log.
-function goalProgress(events) {
+function goalProgress(events, checksResolved = false) {
   const pending = new Map(), seen = new Set()
   let progress = false, requested = false
   for (const e of events) {
@@ -30,9 +34,13 @@ function goalProgress(events) {
       pending.set(d.callId, d)
     } else if (e?.type === 'tool/result') {
       const message = d?.message
-      if (d?.error != null || message?.isError) return false
       const id = message?.source?.callId ?? message?.toolCallId
       const call = pending.get(id)
+      if (d?.error != null || message?.isError) {
+        if (!checksResolved || call?.name !== 'linux_exec') return false
+        pending.delete(id)
+        continue
+      }
       if (!call) continue
       pending.delete(id)
       if (!call.name || call.name === 'load_tools' || !message.content?.length) continue
@@ -50,7 +58,7 @@ export function assessStop(events, { limit = CONTINUE_LIMIT, mode = selectedTask
   const stop = reason => ({ continue: false, reason, nudges })
   const last = events.findLast(e => e?.type === 'assistant/message' && (e.surfaceOp == null || e.surfaceOp === 'append'))?.data
   const content = last?.message?.content
-  const text = textOf(content)
+  const text = progressText(content)
   if (!text || content.some(b => b?.type === 'tool-call')) return stop(mode === 'goal' ? 'pending_work' : 'done')
   if (mode === 'standard') return stop('done')
   if (ASKS_USER.test(text)) return stop('needs_user')
@@ -114,7 +122,7 @@ export function setupContinuation(ctx, { limit = CONTINUE_LIMIT, missionOf = () 
         evidence = taskReceipts(current, task)
         const reply = current.findLast(e => e.type === 'assistant/message')?.data
         const blocks = reply?.message?.content
-        const text = textOf(blocks)
+        const text = progressText(blocks)
         const chunks = Array.isArray(reply?.stream) ? reply.stream : reply?.stream?.chunks
         const finish = chunks?.findLast(c => c.type === 'finish')?.reason
         const complete = !evidence.issue && task.checks.length && task.checks.every((_, i) => {
@@ -124,7 +132,7 @@ export function setupContinuation(ctx, { limit = CONTINUE_LIMIT, missionOf = () 
         // A goal can progress after a terse final answer too. Never nudge on a claim alone.
         const progress = mode === 'goal' && !complete && !evidence.issue && text &&
           (!finish || (finish.kind ?? finish) === 'stop') && !blocks.some(b => b.type === 'tool-call') &&
-          !ASKS_USER.test(text) && !BLOCKED.test(text) && goalProgress(current)
+          !ASKS_USER.test(text) && !BLOCKED.test(text) && goalProgress(current, true)
         verdict = { continue: !!progress && verdict.nudges < ceiling, nudges: verdict.nudges,
           reason: complete ? 'done' : progress && verdict.nudges >= ceiling ? 'continue_limit' : verdict.reason ?? 'pending_work' }
       }

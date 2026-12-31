@@ -68,12 +68,17 @@ fun wirelessDebuggingIntent(): Intent = Intent(Settings.ACTION_APPLICATION_DEVEL
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
 /**
- * 直接 ADB 授权 (#71) on 设置 → 手机权限, under the Shizuku card: pair once with wireless debugging's
+ * Wireless ADB setup for Settings and the conversation permission card: pair once with wireless debugging's
  * code (in DSH's notification while the system dialog stays open, or typed here with the port),
  * then "shell ready (uid 2000)" with 断开; a manual connect port when mDNS finds nothing.
  */
 @Composable
 fun LocalAdbCard(modifier: Modifier = Modifier) {
+    SettingsCard(modifier) { LocalAdbControls() }
+}
+
+@Composable
+internal fun LocalAdbControls() {
     val c = Dsh.colors
     val context = LocalContext.current
     val adb = remember { localAdbOf(context) }
@@ -89,20 +94,21 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
     fun connectAdb() {
         scope.launch { if (adb.connect(manualPort = connectPort.toIntOrNull(), userInitiated = true) != null) manual = false }
     }
-    val needsPairing = s == LocalAdbState.NotPaired || (s as? LocalAdbState.Unreachable)?.issue == LocalAdbState.Issue.PairingRemoved
+    val needsPairing = s.needsPairing
+    val failure by adb.serviceFailure.collectAsStateWithLifecycle()
 
-    SettingsCard(modifier) {
+    Column {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StateDot(when (s) {
-                    is LocalAdbState.Ready -> DotKind.Done
+                    is LocalAdbState.Ready -> if (failure == null) DotKind.Done else DotKind.Warn
                     is LocalAdbState.Unreachable -> DotKind.Warn
                     LocalAdbState.Connecting -> DotKind.Info
                     else -> DotKind.Idle
                 })
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.adb_card_title), style = DshType.xs13m, color = c.labelTertiary)
-                    Tag(localAdbStateLabel(context, s), when (s) { is LocalAdbState.Ready -> Tone.Success; is LocalAdbState.Unreachable -> Tone.Warn; else -> Tone.Neutral })
+                    Tag(localAdbStateLabel(context, s), when (s) { is LocalAdbState.Ready -> if (failure == null) Tone.Success else Tone.Warn; is LocalAdbState.Unreachable -> Tone.Warn; else -> Tone.Neutral })
                 }
                 DSwitch(s.pairedOn, { enable ->
                     when {
@@ -125,8 +131,11 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
             Text(stringResource(body), style = DshType.xs13, color = c.labelSecondary)
             (s as? LocalAdbState.Unreachable)?.detail?.takeIf { (s as LocalAdbState.Unreachable).issue == LocalAdbState.Issue.Failed }
                 ?.let { Text(it.take(200), style = DshType.xxs12, color = c.labelTertiary) }
+            if (s.ready) failure?.let {
+                Text(stringResource(R.string.adb_service_failed, it), style = DshType.xs13, color = c.error)
+            }
             val p = pairing
-            if (s == LocalAdbState.NotPaired || p != null) Steps()
+            if (needsPairing || p != null) Steps()
             if (p != null) PairingForm(
                 code = code, onCode = { code = it.filter(Char::isDigit).take(6) },
                 port = pairPort.ifEmpty { p.port?.toString().orEmpty() }, onPort = { pairPort = it.filter(Char::isDigit).take(5) },
@@ -149,6 +158,9 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
                         enabled = !p.busy && code.length == 6 && port != null, size = BtnSize.Sm)
                 }
                 s == LocalAdbState.NotPaired -> DButton(stringResource(R.string.adb_pair_start), { adb.startPairing(); openDevOptions() }, size = BtnSize.Sm)
+                s.ready && failure != null -> DButton(stringResource(R.string.adb_retry), {
+                    scope.launch { runCatching { adb.shellService() } }
+                }, size = BtnSize.Sm)
                 s is LocalAdbState.Ready -> Unit
                 s == LocalAdbState.Connecting -> {}
                 else -> { // Off / Unreachable

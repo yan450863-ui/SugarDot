@@ -34,9 +34,21 @@ function message(event) {
   if (text) return { seq, role: user ? 'user' : 'assistant', text }
 }
 
+function toolStatus({message, error}, name) {
+  if (/REJECT|DENIED|NOT_AUTHORIZED/i.test(error?.code)) return 'rejected'
+  if (!error && !message.isError) return 'done'
+  // Older approvals used a fixed refusal message instead of an error code.
+  const refusal = 'The call to "' + name + '" did not run because approval was not granted.'
+  const content = message.content
+  const text = Array.isArray(content) ? content.find(part => part?.type === 'text')?.text : content
+  return [error?.reason, text].some(value => typeof value === 'string' && value.replace(/^Error: /, '').startsWith(refusal))
+    ? 'rejected' : 'failed'
+}
+
 function history(events, before, tools, running, folder, base, wide) {
   // DSH exposes tool names and lifecycle only. Keep raw arguments and output on the desktop.
   const results = new Map()
+  let closed
   const messages = []
   let remaining = 100_000
   for (let index = events.length - 1; index >= 0; index--) {
@@ -45,12 +57,16 @@ function history(events, before, tools, running, folder, base, wide) {
     if (event.surfaceOp != null && event.surfaceOp !== 'append') continue
     if (tools && ['turn/end','turn/start','app/stopped','app/error'].includes(event.type)) {
       running = false
+      closed = event.type === 'turn/start' ? undefined : event
       results.clear()
     }
-    if (event.seq >= before && event.type !== 'tool/result') continue
     if (tools && event.type === 'tool/result' && event.data?.message?.toolCallId) {
-      const {message, error} = event.data
-      results.set(message.toolCallId, error || message.isError ? 'failed' : 'done')
+      results.set(event.data.message.toolCallId, event)
+      continue
+    }
+    if (event.seq >= before) {
+      // A call on a newer page may reuse an older call's ID.
+      if (tools && event.type === 'tool/call') results.delete(event.data.callId)
       continue
     }
     let item = message(event)
@@ -60,10 +76,15 @@ function history(events, before, tools, running, folder, base, wide) {
     }
     if (tools && event.type === 'tool/call') {
       const {name, callId} = event.data
-      if (!results.has(callId) && !running) continue
+      const result = results.get(callId)
+      if (!result && !running && !closed) continue
       const title = String(name || 'tool').slice(0, 128)
       const kind = ['shell','bash','exec'].includes(title) ? 'command' : 'tool'
-      item = {seq:event.seq, role:'tool', text:'', tool:{kind,title,status:results.get(callId) || 'running'}}
+      const status = result ? toolStatus(result.data, name) : closed ? 'stopped' : 'running'
+      const end = (result ?? closed)?.time
+      const tool = {kind,title,status}
+      if (Number.isSafeInteger(event.time) && Number.isSafeInteger(end) && end >= event.time) tool.ms = end - event.time
+      item = {seq:event.seq, role:'tool', text:'', tool}
       results.delete(callId)
     }
     if (tools && item?.role === 'assistant' && messages[0]?.role === 'tool') item.phase = 'commentary'

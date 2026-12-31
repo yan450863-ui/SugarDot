@@ -31,7 +31,7 @@
     <string name="module_remove_kit">Uninstall programming tools %1$s?</string>
     <string name="module_keep_projects">Projects and debug keys stay.</string>
     <string name="module_keep_previous">Keep V1, projects and debug keys.</string>
-    <string name="module_kit_size">Download %1$s. Allow 2 GB of free space.</string>
+    <string name="module_kit_size">Download %1$s. Allow 3 GB of free space.</string>
     <string name="module_sdk_terms">Android SDK license ↗</string>
     <string name="module_accept">Agree and download</string>
     <string name="module_confirm">Confirm</string>

@@ -42,6 +42,16 @@ test('questions, approval, steering, errors and output truncation stop goal nudg
     [say('预算耗尽，下一轮继续。')], [say('权限被拒绝，稍后继续。')]]) assert.equal(assessStop([...prefix, ...events]).continue, false)
 })
 
+test('incidental approval mentions do not stop a goal or override a real refusal', () => {
+  for (const text of ['无需再次授权，继续测试。','已获得授权，继续测试。','permission.gradle 已修复，继续测试。','No further approval is needed. I will continue.']) {
+    const assess = (...events) => assessStop([start,goal,...progress,...events,say(text)]).continue
+    assert.equal(assess(),true)
+    assert.equal(assess(user('取消授权')),false)
+    assert.equal(assess(call('b'),result('b','denied',true)),false)
+  }
+  assert.equal(assessStop([start,goal,...progress,say('无需再次授权，但仍在等待审批，继续测试。')]).reason,'needs_user')
+})
+
 test('the cap applies even when every result is new', () => {
   const events = [start, goal, ...progress, more]
   for (let i = 0; i < CONTINUE_LIMIT; i++) {

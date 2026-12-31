@@ -243,6 +243,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     state.applied = policy
     state.write = policy === 'workspace-write' && canEdit()
     state.full = policy === 'danger-full-access' && canEdit() && fullAllowed()
+    if (!state.write) clearApprovals(entry => entry.state === state, 'decline')
   }
   function permissions(state) {
     const writable = canEdit()

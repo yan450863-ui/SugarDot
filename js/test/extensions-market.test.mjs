@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire, registerHooks, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -159,12 +159,48 @@ async function fixture(context, { setup, startedBundles } = {}) {
   return { tools, skills, call, inspect, install, dirs, manager, calls, requests, installed, downloads, packageDir, profileFile }
 }
 
+test('conversation searches descriptions without returning the entire skill catalog', async context => {
+  const { tools, skills } = await fixture(context)
+  const query = async args => JSON.parse(await tools.get('extension_query').execute({ action: 'list', kind: 'skill', ...args }))
+  for (let i = 0; i < 14; i++) {
+    const name = 'reports-' + i
+    skills.set(name, { name, description: '整理票据 PDF ' + 'x'.repeat(500), path: '/private/' + name })
+  }
+  const result = await query({ query: ' pdf ' })
+  assert.equal(result.total, 14)
+  assert.equal(result.entries.length, 10)
+  assert.ok(result.entries[0].description.length <= 160)
+  assert.equal(result.entries[0].path, undefined)
+  assert.equal((await query({ query: '票据' })).total, 14)
+  assert.equal((await query({ query: 'reports-1' })).entries[0].name, 'reports-1')
+  assert.equal((await query({ name: 'reports-1' })).entries[0].path, '/private/reports-1')
+  assert.equal((await query({})).entries.length, 17)
+})
+
+test('GitHub and wrapped archives discover curated skills but skip internal directories', async context => {
+  const dirs = temporaryHome(context)
+  const archive = writeTgz([
+    ...['.curated', '.system', '.git'].map(section => ({ path: 'skills/' + section + '/demo/SKILL.md', data: '---\nname: demo\ndescription: Test\n---\n' })),
+    { path: 'skills/.curated/demo/references/example.md', data: 'keep' },
+  ], 'skills-main/')
+  const api = createSkills({ paths: dirs, fetchImpl: async () => new Response(archive) })
+  const file = join(dirs.home, 'skills.tgz')
+  mkdirSync(dirs.home, { recursive: true })
+  writeFileSync(file, archive)
+  for (const input of [file, 'https://github.com/example/skills']) {
+    const preview = await api.preview(input)
+    assert.deepEqual(preview.skills.map(s => [s.name, s.files]), [['demo', 2]])
+    api.import(preview.previewId, input === file ? [] : ['demo'])
+  }
+  assert.equal(text(join(dirs.skills, 'demo/references/example.md')), 'keep')
+})
+
 test('conversation tools install and update local bundles and skills', async context => {
   const { tools, skills, dirs, installed, manager, profileFile } = await fixture(context)
   assert.deepEqual([...skills.keys()], ['skill-creator', 'plugin-creator', 'extension-manager'])
   const input = join(dirs.home, 'local').replaceAll('\\', '/').replace(/^[A-Z]:/i, '')
   mkdirSync(input)
-  const pkg = version => writeJson(join(input, 'package.json'), { name, version, dsh: { bundle: { patch: './plugin.yml' } } })
+  const pkg = version => writeJson(join(input, 'package.json'), { name, version, description: { zh: '整理日程', en: 'Calendar' }, dsh: { bundle: { patch: './plugin.yml' } } })
   writeFileSync(join(input, 'plugin.yml'), '- id: web\n  disabled: true')
   const invoke = async (tool, args) => {
     const definition = tools.get(tool)
@@ -183,6 +219,8 @@ test('conversation tools install and update local bundles and skills', async con
   assert.equal(managerSkill.description, skills.get('extension-manager').description)
   assert.deepEqual((await query('skill', 'opt5-check-731')).entries, [])
   assert.equal((await query('plugin')).entries.find(item => item.name === name).version, '1.0.0')
+  const calendar = await invoke('extension_query', { action: 'list', kind: 'plugin', query: '日程' })
+  assert.equal(calendar.entries[0].description, '整理日程')
   assert.equal((await query('skill')).entries.length, 3)
   await manage('disable')
   pkg('1.1.0')
@@ -201,6 +239,10 @@ test('conversation tools install and update local bundles and skills', async con
   assert.ok(!installed())
   const skill = { kind: 'skill', name: 'conversation-demo', input: 'local/SKILL.md' }
   writeFileSync(join(input, 'SKILL.md'), '---\nname: conversation-demo\ndescription: Test skill\n---\nHello')
+  const mismatch = await manage('install', { ...skill, name: 'wrong-name' })
+  assert.deepEqual(mismatch.available, [skill.name])
+  assert.deepEqual(readdirSync(join(dirs.staging, 'skills')), [])
+  assert.equal(existsSync(join(dirs.skills, skill.name)), false)
   for (const action of ['install', 'update']) {
     const result = await manage(action, skill)
     assert.deepEqual(result.imported, [skill.name], JSON.stringify(result))

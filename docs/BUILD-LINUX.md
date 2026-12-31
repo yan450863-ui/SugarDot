@@ -123,6 +123,8 @@ $release = '4.0.1'
 
 ### 手机编程工具
 
+在「设置 → 增强模块」启用 Linux v2，再点编程工具的「安装」，建议预留 3 GB。发布页的 `android-kit-v2.json` 是下载清单，不能导入。公开附件中的 Linux ZIP 只安装 Linux。已有对应编程工具完整 ZIP 的用户可直接导入，应用按内容校验，文件名可以改为中文。
+
 在线安装 V2 前须由用户同意 SDK 条款。安装程序从 Google SDK、Gradle、Debian 和 GitHub 下载约 488 MB 的组件，校验通过后安装。此下载量不代表导入 ZIP 的大小。已安装匹配的 V2 无需重下。V1 与 V2 分目录保留，V2 位于 `/opt/sugar-android-2`。
 
 用 `linux_exec` 运行 `sugarapp doctor`，按 `modules` 中的状态、命令、`kotlin` 和 `gradle` 判断能力。先核对项目所需的 Gradle、插件及 SDK 版本。运行构建脚本需授权，默认离线，仅在获准联网后使用 `--online`。缺少依赖时保留工程、锁文件和缓存，报告缺少的组件。
