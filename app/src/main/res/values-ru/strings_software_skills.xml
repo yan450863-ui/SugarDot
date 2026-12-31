@@ -41,7 +41,7 @@
     <string name="software_skill_reason_before_export">Первый завершённый экспорт или перенос файла</string>
     <string name="software_skill_browser_trigger">Действия в браузере</string>
     <string name="software_skill_setup_help_title">Первоначальная настройка</string>
-    <string name="software_skill_setup_help">Продолжите настройку модели в пустом чате или откройте настройки моделей. Поддерживаются вход в DeepSeek, выбор модели ChatGPT и ключ API, совместимый с OpenAI. Разрешения телефона необязательны.</string>
+    <string name="software_skill_setup_help">В настройках откройте раздел «Модели». Поддерживаются вход в DeepSeek, выбор модели ChatGPT и ключ API, совместимый с OpenAI. Разрешения телефона необязательны.</string>
     <string name="software_skill_privacy_help_title">Защита данных и маскировка текста на изображениях</string>
     <string name="software_skill_privacy_help">Выберите уровень защиты текста в настройках. Лёгкий режим ждёт локальную модель до 750 мс, сбалансированный использует текущую политику, строгий останавливает отправку при сбое или недоступности модели. Маскировка изображений выключена по умолчанию и требует двух переключателей. При сбое обработки изображение не прикрепляется. Индикатор длинного сообщения означает, что запрос ещё обрабатывается.</string>
     <string name="system_preset_view_builtin">Показать встроенный вариант</string>

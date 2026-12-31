@@ -41,7 +41,7 @@
     <string name="software_skill_reason_before_export">First completed file export or move</string>
     <string name="software_skill_browser_trigger">Browser actions and page targets</string>
     <string name="software_skill_setup_help_title">First-time setup</string>
-    <string name="software_skill_setup_help">Tap Continue model setup in an empty chat, or open Model service in Settings. Set up DeepSeek sign-in, choose a ChatGPT model or enter an OpenAI-compatible API key. Phone permissions are optional.</string>
+    <string name="software_skill_setup_help">Open Model services in Settings. Set up DeepSeek sign-in, choose a ChatGPT model or enter an OpenAI-compatible API key. Phone permissions are optional.</string>
     <string name="software_skill_privacy_help_title">Privacy and text masking in images</string>
     <string name="software_skill_privacy_help">Choose text protection under Privacy protection. Light waits up to 750 ms for the local model, then continues with rule-based masking if it times out. Balanced usually waits 2 seconds or up to 15 seconds for a manually enabled model. It may fall back to rules for unscanned text. Strict stops the request if the local model is unavailable, times out or fails. Image masking is off by default and requires both privacy protection and the image switch. It covers detected sensitive text on the device. An image that fails processing is not attached. The long message indicator means the request is still processing.</string>
     <string name="system_preset_view_builtin">View built-in default</string>

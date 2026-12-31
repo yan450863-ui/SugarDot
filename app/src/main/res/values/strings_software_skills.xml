@@ -43,7 +43,7 @@
     <string name="software_skill_reason_before_export">首次完成文件导出或移动</string>
     <string name="software_skill_browser_trigger">网页操作与定位</string>
     <string name="software_skill_setup_help_title">首次配置</string>
-    <string name="software_skill_setup_help">在空白对话点「继续配置模型」，也可从设置进入模型服务。支持 DeepSeek 登录、ChatGPT 选模和兼容 OpenAI 的 API Key。手机权限可跳过，之后再开。</string>
+    <string name="software_skill_setup_help">在「设置」中打开「模型服务」。支持 DeepSeek 登录、ChatGPT 选模和兼容 OpenAI 的 API Key。手机权限可跳过，之后再开。</string>
     <string name="software_skill_privacy_help_title">隐私保护与图片脱敏</string>
     <string name="software_skill_privacy_help">在设置的「隐私保护」里选择文本强度。轻量最多等待本机模型 750 毫秒，超时后继续使用已完成的规则脱敏。均衡通常等 2 秒，手动开启本机模型时可等 15 秒，扫描不完整时可能按规则继续。严格在本机模型缺失、超时或出错时停止发送。图片脱敏默认关闭，需同时开启隐私保护和图片脱敏。本机只遮盖识别到的敏感文字，处理失败时图片不会加入。长文本提示表示请求仍在处理。</string>
     <string name="system_preset_view_builtin">查看内置默认</string>

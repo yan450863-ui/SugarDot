@@ -958,6 +958,5 @@
     <string name="setup_permissions_title">Choose phone permissions</string>
     <string name="setup_permissions_hint">You can do this later. SugarDot needs permission to notify you, read notifications, or control the screen.</string>
     <string name="setup_permissions_later">Skip permissions and start chatting</string>
-    <string name="setup_resume">Continue model setup</string>
     <string name="gpt_priority">GPT Fast</string>
 </resources>

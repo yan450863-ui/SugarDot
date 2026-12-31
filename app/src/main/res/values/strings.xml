@@ -963,6 +963,5 @@
     <string name="setup_permissions_title">按需开启手机权限</string>
     <string name="setup_permissions_hint">都可以稍后设置。开启后，糖点才能提醒你、读取通知或代你操作屏幕。</string>
     <string name="setup_permissions_later">暂不开启，直接对话</string>
-    <string name="setup_resume">继续配置模型</string>
     <string name="gpt_priority">GPT 加速</string>
 </resources>
