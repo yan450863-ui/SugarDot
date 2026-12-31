@@ -9,6 +9,10 @@
     <string name="file_preview_wrap">Wrap</string>
     <string name="file_preview_layout">Original</string>
     <string name="file_preview_copy_source">Copy source text</string>
+    <string name="file_preview_copy_page">Copy text on this page</string>
+    <string name="file_preview_page_empty">No text to copy on this page</string>
+    <string name="file_preview_page_large">Too much text to copy the entire page</string>
+    <string name="file_preview_page_number">Page %1$d</string>
     <string name="file_preview_zoom">Enlarge image</string>
     <string name="file_preview_image_unavailable">Could not display this image. Open it in another app.</string>
     <string name="file_preview_markdown_image">[Image not loaded]</string>

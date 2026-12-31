@@ -54,7 +54,7 @@ internal fun archiveIndex(file: File): ArchiveIndex = ZipFile(file).use { zip ->
 private const val maxRows = 1001
 private const val maxColumns = 48
 private const val maxCell = 2048
-private const val maxChars = 250_000
+internal const val maxChars = 250_000
 
 private fun sheet(rows: List<List<String>>, partial: Boolean): SheetPreview {
     val width = rows.maxOfOrNull { it.size } ?: 0

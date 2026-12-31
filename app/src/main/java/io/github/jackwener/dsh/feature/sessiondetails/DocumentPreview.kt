@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.jackwener.dsh.core.capability.tools.DocText
 import io.github.jackwener.dsh.core.designsystem.*
 import kotlinx.coroutines.*
 import java.io.File
@@ -176,16 +177,42 @@ private fun loadPage(file: File, page: Int): PagePreview = ParcelFileDescriptor.
 @Composable
 private fun PdfViewer(file: File) {
     var index by rememberSaveable { mutableIntStateOf(0) }
-    PreviewLoad(index, { loadPage(file, index) }) { page ->
+    val number = index + 1
+    PreviewLoad(number, { loadPage(file, number - 1) }) { page ->
+        val scope = rememberCoroutineScope()
+        val context = LocalContext.current
+        val feedback = rememberFeedback()
+        var copying by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            DButton("上一页", { index-- }, size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = index > 0)
-            Text("${index + 1} / ${page.count}", style = DshType.xs13m, color = Dsh.colors.labelPrimary)
-            DButton("下一页", { index++ }, size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = index + 1 < page.count)
+            Spacer(Modifier.size(48.dp))
+            IconBtn(R.drawable.dsw_chevron_left_outline, { index = number - 2 }, enabled = number > 1,
+                contentDescription = stringResource(R.string.data_chart_previous), size = 48.dp)
+            Text("$number / ${page.count}", style = DshType.xs13m, color = Dsh.colors.labelPrimary)
+            IconBtn(R.drawable.dsw_chevron_right_outline, { index = number }, enabled = number < page.count,
+                contentDescription = stringResource(R.string.data_chart_next), size = 48.dp)
+            IconBtn(R.drawable.dsw_copy_outline, {
+                copying = true
+                scope.launch {
+                    try {
+                        val text = withContext(Dispatchers.IO) { DocText.pdf(context, file, number, number).text }
+                        ensureActive()
+                        if (index + 1 != number) return@launch
+                        when {
+                            text.isBlank() -> feedback.show(context.getString(R.string.file_preview_page_empty), error = true)
+                            text.length > maxChars -> feedback.show(context.getString(R.string.file_preview_page_large), error = true)
+                            else -> copyText(context, text)
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { feedback.show(context.getString(R.string.turn_copy_failed), error = true) }
+                    finally { copying = false }
+                }
+            }, enabled = !copying, contentDescription = stringResource(R.string.file_preview_copy_page), size = 48.dp)
         }
         Box(Modifier.fillMaxSize().clip(Radius.md)) {
             val bitmap = page.image
-            Image(bitmap.asImageBitmap(), "第 ${index + 1} 页", Modifier.fillMaxSize().imageZoom(bitmap, bitmap.width.toFloat() / bitmap.height),
+            Image(bitmap.asImageBitmap(), stringResource(R.string.file_preview_page_number, number),
+                Modifier.fillMaxSize().imageZoom(bitmap, bitmap.width.toFloat() / bitmap.height),
                 contentScale = ContentScale.Fit)
         }
     }
