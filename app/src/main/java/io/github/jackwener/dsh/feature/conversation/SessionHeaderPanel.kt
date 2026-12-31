@@ -76,8 +76,9 @@ internal fun SessionHeaderPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(1.dp))
                 ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
-                    HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(live.preset))), open) {
-                        SugarShield(live.preset)
+                    HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(live.preset))),
+                        open, Modifier.width(38.dp)) {
+                        Box(Modifier.offset(x = 5.dp)) { SugarShield(live.preset) }
                     }
                 }
                 if (local) {
@@ -102,8 +103,8 @@ internal fun SessionHeaderPanel(
 }
 
 @Composable
-internal fun HeaderStatus(label: String, open: () -> Unit, icon: @Composable () -> Unit) {
-    Box(Modifier.size(48.dp).semantics { contentDescription = label }
+internal fun HeaderStatus(label: String, open: () -> Unit, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
+    Box(modifier.size(48.dp).semantics { contentDescription = label }
         .pressable(open, CircleShape, onClickLabel = label), contentAlignment = Alignment.Center) { icon() }
 }
 
