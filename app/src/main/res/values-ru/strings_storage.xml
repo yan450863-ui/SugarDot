@@ -4,6 +4,12 @@
     <string name="storage_app">Приложение</string>
     <string name="storage_data">Данные</string>
     <string name="storage_cache">Кэш</string>
+    <string name="storage_cache_details">Состав кэша</string>
+    <string name="storage_cache_engine">Компиляция движка</string>
+    <string name="storage_cache_install">Установка и обновления</string>
+    <string name="storage_cache_temp">Временные файлы</string>
+    <string name="storage_cache_images">Превью изображений</string>
+    <string name="storage_cache_other">Прочий и системный кэш</string>
     <string name="storage_unknown">Нет данных о памяти. Нажмите «Обновить».</string>
     <string name="storage_cleanup">Автоочистка превью</string>
     <string name="storage_policy">Срок с последнего просмотра. Лимит 1 ГБ. Чаты и оригиналы сохраняются.</string>

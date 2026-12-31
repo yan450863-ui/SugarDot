@@ -25,16 +25,32 @@ import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.engine.LinuxExtension
+import io.github.jackwener.dsh.core.platform.ShellFiles
 import io.github.jackwener.dsh.feature.conversation.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
 // Android includes cache in dataBytes. Directory estimates never contribute to this total.
 internal data class AppSpace(val app: Long, val data: Long, val cache: Long) {
     val total get() = app + data
     val userData get() = (data - cache).coerceAtLeast(0)
+}
+
+// Android's cache total includes system-managed files and allocation overhead.
+internal fun cacheBreakdown(root: File, photos: Long, total: Long?): Map<Int, Long> {
+    fun bytes(name: String) = ShellFiles.directoryStats(root.resolve(name)).first
+    val sizes = linkedMapOf(
+        R.string.storage_cache_engine to bytes("node24-android-cache"),
+        R.string.storage_cache_install to (bytes("linux-v2-download") + bytes("android-kit-download") +
+            bytes("update") + bytes("selected-update.apk")),
+        R.string.storage_cache_temp to (bytes("tmp") + bytes("linux-tools") + bytes("linux-proot")),
+        R.string.storage_cache_images to photos,
+    )
+    if (total != null) sizes[R.string.storage_cache_other] = total - sizes.values.sum()
+    return sizes.filterValues { it > 0 }
 }
 
 private fun readSpace(context: Context): AppSpace? = try {
@@ -63,6 +79,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
     val feedback = LocalFeedback.current
     var space by remember { mutableStateOf<AppSpace?>(null) }
     var available by remember { mutableLongStateOf(0) }
+    var cache by remember { mutableStateOf(emptyMap<Int, Long>()) }
     var reading by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf<LinuxExtension.Storage?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -72,7 +89,10 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
         failed = false
         details = null
         space = withContext(Dispatchers.IO) { readSpace(context) }
-        available = withContext(Dispatchers.IO) { PhotoStore.reclaimable(context) }
+        val photos = withContext(Dispatchers.IO) { PhotoStore.usage(context) }
+        available = photos.reclaimable
+        val total = space?.cache
+        cache = withContext(Dispatchers.IO) { cacheBreakdown(context.cacheDir, photos.total, total) }
         reading = false
         details = try {
             withContext(Dispatchers.IO) { LinuxExtension.storage(context.filesDir) }
@@ -104,6 +124,10 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                     Text(stringResource(R.string.storage_unknown), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
                 }
                 StorageBreakdown(details, failed)
+                if (cache.isNotEmpty()) {
+                    SettingsRow(stringResource(R.string.storage_cache_details))
+                    for ((name, bytes) in cache) SizeLine(name, size(bytes))
+                }
             }
         }
         item {

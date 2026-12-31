@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.feature.conversation.canManageHistory
@@ -33,6 +34,18 @@ class StorageManagementTest {
         assertEquals(330L, space.total)
         assertEquals(200L, space.userData)
         assertEquals(space.total, space.app + space.userData + space.cache)
+    }
+
+    @Test fun cacheBreakdownKeepsRetryPackagesSeparateFromPreviews() {
+        temp.newFolder("node24-android-cache", "v24").resolve("module").writeBytes(ByteArray(12))
+        temp.newFolder("linux-v2-download").resolve("pending").writeBytes(ByteArray(30))
+        temp.newFile("selected-update.apk").writeBytes(ByteArray(8))
+        temp.newFolder("tmp").resolve("draft").writeBytes(ByteArray(7))
+        val sizes = cacheBreakdown(temp.root, 5, 70)
+        assertEquals(mapOf(R.string.storage_cache_engine to 12L, R.string.storage_cache_install to 38L,
+            R.string.storage_cache_temp to 7L, R.string.storage_cache_images to 5L,
+            R.string.storage_cache_other to 8L), sizes)
+        assertFalse(cacheBreakdown(temp.root, 5, 0).containsKey(R.string.storage_cache_other))
     }
 
     @Test fun archiveNeverShowsLocalActiveRemoteOrRestoredTitles() {

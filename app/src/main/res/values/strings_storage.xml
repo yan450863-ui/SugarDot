@@ -4,6 +4,12 @@
     <string name="storage_app">应用本体</string>
     <string name="storage_data">用户数据</string>
     <string name="storage_cache">缓存</string>
+    <string name="storage_cache_details">缓存明细</string>
+    <string name="storage_cache_engine">引擎编译</string>
+    <string name="storage_cache_install">安装与更新包</string>
+    <string name="storage_cache_temp">运行临时文件</string>
+    <string name="storage_cache_images">图片预览</string>
+    <string name="storage_cache_other">其他与系统缓存</string>
     <string name="storage_unknown">无法读取系统统计，点刷新重试</string>
     <string name="storage_cleanup">自动清理图片预览</string>
     <string name="storage_policy">按闲置天数清理，保留对话和原图。上限 1 GB。</string>

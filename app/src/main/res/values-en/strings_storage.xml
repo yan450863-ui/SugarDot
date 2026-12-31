@@ -4,6 +4,12 @@
     <string name="storage_app">App</string>
     <string name="storage_data">User data</string>
     <string name="storage_cache">Cache</string>
+    <string name="storage_cache_details">Cache details</string>
+    <string name="storage_cache_engine">Engine compilation</string>
+    <string name="storage_cache_install">Installers and updates</string>
+    <string name="storage_cache_temp">Runtime temporary files</string>
+    <string name="storage_cache_images">Image previews</string>
+    <string name="storage_cache_other">Other and system cache</string>
     <string name="storage_unknown">Storage stats unavailable. Tap refresh to retry.</string>
     <string name="storage_cleanup">Auto-clean image previews</string>
     <string name="storage_policy">Based on last view, up to 1 GB. Chats and original files are kept.</string>

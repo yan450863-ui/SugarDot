@@ -74,8 +74,20 @@ internal object PhotoStore {
         }
     }
 
-    @Synchronized fun reclaimable(ctx: Context): Long = root(ctx).listFiles().orEmpty()
-        .filter { it.isFile && !active.containsKey(it.name) }.sumOf { it.length() }
+    data class Usage(val total: Long, val reclaimable: Long)
+
+    @Synchronized fun usage(ctx: Context): Usage {
+        var total = 0L
+        var available = 0L
+        for (file in root(ctx).listFiles().orEmpty()) {
+            if (!file.isFile) continue
+            val size = file.length()
+            total += size
+            if (!active.containsKey(file.name)) available += size
+        }
+        estimatedBytes = total
+        return Usage(total, available)
+    }
 
     @Synchronized fun clearUnused(ctx: Context): Long = sweep(root(ctx), System.currentTimeMillis(), idle = 0, limit = 0)
 

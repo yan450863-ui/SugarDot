@@ -25,9 +25,9 @@ class PhotoStoreTest {
         put("evicted")
         assertTrue(File(root, "evicted").delete())
         val size = File(root, "replaced").length()
-        assertEquals(size, PhotoStore.reclaimable(app))
+        assertEquals(PhotoStore.Usage(size, size), PhotoStore.usage(app))
         assertEquals(size, PhotoStore.clearUnused(app))
-        assertEquals(0L, PhotoStore.reclaimable(app))
+        assertEquals(PhotoStore.Usage(0, 0), PhotoStore.usage(app))
     }
 
     @Test fun manualCleanupCountsOnlyRemovedPreviewsAndLeavesDraftsAlone() {
@@ -37,8 +37,9 @@ class PhotoStoreTest {
         val size = File(root,"unused").length()
         PhotoStore.pin("reading", 1)
         try {
-            assertEquals(size, PhotoStore.reclaimable(app))
+            assertEquals(PhotoStore.Usage(2 * size, size), PhotoStore.usage(app))
             assertEquals(size, PhotoStore.clearUnused(app))
+            assertEquals(PhotoStore.Usage(size, 0), PhotoStore.usage(app))
             assertEquals(0L, PhotoStore.clearUnused(app))
             assertNotNull(PhotoStore.get(app, "reading"))
             assertFalse(File(root,"unused").exists())
