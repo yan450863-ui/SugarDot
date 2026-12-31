@@ -28,6 +28,7 @@ private fun JsonObject.hasCounters() = usageCounters.any { key -> (l(key) ?: -1)
 /** Read bulky streams once. Usage, finish and metadata frames are never token timestamps. */
 private class AssistantStream {
     var first: Long? = null
+    var firstText: Long? = null
     var last: Long? = null
     var usage: JsonObject? = null
     var thoughtStart: Long? = null
@@ -53,6 +54,7 @@ private class AssistantStream {
             return
         }
         first = minOf(first ?: start, start)
+        if (type == "text-chunks") firstText = minOf(firstText ?: start, start)
         if (!valid) return
         if (type == "reasoning-chunks") timedReasoning = true
         var end = start
@@ -89,6 +91,7 @@ internal fun slimAssistantData(data: JsonObject): JsonObject {
         sample.thoughtEnd?.minus(first)?.takeIf { it > 0 }?.let { out["thoughtDurationMs"] = JsonPrimitive(it) }
     }
     sample.first?.let { out["firstTokenTime"] = JsonPrimitive(it) }
+    sample.firstText?.let { out["firstTextTime"] = JsonPrimitive(it) }
     sample.duration((reported?.l("reasoningTokens") ?: 0) > 0)?.let { out["outputDurationMs"] = JsonPrimitive(it) }
     return JsonObject(out)
 }
@@ -350,6 +353,7 @@ data class Turn(
     val outputSpeedEstimated: Boolean = false,
     val outputSpeedPartial: Boolean = false,
     val firstTokenLatencyMs: Long? = null,
+    val firstTextLatencyMs: Long? = null,
 ) {
     val endReason: EndReason? get() = endReasonOf(status, outcome)
     /** The closing assistant reply: the final text block, shown outside the process fold. */
@@ -480,6 +484,7 @@ object Projector {
         private var outputDurationMs = 0L
         private var sawAssistant = false
         private var firstTokenLatencyMs: Long? = null
+        var firstTextLatencyMs: Long? = null
         private var estimated = false
         private var incomplete = false
 
@@ -536,7 +541,7 @@ object Projector {
                 browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 }
                     ?.let { timedOutput * 1000.0 / it },
                 outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0,
-                firstTokenLatencyMs = firstTokenLatencyMs)
+                firstTokenLatencyMs = firstTokenLatencyMs, firstTextLatencyMs = firstTextLatencyMs)
         }
     }
 
@@ -649,6 +654,10 @@ object Projector {
                     val content = d.o("message")?.get("content")
                     (d.s("publicSummary") ?: d.replaySummary()).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it, d.l("thoughtDurationMs")) }
                     textOf(content).takeIf { it.isNotBlank() }?.let {
+                        // Count the first body only, even when earlier steps returned tools or reasoning.
+                        if (t.blocks.none { block -> block is Block.Text }) {
+                            t.firstTextLatencyMs = d.l("firstTextTime")?.takeIf { at -> t.start >= 0 && at in t.start..e.time }?.minus(t.start)
+                        }
                         t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true)
                         d.i("step")?.let { step -> t.lastReplyStep = step }
                     }

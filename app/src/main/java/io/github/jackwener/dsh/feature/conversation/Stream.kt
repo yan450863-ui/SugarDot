@@ -814,6 +814,14 @@ internal fun sessionActivityLabel(activity: SessionActivity): Int = when (activi
     else -> R.string.run_waiting_model
 }
 
+@Composable
+internal fun DockedRunStatus(text: String, active: Boolean) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
+        ShimmerText(text, DshType.row13, ChatPalette.processInk, active && rememberHomeMotion(),
+            highlight = Dsh.colors.labelPrimary)
+    }
+}
+
 /** Current run status. It stays on one line while the conversation scrolls or the keyboard opens. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -821,9 +829,7 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
                      screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown, docked: Boolean = false) {
     val c = Dsh.colors
     val context = LocalContext.current
-    val now = visibleClock(live.running)
-    val start = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let { it.user?.time ?: it.startTime } ?: live.runStartedAt ?: now
-    val generating = docked && lastTurn != null && modelRunOutline(lastTurn, live, true) == ModelRunOutline.Generating
+    val retry = (lastTurn?.blocks?.lastOrNull() as? Block.Notice)?.retry
     val activity = sessionActivity(live, lastTurn)
     val working = activity.kind in setOf(SessionActivityKind.Tool, SessionActivityKind.NextStep,
         SessionActivityKind.Thinking, SessionActivityKind.WaitingModel)
@@ -831,7 +837,7 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
     val status = when (activity.kind) {
         SessionActivityKind.Starting -> stringResource(if (live.hostId == null && engineState == io.github.jackwener.dsh.core.engine.EngineState.Starting)
             R.string.starting_engine else R.string.preparing_turn)
-        SessionActivityKind.Replying -> stringResource(if (docked) R.string.sugar_generating_reply else R.string.run_replying)
+        SessionActivityKind.Replying -> stringResource(R.string.run_replying)
         SessionActivityKind.NextStep -> if (activity.completedTools == 0) stringResource(R.string.run_waiting_model)
             else stringResource(R.string.run_next_step, activity.completedTools)
         SessionActivityKind.Tool -> {
@@ -846,10 +852,17 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
         io.github.jackwener.dsh.core.capability.ScreenRoute.Main -> stringResource(R.string.run_main_screen, status)
         else -> status
     } else status
-    // The turn's card above already separates this line from the work (对照稿 v1): no divider.
+    if (docked) {
+        val reconnecting = retry != null && activity.kind in setOf(SessionActivityKind.WaitingModel, SessionActivityKind.NextStep)
+        DockedRunStatus(if (reconnecting) reconnectTitle(checkNotNull(retry)) else text,
+            working || activity.kind == SessionActivityKind.Replying || activity.kind == SessionActivityKind.Starting)
+        return
+    }
+    val now = visibleClock(live.running)
+    val start = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let { it.user?.time ?: it.startTime } ?: live.runStartedAt ?: now
     Column(Modifier.padding(top = 2.dp, start = 4.dp)) {
         Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            runningMascotAction(live, lastTurn, modelActive = generating || working)?.let { SugarMascotAction(it) }
+            runningMascotAction(live, lastTurn, modelActive = working)?.let { SugarMascotAction(it) }
             val label = Modifier.weight(1f, fill = false)
             Text(text, label,
                 style = DshType.xxs12, color = c.deepDiving, maxLines = 1, softWrap = false,
@@ -857,16 +870,6 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
             if (working && lastTurn?.status != TurnStatus.Running) Text(stringResource(R.string.run_elapsed, Fmt.duration(context, now - start)),
                 style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
         }
-    }
-}
-
-private fun modelRunOutline(turn: Turn, live: SessionLive, isLatest: Boolean): ModelRunOutline? = when {
-    turn.status == TurnStatus.Failed || (turn.status != TurnStatus.Running && turn.error != null) -> ModelRunOutline.Error
-    !isLatest || turn.status != TurnStatus.Running -> null
-    else -> when (sessionActivity(live, turn).kind) {
-        SessionActivityKind.Takeover, SessionActivityKind.Approval, SessionActivityKind.Question, SessionActivityKind.Unlock -> ModelRunOutline.NeedsAction
-        SessionActivityKind.Idle, SessionActivityKind.Starting, SessionActivityKind.Offline, SessionActivityKind.Tool -> null
-        else -> ModelRunOutline.Generating
     }
 }
 

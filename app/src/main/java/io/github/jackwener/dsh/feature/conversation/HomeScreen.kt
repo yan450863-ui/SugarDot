@@ -743,6 +743,9 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
             DButton(stringResource(R.string.setup_resume), onSetup, Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline)
         }
+        if (live.running) Box(Modifier.padding(horizontal = 16.dp)) {
+            RunningIndicator(live, conv.turns.lastOrNull(), docked = true)
+        }
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
                 sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)

@@ -52,6 +52,20 @@ class ProjectorTest {
         assertEquals("ab", (next.last().blocks.single() as Block.Text).text)
     }
 
+    @Test fun firstBodyExcludesReasoningToolsAndDiscardedAttempts() {
+        val start = ev(1, "turn/start", """{"turn":1}""")
+        val tool = ev(2, "assistant/message", """{"firstTokenTime":1400,"message":{"content":[{"type":"tool-call","name":"read"}]}}""")
+        val discarded = ev(3, "assistant/attempt", """{"firstTextTime":2200}""")
+        val reply = ev(4, "assistant/message", """{"message":{"content":[{"type":"text","text":"Hi"}]},"stream":[
+            {"type":"reasoning-chunks","time0":3100,"dt":[]},{"type":"text-chunks","time0":3800,"dt":[]}]}""")
+        val body = reply.copy(data = slimAssistantData(reply.data))
+        fun project(vararg events: LoggedEvent) = Projector.conversation(listOf(start) + events, true).turns.single()
+        assertNull(project(tool, discarded).firstTextLatencyMs)
+        assertEquals(2100L, project(body).firstTokenLatencyMs)
+        assertEquals(400L, project(tool, discarded, body).firstTokenLatencyMs)
+        assertEquals(2800L, project(tool, discarded, body).firstTextLatencyMs)
+    }
+
     @Test fun firstTokenLatencyUsesOnlyRealFirstMessageTiming() {
         fun latency(field: String) = Projector.conversation(listOf(
             ev(1, "turn/start", """{"turn":1}"""),

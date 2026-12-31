@@ -36,5 +36,6 @@ test('publishes body before completion and never sends queued chunks after settl
   frame('end')
   context.mock.timers.tick(50)
   assert.equal(notifications.at(-1).phase, 'end')
-  assert.equal(notifications.length, 5)
+  assert.equal(notifications.at(-2).text, ' durable tail')
+  assert.equal(notifications.length, 6)
 })

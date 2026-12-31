@@ -521,6 +521,20 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                         }
                     }
                 } else {
+                if (page.running) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    val tool = page.activeTools.lastOrNull()
+                    val last = page.messages.lastOrNull()?.takeIf { it.turnId == page.liveTurn && it.role == "assistant" }
+                    val status = when {
+                        tool != null -> tool.title.ifBlank { stringResource(R.string.desktop_tool_running) }
+                            .let { if (tool.detail.isBlank() || it == tool.detail) it else stringResource(R.string.run_tool, it, tool.detail) }
+                            .replace('
+', ' ')
+                        last?.phase == "reasoning_summary" -> stringResource(R.string.sugar_generating_thinking)
+                        last != null && last.text.isNotBlank() -> stringResource(R.string.run_replying)
+                        else -> stringResource(R.string.run_waiting_model)
+                    }
+                    DockedRunStatus(status, true)
+                }
                 val sendingMessage = sendingDraft && outgoing?.accepted == false
                 DesktopComposer(if (sendingMessage) "" else draft.text, ::edit, route, enabled,
                     sendingDraft || selecting, codex, { choose("models") }, { choose("commands") },

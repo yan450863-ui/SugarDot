@@ -24,6 +24,7 @@ export function forwardAssistantReplies(ctx) {
     if (attempt?.id !== frame.attemptId) return
     if (frame.type === 'end') {
       remove(sessionId)
+      if (attempt.pending.length) send(sessionId, attempt, 'append', attempt.pending.join(''))
       send(sessionId, attempt, 'end')
       return
     }

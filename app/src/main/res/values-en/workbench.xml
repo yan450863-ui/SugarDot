@@ -7,7 +7,7 @@
     <string name="work_failed">Failed</string>
     <string name="work_none">No record</string>
     <string name="work_stopped">Stopped</string>
-    <string name="work_first">First token</string>
+    <string name="work_first">First response</string>
     <string name="work_elapsed">Turn time</string>
     <string name="work_redirect">Reroutes</string>
     <string name="work_route_hint">Shows the provider and model recorded for the latest reply. A dash means no data.</string>

@@ -7,7 +7,7 @@
     <string name="work_failed">失败</string>
     <string name="work_none">暂无记录</string>
     <string name="work_stopped">已停止</string>
-    <string name="work_first">首字</string>
+    <string name="work_first">首次响应</string>
     <string name="work_elapsed">本轮耗时</string>
     <string name="work_redirect">改道</string>
     <string name="work_route_hint">显示最近一次回复记录的供应商和模型。未记录的耗时与改道次数用 — 表示。</string>

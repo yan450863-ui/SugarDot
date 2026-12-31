@@ -7,7 +7,7 @@
     <string name="work_failed">Ошибка</string>
     <string name="work_none">Нет данных</string>
     <string name="work_stopped">Остановлено</string>
-    <string name="work_first">До ответа</string>
+    <string name="work_first">Первый отклик</string>
     <string name="work_elapsed">Время</string>
     <string name="work_redirect">Смены</string>
     <string name="work_route_hint">Показаны данные последнего ответа. Прочерк означает отсутствие данных.</string>

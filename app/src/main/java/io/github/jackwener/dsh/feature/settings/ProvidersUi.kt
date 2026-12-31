@@ -219,7 +219,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     var testing by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     // Wire protocol (#59): Chat Completions or OpenAI Responses.
-    var api by rememberSaveable { mutableStateOf(existing?.api ?: if (preset.id == "xhyapi") API_RESPONSES else API_CHAT) }
+    var api by rememberSaveable { mutableStateOf(existing?.api ?: if (preset.id == "anthropic") API_CHAT else API_RESPONSES) }
     // Models that passed the connection test (as saved, then per 测试) and the endpoint that holds for (endpointKey).
     val verified = remember { mutableStateListOf<String>().apply { addAll(existing?.verified.orEmpty()) } }
     var verifiedFor by remember { mutableStateOf(existing?.let { endpointKey(it.api, it.baseUrl, "") }) }
@@ -389,7 +389,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
             Text(stringResource(R.string.prov_base_url), style = DshType.xs13m, color = c.labelSecondary)
             DInput(baseUrl, { baseUrl = it.trim() }, placeholder = "https://…/v1", keyboardType = KeyboardType.Uri)
             Text(stringResource(R.string.prov_base_url_hint), style = DshType.xxs12, color = c.labelTertiary)
-            if (preset.responses || api == API_RESPONSES) {
+            if (preset.id != "anthropic" || api == API_RESPONSES) {
                 Text(stringResource(R.string.prov_api), style = DshType.xs13m, color = c.labelSecondary)
                 Segmented(listOf("Chat Completions", "OpenAI Responses"), if (api == API_RESPONSES) 1 else 0,
                     { api = if (it == 1) API_RESPONSES else API_CHAT }, compact = true)

@@ -139,7 +139,8 @@ internal class SetupViewModel @Inject constructor(
     private fun request(): JSONObject {
         val base = normalizeBaseUrl(address)
         val name = if (preset == CUSTOM) checkNotNull(base.toHttpUrlOrNull()).host else presetOf(preset)!!.name
-        return JSONObject().put("id", providerId).put("name", name).put(if (preset == "xhyapi") "responses" else "chat", base).put("base", base)
+        val endpoint = newServiceEndpoint(preset)
+        return JSONObject().put("id", providerId).put("name", name).put(endpoint, base).put("base", base)
             .put("icon", if (preset == CUSTOM) "" else serviceBrand(checkNotNull(base.toHttpUrlOrNull()).host) ?: preset).put("key", key.trim())
     }
 

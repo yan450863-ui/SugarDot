@@ -712,6 +712,14 @@ class SessionStore @Inject constructor(
             return taskAction(sessionId, mission, MissionAction.Revise, text, text, images, space)
         }
         val sendAccepted = EngineMetrics.shared.beginSend()
+        val timing = kotlin.time.TimeSource.Monotonic.markNow()
+        val stages = StringBuilder()
+        var previousMs = 0L
+        fun mark(stage: String) {
+            val ms = timing.elapsedNow().inWholeMilliseconds
+            stages.append(" $stage=").append(ms - previousMs)
+            previousMs = ms
+        }
         val now = System.currentTimeMillis()
         val existing = dao.get(sessionId)
         val live = flowOf(sessionId).value
@@ -753,6 +761,7 @@ class SessionStore @Inject constructor(
                 startingEngine = it.startingEngine || !live.running, waitingForNetwork = false, model = it.model ?: ownModel) }
             Unit
         } == null) return false
+        mark("session")
         val target = engineOf(live.hostId)
         target.cancelIdleShutdown()
         if (live.hostId == null && ruleIdOfSession(sessionId) != null && engine.restarts.open && engine.state.value != EngineState.Ready) {
@@ -780,13 +789,16 @@ class SessionStore @Inject constructor(
                 if (live.events.none { it.seq >= 0 }) {
                     _pendingWorkingDirectories.update { if (sessionId in it) it else it + (sessionId to binding.rootPath) }
                 }
+                mark("workspace")
                 runCatching { workspaceChanges.captureBefore(sessionId, binding.rootPath) }
                     .onFailure { android.util.Log.w(TAG, "workspace baseline unavailable", it) }
+                mark("snapshot")
                 if (wasStopped() || !flowOf(sessionId).value.running || attempts[sessionId] != workspaceAttempt) return false
             }
             // A computer's dsh (#51) runs on the host's own model route and has none of the Android extensions.
             val model = if (target.androidExtensions) runModel(sessionId) else null
             val sdk = if (target is RemoteEngine) target.sdk() else engine.sdk(engine.sessionRoute(model!!))
+            mark("engine")
             if (wasStopped()) return false
             mutate(sessionId) { if (wasStopped()) it else it.copy(startingEngine = false) }
             target.markSessionOpened()
@@ -795,6 +807,7 @@ class SessionStore @Inject constructor(
                 requireResume(sdk, sessionId)
                 resumedIn[sessionId] = gen
             }
+            mark("resume")
             if (model != null) {
                 val access = if (live.hostId == null && !appPrompt && existing?.parentId == null &&
                     existing?.hostId == null && existing?.ruleId == null && ruleId == null &&
@@ -819,6 +832,7 @@ class SessionStore @Inject constructor(
                 if (wasStopped() || attempts[sessionId] != workspaceAttempt) return false
                 if (active != null) memoryTurns[sessionId] = active
             }
+            mark("memory")
             // Reapply the conversation's approval policy and model, including after engine resume.
             if (model != null) {
                 applyPromptPermission(sdk, sessionId)
@@ -852,7 +866,8 @@ class SessionStore @Inject constructor(
                     if (mission != null || task != null) configureMission(sdk, sessionId, task)
                     check(missions.peek(sessionId)?.takeIf { it.active }?.ticket == ticket && !wasStopped()) { context.getString(R.string.pg_stale) }
                 }
-                sdk.request("session/prompt", request)
+                mark("configure")
+                sdk.request("session/prompt", request).also { mark("submit") }
             }
             selectRemote()
             try {
@@ -915,6 +930,8 @@ class SessionStore @Inject constructor(
         } catch (e: Exception) {
             if (wasStopped()) return false
             fail(sessionId, "engine", e.message ?: e.javaClass.simpleName, null, retryText)
+        } finally {
+            android.util.Log.i(TAG, "prompt stages (ms) remote=${live.hostId != null}$stages total=${timing.elapsedNow().inWholeMilliseconds}")
         }
         return false
     }

@@ -39,7 +39,7 @@ import io.github.jackwener.dsh.core.provider.planHeaders
 import io.github.jackwener.dsh.core.provider.resolveHeaderRows
 import io.github.jackwener.dsh.core.provider.VerifyFailure
 import io.github.jackwener.dsh.core.provider.VerifyOutcome
-import io.github.jackwener.dsh.core.provider.API_CHAT
+import io.github.jackwener.dsh.core.provider.API_RESPONSES
 import io.github.jackwener.dsh.core.provider.probeModel
 import io.github.jackwener.dsh.core.provider.verifyCandidates
 import io.github.jackwener.dsh.core.platform.ShizukuShell
@@ -248,7 +248,7 @@ class SettingsViewModel @Inject constructor(
 
     /** 测试: real chat requests with a tool on protocol [api], [candidates] in order (ModelVerify.kt). [onTesting] runs on an IO thread. */
     suspend fun verifyModels(baseUrl: String, key: String?, existing: ProviderConfig?, candidates: List<String>, onTesting: (String) -> Unit,
-        headerRows: List<HeaderRow>? = null, sessionHeader: String? = existing?.sessionHeader, api: String = existing?.api ?: API_CHAT): VerifyOutcome =
+        headerRows: List<HeaderRow>? = null, sessionHeader: String? = existing?.sessionHeader, api: String = existing?.api ?: API_RESPONSES): VerifyOutcome =
         withContext(Dispatchers.IO) {
             val k = keyFor(existing, key)
             if (existing != null && key.isNullOrBlank() && existing.selectedCredentialId != null && existing.activeCredential == null) {
