@@ -1,0 +1,10 @@
+<resources>
+    <string name="mp_import_hint">Расширения DSH и ZIP с плагинами запросов Magpie</string>
+    <string name="mp_large">Размер ZIP Magpie не должен превышать 8 МиБ.</string>
+    <string name="mp_unsupported">Проверьте структуру ZIP, точки входа и package.json. Поддерживаются только хуки запросов и middleware.</string>
+    <string name="mp_replace">Заменить</string>
+    <string name="mp_remove">При удалении будут удалены код и настройки плагина.</string>
+    <string name="mp_trust">Включайте только доверенные плагины. Они могут читать и менять запросы и ответы модели. Хуки Bun имеют доступ к файлам приложения и сети без отдельной песочницы.</string>
+    <string name="mp_review">После установки или замены плагин отключён. Настройки задаются в JSON. Страницы ПК недоступны.</string>
+    <string name="mp_invalid">Введите объект JSON.</string>
+</resources>

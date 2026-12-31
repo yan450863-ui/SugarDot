@@ -1,0 +1,10 @@
+<resources>
+    <string name="mp_import_hint">DSH extensions and Magpie request plugin ZIPs</string>
+    <string name="mp_large">Magpie ZIPs must be 8 MiB or smaller.</string>
+    <string name="mp_unsupported">Check the ZIP structure, entry files and package.json. Only request hooks and middleware are supported.</string>
+    <string name="mp_replace">Replace</string>
+    <string name="mp_remove">Uninstalling removes the plugin code and settings.</string>
+    <string name="mp_trust">Only enable trusted code. Plugins can read and change model requests and responses. Bun hooks can access app files and the network without a separate sandbox.</string>
+    <string name="mp_review">Disabled after installation or replacement. Uses JSON settings. Desktop pages are unavailable.</string>
+    <string name="mp_invalid">Enter a JSON object.</string>
+</resources>

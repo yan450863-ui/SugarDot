@@ -111,8 +111,18 @@ internal fun InstalledRows(
     val managed = gateway.filter {
         (showPlugins || category == "可更新" && it.update != null) && it.matches(query, enabledOnly)
     }
-    val total = plugins.size + managed.size + visibleSkills.size
+    val local by vm.requests.entries.collectAsStateWithLifecycle()
+    val requests = local.filter { showPlugins && (!enabledOnly || it.enabled) &&
+        (query.isBlank() || matches("magpie 插件 hooks middleware " + it.name.lowercase())) }
+    val total = plugins.size + managed.size + visibleSkills.size + requests.size
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        items(requests, key = { "request:" + it.name }) { plugin ->
+            val status = stringResource(if (plugin.enabled) R.string.enabled else R.string.ext_status_disabled)
+            InstalledRow(plugin.name, R.drawable.ext_network, summary = "Magpie · $status · " + plugin.version,
+                onDetails = { vm.requests.select(plugin) }) {
+                Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = MarketBlue)
+            }
+        }
         items(plugins, key = { plugin -> "plugin:${plugin.name}" }) { plugin ->
             val entry = updates[plugin.name]
             val suspended = plugin.suspended != null || plugin.status == ExtStatus.SUSPENDED
