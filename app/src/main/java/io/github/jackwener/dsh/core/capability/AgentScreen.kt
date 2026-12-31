@@ -431,6 +431,23 @@ class AgentScreen @Inject constructor(
 
     fun userTookOver(sessionId: String) = slots[key(sessionId)]?.userTookOver == true
 
+    internal fun previewControl(session: String, display: Int, enabled: Boolean): Boolean {
+        val slot = slots[key(session)] ?: return false
+        if (slot.displayId != display || slot.handedOver != null || display <= 0) return false
+        slot.userTookOver = enabled
+        publishUserTakeovers()
+        return true
+    }
+
+    internal suspend fun previewTouch(session: String, display: Int, from: android.graphics.PointF,
+                                      to: android.graphics.PointF, duration: Int): Boolean {
+        val target = context.getSystemService(DisplayManager::class.java).getDisplay(display) ?: return false
+        val size = android.graphics.Point().also { target.getRealSize(it) }
+        fun x(point: android.graphics.PointF) = (point.x * size.x).toInt().coerceIn(0, size.x - 1)
+        fun y(point: android.graphics.PointF) = (point.y * size.y).toInt().coerceIn(0, size.y - 1)
+        return gesture(session, display, x(from), y(from), x(to), y(to), duration, manual = true)
+    }
+
     /** Dispatch only through the service owning this conversation's display. Never retry an uncertain tap. */
     internal suspend fun gesture(sessionId: String, displayId: Int, x: Int, y: Int,
                                  endX: Int = x, endY: Int = y, duration: Int = 0, manual: Boolean = false): Boolean {

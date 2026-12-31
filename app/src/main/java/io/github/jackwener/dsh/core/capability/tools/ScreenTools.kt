@@ -719,7 +719,7 @@ class ScreenTools @Inject constructor(
                     if (t.agent && (agent.userTookOver(call.sessionId) || agent.showsProtected(d)))
                         return ToolResult.error("user_took_over", "Screen control changed. No message sent.")
                     // Recheck the visible composer and the independent live draft after pacing.
-                    if (hit.node == null) {
+                    if (hit.node == null || r.snap.elements.none { it.label in DirectMessage.titleControls }) {
                         val pkg = r.snap.packageName ?: return DirectMessage.Issue.APP.result()
                         val window = r.snap.windowId ?: return DirectMessage.Issue.BUTTON_WINDOW.result()
                         if (pkg == context.packageName || pkg == android.provider.Telephony.Sms.getDefaultSmsPackage(context))

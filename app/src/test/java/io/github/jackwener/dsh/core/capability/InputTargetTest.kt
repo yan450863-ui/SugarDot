@@ -93,7 +93,7 @@ class InputTargetTest {
         assertEquals("input -d 7 swipe 5 10 30 41 300", AgentScreen.gestureCommand(7,5,10,30,41,300))
     }
 
-    @Test fun wechatRequiresVoiceAndOneAlignedKeyboardButton() {
+    @Test fun voiceSwitchRequiresOneAlignedButtonInSameApp() {
         val voice = node("可按住转文字")
         val key = node("键盘", 0)
         fun choose(vararg buttons: AccessibilityNodeInfo) = page(voice, *buttons).inputTarget(app.packageName)
@@ -108,9 +108,10 @@ class InputTargetTest {
         key.isClickable = false
         assertEquals(InputTarget.Voice, choose(key))
         key.isClickable = true
-        voice.packageName = "another.app"
         key.packageName = "another.app"
-        assertEquals(InputTarget.Missing, choose(key))
+        assertEquals(InputTarget.Voice, choose(key))
+        voice.packageName = "another.app"
+        assertSame(key, (choose(key) as InputTarget.Keyboard).node)
     }
 
     private fun withEditor(displayId: Int = 7, check: suspend (TextInput, DshAccessibilityService, AccessibilityNodeInfo) -> Unit) = runBlocking {

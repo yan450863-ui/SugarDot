@@ -20,7 +20,7 @@ internal object VisualChat {
         if (!send.bounds.contains(x, y)) return DirectMessage.Issue.BUTTON_POSITION
         val row = lines.filter { it !== send && abs(it.y - send.y) <= width / 22 && it.x < send.x && it.x > width / 12 && it.text !in setOf("语音", "切换语音") }
         if (row.singleOrNull()?.text != body) return DirectMessage.Issue.DRAFT
-        val title = lines.singleOrNull { it.x in width / 12..width * 3 / 4 && it.y in height / 27..height / 7 && it.text !in setOf("返回", "Back") }
+        val title = lines.singleOrNull { it.x in width / 12..width * 2 / 3 && it.y in height / 27..height / 8 && it.text !in setOf("返回", "Back") }
             ?: return DirectMessage.Issue.TITLE
         return DirectMessage.checkMessage(request, app, title.text, body)
     }

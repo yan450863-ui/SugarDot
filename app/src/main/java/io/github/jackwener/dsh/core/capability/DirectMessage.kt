@@ -2,7 +2,7 @@ package io.github.jackwener.dsh.core.capability
 
 /** Only an explicit text message in a verified chat. An OCR hit, share dialog or message bubble is not a recipient. */
 internal object DirectMessage {
-    private val titleControls = setOf("聊天信息", "聊天详情", "聊天设置", "Chat Info", "Chat info", "返回", "Back")
+    internal val titleControls = setOf("聊天信息", "聊天详情", "聊天设置", "Chat Info", "Chat info", "返回", "Back")
     private val filler = Regex("""^(?:嗯|你|请|帮我|麻烦|还是|再|前台屏幕|后台屏幕|前台|后台|主屏|直接|打开|去|在|用|通过|进入|给|向|到|的|上|里|[，, ])+""")
     private val verb = Regex("""^(?:给我|帮我)?(?:发送|发)(?:一条消息|一条信息|一句话|一条|一句|一个|个|条|消息)?[：:，, ]*""")
 
