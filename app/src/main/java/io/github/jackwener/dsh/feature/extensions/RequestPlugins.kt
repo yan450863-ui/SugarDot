@@ -46,8 +46,11 @@ internal class RequestPlugins(private val context: Context, private val scope: C
     val importing get() = archive != null
     var busy by mutableStateOf(false)
         private set
+    var actionError by mutableStateOf<String?>(null)
+        private set
 
     fun select(plugin: RequestPlugin?) {
+        actionError = null
         archive = null
         selected = plugin
     }
@@ -63,7 +66,7 @@ internal class RequestPlugins(private val context: Context, private val scope: C
         val result = gateway.inspectLocalPlugin(bytes)
         if (result.has("plugin")) {
             val plugin = RequestPlugin(result.getJSONObject("plugin"))
-            read(gateway.localPlugins())
+            if (!read(gateway.localPlugins())) return@submit
             archive = bytes
             selected = plugin
         } else {
@@ -78,18 +81,23 @@ internal class RequestPlugins(private val context: Context, private val scope: C
         submit {
             val result = if (zip != null) gateway.installLocalPlugin(zip)
                 else gateway.manageLocalPlugin(plugin.name, action, options)
-            read(result)
-            select(if (action == "install") entries.value.firstOrNull { it.name == plugin.name } else null)
+            if (!read(result)) {
+                actionError = error.value
+                return@submit
+            }
+            val updated = entries.value.firstOrNull { it.name == plugin.name }
+            select(updated?.takeIf { action == "install" || (action == "configure" && !it.enabled) })
         }
     }
 
-    private fun read(result: JSONObject) {
+    private fun read(result: JSONObject): Boolean {
         if (result.has("error")) {
             error.value = context.getString(R.string.magpie_plugin_failed) + " (" + result.optString("error") + ")"
-            return
+            return false
         }
         val list = result.getJSONArray("plugins")
         entries.value = List(list.length()) { RequestPlugin(list.getJSONObject(it)) }
+        return true
     }
 
     private fun submit(block: suspend () -> Unit) = scope.launch {
@@ -98,8 +106,8 @@ internal class RequestPlugins(private val context: Context, private val scope: C
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                select(null)
                 error.value = context.getString(R.string.magpie_plugin_failed)
+                if (selected != null) actionError = error.value
             } finally { busy = false }
         }
     }

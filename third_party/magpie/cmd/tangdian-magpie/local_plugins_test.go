@@ -12,8 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/middleware"
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -87,8 +90,8 @@ func TestLocalRequests(t *testing.T) {
 	manifest := `{"name":"@test/fixture","version":"1","magpie":{"hooks":"./async.mjs","gateway":"src/test.js","page":{"file":"index.html"},"options":{"value":3}},"scripts":{"install":"ignored"}}`
 	makeZip := func(pkg string) []byte {
 		return requestZIP(t, "bundle/package.json", pkg,
-			"bundle/async.mjs", "export async function onRequest(body,ctx) {return {note:ctx.options.value}}",
-			"bundle/src/test.js", "export function onRequest(body,ctx) {return {value:ctx.options.value}}")
+			"bundle/async.mjs", "export async function onRequest(body,ctx) {body.messages[0].content += '/hook' + ctx.options.value; return body}",
+			"bundle/src/test.js", "export function onRequest(body,ctx) {body.messages[0].content += '/mw' + ctx.options.value; return body}")
 	}
 	zipData := makeZip(manifest)
 	p := call("/inspect", zipData).Plugin
@@ -109,27 +112,26 @@ func TestLocalRequests(t *testing.T) {
 	if got := manage("enable"); got.Error != "" || !plugin.HasGateway() || middleware.On() != 1 || len(plugin.Load().Plugins) != 3 {
 		t.Fatalf("enable: %+v", got)
 	}
-	if got := manage("configure"); got.Error != "" {
-		t.Fatal(got.Error)
-	}
-	run := middleware.Begin(middleware.Info{})
-	body, _ := run.Request([]byte(`{}`))
-	run.End()
-	if string(body) != `{"value":7}` {
-		t.Fatalf("middleware options: %s", body)
-	}
 	t.Run("Bun", func(t *testing.T) {
 		t.Setenv("MAGPIE_BUN", testenv.Bun(t))
 		t.Cleanup(plugin.Settle)
-		hook := plugin.GatewayBegin(t.Context(), []byte("{}"), plugin.GatewayContext{Protocol: "chat"})
-		if hook == nil {
-			t.Fatal("enabled local request hook was not loaded")
+		check := localRequestUpstream(t)
+		check("hello/hook3/mw3", "client/1")
+		if got := manage("configure"); got.Error != "" {
+			t.Fatal(got.Error)
 		}
-		defer hook.Close()
-		if string(hook.Body) != `{"note":7}` {
-			t.Fatalf("hook options: %s", hook.Body)
-		}
+		check("hello/hook7/mw7", "client/1")
 	})
+	if got := manage("configure"); got.Error != "" {
+		t.Fatal(got.Error)
+	}
+	// Keep synchronous coverage on machines without Bun.
+	run := middleware.Begin(middleware.Info{})
+	body, _ := run.Request([]byte(`{"messages":[{"content":"hello"}]}`))
+	run.End()
+	if !bytes.Contains(body, []byte("hello/mw7")) {
+		t.Fatalf("middleware options: %s", body)
+	}
 	if got := call("/manage", []byte(`{"name":"@test/fixture","action":"configure","options":null}`)); got.Error != "invalid_options" {
 		t.Fatal(got)
 	}
@@ -158,6 +160,43 @@ func TestLocalRequests(t *testing.T) {
 	list, err := plugin.LoadNow()
 	if err != nil || len(list.Plugins) != 3 || list.Config["keep"] != true || len(plugin.Load().Plugins) != 2 {
 		t.Fatalf("existing list changed: %+v %v", list, err)
+	}
+}
+
+func localRequestUpstream(t *testing.T) func(string, string) {
+	t.Helper()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Messages []struct{ Content string } }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Messages) == 0 {
+			http.Error(w, "no message", 400)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		message := map[string]string{"role": "assistant", "content": body.Messages[0].Content + " " + r.UserAgent()}
+		choice := map[string]any{"index": 0, "message": message, "finish_reason": "stop"}
+		writeJSON(w, map[string]any{"model": "text", "choices": []any{choice}})
+	}))
+	t.Cleanup(upstream.Close)
+	if err := provider.Save(provider.Provider{ID: "local", Name: "local", Chat: upstream.URL + "/v1", Key: "fixture-only", Models: []string{"text"}}); err != nil {
+		t.Fatal(err)
+	}
+	release, err := directModelsOnly()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	t.Cleanup(gwmw.Use(middleware.Chain{}))
+	h := surface(startup{Model: "model", Management: "manage"}, gateway.New().Handler(), http.NotFoundHandler())
+	return func(want, ua string) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "http://dsh-magpie.internal/v1/chat/completions", strings.NewReader(`{"model":"local/text","messages":[{"role":"user","content":"hello"}]}`))
+		r.Header.Set("Authorization", "Bearer model")
+		r.Header.Set("User-Agent", ua)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want+" "+ua) {
+			t.Fatalf("upstream: %d %s", w.Code, w.Body.String())
+		}
 	}
 }
 

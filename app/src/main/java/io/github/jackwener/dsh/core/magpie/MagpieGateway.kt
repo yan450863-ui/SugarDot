@@ -19,6 +19,7 @@ import io.github.jackwener.dsh.core.provider.ModelLimits
 import io.github.jackwener.dsh.core.provider.ReasoningControl
 import io.github.jackwener.dsh.core.provider.ReasoningDecl
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
+import io.github.jackwener.dsh.core.provider.appUserAgent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -359,7 +360,9 @@ class MagpieGateway @Inject constructor(
                 val method = if (body == null && archive == null) "GET" else "POST"
                 val requestPath = if (model) path else "/android$path"
                 val token = if (model) active.modelToken else active.managementToken
+                val agent = if (requestPath.startsWith("/v1/")) "User-Agent: ${appUserAgent(BuildConfig.VERSION_NAME)}\r\n" else ""
                 val header = "$method $requestPath HTTP/1.1\r\nHost: dsh-magpie.internal\r\n" +
+                    agent +
                     "Authorization: Bearer $token\r\nConnection: close\r\n" +
                     "Content-Type: $contentType\r\nContent-Length: ${bytes.size}\r\n\r\n"
                 socket.outputStream.apply { write(header.toByteArray()); write(bytes); flush() }
