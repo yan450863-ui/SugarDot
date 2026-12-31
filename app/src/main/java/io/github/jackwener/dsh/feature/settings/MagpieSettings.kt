@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -817,6 +818,7 @@ internal fun MagpieProviderForm(
     BackHandler(enabled = onTop && (dirty || working || choosingModels)) {
         if (choosingModels) choosingModels = false else leave(back)
     }
+    val providerScroll = rememberScrollState()
     if (choosingModels) {
         ServiceModels(modelChoices, selectedModels, modelLimits, abilities, imageModels.lines().map(String::trim).toSet(),
             missing, manual, message, listingError, canEdit,
@@ -837,7 +839,7 @@ internal fun MagpieProviderForm(
                 models = (listOf(id) + models).distinct(); selectedModels = selectedModels + id
                 manual = manual + id; missing = missing - id
             })
-    } else SettingsPage(title, onBack = { leave(back) }, serviceStyle = true, actions = {
+    } else SettingsPage(title, onBack = { leave(back) }, scroll = providerScroll, serviceStyle = true, actions = {
         remove?.let { onRemove ->
             DButton(stringResource(R.string.delete), { onRemove() }, variant = BtnVariant.Danger, enabled = canEdit)
         }
@@ -906,7 +908,7 @@ internal fun MagpieProviderForm(
         ServiceCard {
             SettingsRow(stringResource(R.string.ms_manage),
                 stringResource(R.string.magpie_models_selected, modelChoices.count { it in selectedModels }, modelChoices.size),
-                divider = false, onClick = if (canEdit) ({ choosingModels = true }) else null,
+                divider = false, onClick = if (canEdit || pendingMessage == R.string.magpie_fetching_models) ({ choosingModels = true }) else null,
                 leading = { SettingsRowIcon(R.drawable.dsw_database_outline) },
                 trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary) })
             listingError?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

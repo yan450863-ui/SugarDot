@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,6 +109,7 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<String?>(null) }
     val companies = remember(models) { models.associateWith(::modelCompany) }
+    val filters = remember(companies) { companies.values.distinct().sortedBy { it.isEmpty() } }
     val shown = remember(companies, query, company) {
         models.filter { it.contains(query.trim(), true) && (company == null || companies[it] == company) }
     }
@@ -115,24 +117,31 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
     val chats = remember(shown, kinds) { shown.filter { ServiceAbility.Chat in kinds.getValue(it) } }
     val groups = remember(shown, selected) { shown.partition { it in selected }.toList() }
     SettingsPage(stringResource(R.string.ms_manage), back, serviceStyle = true, scrollContent = false, actions = {
-        DButton(stringResource(R.string.svc_quick), { batch = true }, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = enabled && chats.isNotEmpty())
-        ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.magpie_add_model), enabled = enabled) { adding = true }
+        if (chats.isNotEmpty()) DButton(stringResource(R.string.svc_quick), { batch = true },
+            variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = enabled)
+        if (models.isNotEmpty() || failure != null) ServiceTool(R.drawable.dsw_plus_outline,
+            stringResource(R.string.magpie_add_model), primary = true, enabled = enabled) { adding = true }
     }) {
-        SettingsSearch(query, hintId = R.string.search_models) { query = it }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (item in listOf(null) + companies.values.distinct().sortedBy { it.isEmpty() }) {
+        if (models.isNotEmpty()) SettingsSearch(query, hintId = R.string.search_models) { query = it }
+        if (filters.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .selectableGroup().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (item in listOf(null) + filters) {
                 val active = item == company
-                val shape = RoundedCornerShape(22.dp)
-                Box(Modifier.heightIn(min = 40.dp).background(if (active) serviceInk else Dsh.colors.bgLayer1, shape)
-                    .pressable({ company = item }, shape).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.heightIn(min = 48.dp)
+                    .choiceTile(active, RoundedCornerShape(22.dp), idle = Dsh.colors.bgLayer1) { company = item }
+                    .padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                     Text(when (item) { null -> stringResource(R.string.ms_all); "" -> stringResource(R.string.svc_other); else -> item },
-                        style = DshType.xs13m, color = if (active) Dsh.colors.bgLayer1 else serviceMuted)
+                        style = DshType.xs13m, color = if (active) Dsh.colors.selectedInk else serviceMuted)
                 }
             }
         }
         message?.let { Text(it, style = DshType.xs13) }
         failure?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
-        if (shown.isEmpty()) Text(stringResource(R.string.ms_empty), Modifier.padding(16.dp), color = serviceMuted)
+        if (shown.isEmpty() && enabled && failure == null) {
+            if (models.isEmpty()) DButton(stringResource(R.string.magpie_add_model), { adding = true },
+                Modifier.fillMaxWidth().padding(top = 12.dp), variant = BtnVariant.Outline, enabled = enabled)
+            else Text(stringResource(R.string.ms_empty), Modifier.padding(16.dp), color = serviceMuted)
+        }
         key(company, query) {
             LazyColumn(Modifier.fillMaxWidth()) {
                 groups.forEachIndexed { group, ids ->
@@ -146,18 +155,25 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
                         Column(Modifier.background(Dsh.colors.bgLayer1, shape)) {
                             if (id != ids.first()) HDivider(Modifier.padding(horizontal = 14.dp))
                             Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).pressable({ edit(id) }, enabled = enabled && chat).padding(vertical = 11.dp)) {
+                                val editLabel = stringResource(R.string.tool_edit)
+                                Row(Modifier.weight(1f).then(if (chat) Modifier.pressable({ edit(id) },
+                                    enabled = enabled, onClickLabel = editLabel) else Modifier).padding(vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                  Column(Modifier.weight(1f)) {
                                     Text(id, style = DshType.s14m, color = serviceInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     val window = limit?.contextWindow ?: limit?.detectedContextWindow
                                     val detail = buildList<String> {
                                         if (chat) this.add(Fmt.tokens(window ?: defaultContextWindow(id)))
                                         tags.filter { it != ServiceAbility.Chat && it != ServiceAbility.Tools }.forEach { this.add(stringResource(it.label)) }
+                                        if (id in manual) this.add(stringResource(R.string.ms_manual))
                                         if (id in missing) this.add(stringResource(R.string.ms_missing))
                                     }
-                                    Text(detail.joinToString(" · "), style = DshType.xxs12, color = serviceMuted)
+                                    if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = DshType.xxs12, color = serviceMuted)
+                                  }
+                                  if (chat) DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
                                 }
                                 if (id in manual || id in missing) IconBtn(R.drawable.dsw_trash_outline, { deleting = id }, enabled = enabled,
-                                    contentDescription = stringResource(R.string.delete), size = 40.dp, iconSize = 15.dp)
+                                    contentDescription = stringResource(R.string.delete) + " · " + id, size = 48.dp, iconSize = 17.dp)
                                 ServiceToggle(id, id in selected, enabled) { select(if (it) selected + id else selected - id) }
                             }
                         }
@@ -166,17 +182,21 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
             }
         }
     }
-    if (batch) WindowBatch(chats, { batch = false }) { applyChanges(chats, it); batch = false }
+    if (batch) WindowBatch(chats, query.isNotBlank() || company != null, { batch = false }) { applyChanges(chats, it); batch = false }
     deleting?.let { id -> DDialog({ deleting = null }, stringResource(R.string.delete), buttons = {
         DButton(stringResource(R.string.cancel), { deleting = null }, variant = BtnVariant.Ghost)
-        DButton(stringResource(R.string.delete), { remove(id); deleting = null; company = null }, variant = BtnVariant.Danger)
+        DButton(stringResource(R.string.delete), { remove(id); deleting = null; company = null; if (models.size == 1) query = "" }, variant = BtnVariant.Danger)
     }) { Text(id) } }
     if (adding) {
         var id by remember { mutableStateOf("") }
+        val duplicate = id.isNotBlank() && id.trim() in models
         DDialog({ adding = false }, stringResource(R.string.magpie_add_model), buttons = {
             DButton(stringResource(R.string.cancel), { adding = false }, variant = BtnVariant.Ghost)
             DButton(stringResource(R.string.ms_add_enable), { addModel(id.trim()); adding = false; query = ""; company = null },
-                enabled = id.isNotBlank() && id.trim() !in models)
-        }) { SettingsField(id, { id = it }, stringResource(R.string.magpie_manual_model)) }
+                enabled = id.isNotBlank() && !duplicate)
+        }) {
+            SettingsField(id, { id = it }, stringResource(R.string.magpie_manual_model), isError = duplicate)
+            if (duplicate) Text(stringResource(R.string.chat_duplicate), color = Dsh.colors.error, style = DshType.xs13)
+        }
     }
 }
