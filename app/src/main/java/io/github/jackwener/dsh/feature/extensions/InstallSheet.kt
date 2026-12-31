@@ -123,7 +123,7 @@ private fun Header(title: String, version: String?, input: InstallInput? = null)
     val c = Dsh.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         val entry = input?.marketEntry
-        if (entry != null) DIcon(extensionIcon(MarketDiscovery.category(entry)), size = 24.dp, tint = c.actionInk)
+        if (entry != null) ExtensionArtwork(extensionIcon(entry.name, MarketDiscovery.category(entry)))
         else PluginIcon(null, null)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

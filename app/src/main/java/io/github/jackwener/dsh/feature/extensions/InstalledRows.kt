@@ -42,7 +42,6 @@ import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.extensions.ExtPlugin
@@ -121,7 +120,7 @@ internal fun InstalledRows(
         }
         items(requests, key = { "request:" + it.name }) { plugin ->
             val status = stringResource(if (plugin.enabled) R.string.enabled else R.string.ext_status_disabled)
-            InstalledRow(plugin.name, R.drawable.dsw_cordis_plugin_outline, summary = "Magpie · $status · " + plugin.version,
+            InstalledRow(plugin.name, extensionIcon(plugin.name), summary = "Magpie · $status · " + plugin.version,
                 onDetails = { vm.requests.select(plugin) }) {
                 Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = Dsh.colors.actionInk)
             }
@@ -133,7 +132,7 @@ internal fun InstalledRows(
                 plugin.status == ExtStatus.INCOMPATIBLE || plugin.status == ExtStatus.WAITING
             val error = errors[plugin.name]?.let { ExtText.error(LocalContext.current, it) }
             InstalledRow(
-                plugin.displayTitle, extensionIcon(entry?.let(MarketDiscovery::category).orEmpty()),
+                plugin.displayTitle, extensionIcon(plugin.name, entry?.let(MarketDiscovery::category).orEmpty()),
                 summary = pluginSummary(plugin, suspended, entry?.installVersion?.version), warning = warning, error = error,
                 onDetails = { open(PluginRoute(plugin.name)) },
             ) {
@@ -147,7 +146,7 @@ internal fun InstalledRows(
         }
         items(managed, key = { entry -> "gateway:${entry.id}" }) { entry ->
             InstalledRow(entry.name,
-                if (entry.sources.isNotEmpty()) R.drawable.dsw_search_outline else R.drawable.dsw_cordis_plugin_outline,
+                if (entry.sources.isNotEmpty()) R.drawable.ext_glass else R.drawable.ext_network,
                 summary = entry.summary(),
                 onDetails = { manage(entry.id) }) {
                 when {
@@ -218,7 +217,7 @@ private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo) {
     val status = stringResource(if (skill.enabled) R.string.enabled else R.string.ext_status_disabled)
     val summary = listOf(stringResource(R.string.ext_skills), status, origin).joinToString(" · ")
     val requestToggle: (Boolean) -> Unit = { dialog = if (it) SkillDialog.Enable else SkillDialog.Disable }
-    InstalledRow(skill.name, R.drawable.dsw_skill_outline, summary, onDetails = { dialog = SkillDialog.Details }) {
+    InstalledRow(skill.name, extensionIcon(skill.name, "技能包"), summary, onDetails = { dialog = SkillDialog.Details }) {
         when {
             working -> Spinner()
             skill.editable -> InstalledSwitch(skill.name, skill.enabled, requestToggle)
@@ -289,7 +288,7 @@ internal fun InstalledRow(
         Row(Modifier.fillMaxWidth().pressable(onDetails, Radius.md, onClickLabel = "查看详情")
             .heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            SettingsRowIcon(icon, if (warning) colors.warnLabel else colors.actionInk)
+            ExtensionArtwork(icon)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = DshType.base16m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (summary != null) Text(summary, style = DshType.xs13, color = if (warning) colors.warnLabel else colors.labelSecondary)

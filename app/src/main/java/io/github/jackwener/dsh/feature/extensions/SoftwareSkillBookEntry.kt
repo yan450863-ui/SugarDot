@@ -128,7 +128,7 @@ internal fun matchesSkillBook(context: Context, builtins: List<SkillInfo>, match
 @Composable
 internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel, enabled: Boolean, open: () -> Unit) {
     val title = stringResource(R.string.software_skill_book_title)
-    InstalledRow(title, R.drawable.dsw_skill_outline, onDetails = open) {
+    InstalledRow(title, R.drawable.ext_book, onDetails = open) {
         NamedSwitch(title, enabled, change = vm.book::setGuidanceEnabled)
     }
 }

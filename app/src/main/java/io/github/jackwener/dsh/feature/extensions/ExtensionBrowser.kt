@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,7 +17,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,15 +39,34 @@ import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.launch
 
-internal fun extensionIcon(category: String): Int = when (category) {
-    "模型", "记忆" -> R.drawable.dsw_database_outline
-    "技能包", "技能" -> R.drawable.dsw_skill_outline
-    "会话", "通知" -> R.drawable.dsw_new_chat_outline
-    "界面", "主题" -> R.drawable.dsw_personalization_outline
-    "开发" -> R.drawable.dsw_code_outline
-    "工作流" -> R.drawable.dsw_branch_outline
-    "工具" -> R.drawable.dsw_settings_outline
-    else -> R.drawable.dsw_cordis_plugin_outline
+internal fun extensionIcon(name: String, category: String = ""): Int = when (name) {
+    "@yunmiao/studymate" -> R.drawable.ext_book
+    "huashu-design" -> R.drawable.ext_bloom
+    "last30days-skill-cn" -> R.drawable.ext_pulse
+    "dsh-openwrite" -> R.drawable.ext_pen
+    "@xmanrui/dsh-im" -> R.drawable.ext_chat
+    "dsh-media-desk" -> R.drawable.ext_media
+    "answer-me-with-html", "brooks-lint" -> R.drawable.ext_code
+    "dsh-guizang-design", "dsh-startup-screen" -> R.drawable.ext_layers
+    "@ljwei-stak/dsh-model-route-bot" -> R.drawable.ext_network
+    "billion-context" -> R.drawable.ext_arc
+    "dsh-windows-mcp" -> R.drawable.ext_pc
+    else -> when (category) {
+        "模型", "记忆" -> R.drawable.ext_network
+        "技能包", "技能" -> R.drawable.ext_book
+        "会话", "通知" -> R.drawable.ext_chat
+        "界面", "主题" -> R.drawable.ext_bloom
+        "客户端" -> R.drawable.ext_pc
+        "开发" -> R.drawable.ext_code
+        "工作流" -> R.drawable.ext_layers
+        "工具" -> R.drawable.ext_glass
+        else -> R.drawable.ext_archive
+    }
+}
+
+@Composable
+internal fun ExtensionArtwork(@androidx.annotation.DrawableRes icon: Int) {
+    Image(painterResource(icon), null, Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)))
 }
 
 @Composable
@@ -241,7 +265,7 @@ private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, install
         Row(Modifier.fillMaxWidth().pressable(detail, onClickLabel = "查看扩展详情")
             .padding(start = 14.dp, end = 10.dp, top = 13.dp, bottom = 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            SettingsRowIcon(extensionIcon(category), Dsh.colors.actionInk)
+            ExtensionArtwork(extensionIcon(entry.name, category))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(MarketDiscovery.title(entry), style = DshType.base16m, color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(MarketDiscovery.description(entry).ifBlank { listOfNotNull(category, entry.author).joinToString(" · ") },
@@ -254,42 +278,44 @@ private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, install
                 else -> DButton(stringResource(R.string.ext_install), action, variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
         }
-        if (!last) HorizontalDivider(Modifier.padding(start = 49.dp, end = 14.dp), .5.dp, Dsh.colors.borderL2)
+        if (!last) HorizontalDivider(Modifier.padding(start = 71.dp, end = 14.dp), .5.dp, Dsh.colors.borderL2)
     }
 }
 
-private data class Highlight(val name: String, val label: String)
+private val MarketBlue = Color(0xFF245ADE)
+private val MarketInk = Color(0xFF172137)
+private data class Highlight(val name: String, val label: String, val image: Int, val start: Color, val end: Color)
 private val highlights = listOf(
-    Highlight("@yunmiao/studymate", "学习与成长"),
-    Highlight("last30days-skill-cn", "热点研究"),
-    Highlight("dsh-media-desk", "内容创作"),
+    Highlight("@yunmiao/studymate", "学习与成长", R.drawable.ext_cover_0, Color(0xFFDDE8FF), Color(0xFFC8D6FF)),
+    Highlight("last30days-skill-cn", "热点研究", R.drawable.ext_cover_1, Color(0xFFFFEBDC), Color(0xFFFFD7C2)),
+    Highlight("dsh-media-desk", "内容创作", R.drawable.ext_cover_2, Color(0xFFEAE2FF), Color(0xFFDCD3FF)),
 )
 
 @Composable
 private fun Highlights(covers: List<Pair<Highlight, MarketEntry>>, open: (MarketEntry) -> Unit) {
     val state = rememberPagerState { covers.size }
-    val c = Dsh.colors
-    SettingsCard(Modifier.padding(bottom = 10.dp)) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(22.dp))) {
         HorizontalPager(state, key = { covers[it].first.name }) { index ->
             val (cover, entry) = covers[index]
-            Row(Modifier.fillMaxWidth().pressable({ open(entry) }).padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(cover.label, style = DshType.xs13m, color = c.actionInk)
-                    Text(MarketDiscovery.title(entry), style = DshType.l20, color = c.labelPrimary,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(MarketDiscovery.description(entry), style = DshType.xs13, color = c.labelSecondary,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.fillMaxWidth().heightIn(min = 148.dp).background(Brush.linearGradient(listOf(cover.start, cover.end)))
+                .pressable({ open(entry) }, RoundedCornerShape(22.dp), onClickLabel = "查看${cover.label}")) {
+                Image(painterResource(cover.image), null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.45f).height(144.dp))
+                Column(Modifier.fillMaxWidth(.62f).padding(start = 18.dp, top = 17.dp, bottom = 17.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        DIcon(R.drawable.dsw_sparkle, size = 14.dp, tint = MarketBlue)
+                        Text(cover.label, style = DshType.xxs12m, color = MarketBlue)
+                    }
+                    Text(MarketDiscovery.title(entry), Modifier.padding(top = 5.dp), style = DshType.xl24, fontWeight = FontWeight.Bold,
+                        color = MarketInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(MarketDiscovery.description(entry), style = DshType.xs13, color = Color(0xFF394D74), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    DIcon(R.drawable.dsw_chevron_right_outline, Modifier.padding(top = 16.dp), size = 18.dp, tint = MarketBlue)
                 }
-                DIcon(R.drawable.dsw_chevron_right_outline, tint = c.labelSecondary)
             }
         }
-        if (covers.size > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (covers.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             repeat(covers.size) { i ->
                 val selected = state.currentPage == i
-                Box(Modifier.size(if (selected) 15.dp else 5.dp, 5.dp).clip(CircleShape)
-                    .background(if (selected) c.selectionAccent else c.borderL3))
+                Box(Modifier.size(if (selected) 15.dp else 5.dp, 5.dp).clip(CircleShape).background(MarketInk.copy(alpha = if (selected) .65f else .2f)))
             }
         }
     }

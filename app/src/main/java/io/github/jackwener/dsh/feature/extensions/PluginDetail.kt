@@ -44,7 +44,6 @@ import io.github.jackwener.dsh.core.designsystem.ExpandBody
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
-import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.NamedSwitch
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
@@ -316,7 +315,7 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
         val category = MarketDiscovery.category(entry)
         SettingsRow(listOfNotNull(category, entry.author, entry.installVersion?.version).filter(String::isNotBlank).joinToString(" · "),
             MarketDiscovery.description(entry).takeIf(String::isNotBlank), divider = false,
-            leading = { SettingsRowIcon(extensionIcon(category), c.actionInk) })
+            leading = { ExtensionArtwork(extensionIcon(entry.name, category)) })
         Column(Modifier.padding(horizontal = 16.dp)) {
             KeyValue("包名", name, mono = true)
             if (pin != null) MarketSourceInfo(pin, entry, list?.dshVersion)
