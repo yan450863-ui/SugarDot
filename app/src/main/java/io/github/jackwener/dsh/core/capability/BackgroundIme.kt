@@ -102,7 +102,7 @@ internal class BackgroundIme(
                     if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                     val app = w.root?.packageName?.toString()
                     if (app == null && w.isFocused) return null
-                    if (display == Display.DEFAULT_DISPLAY && w.isFocused && app != null) mainKnown = true
+                    if (display == Display.DEFAULT_DISPLAY && app != null) mainKnown = true
                     if (app != pkg) continue
                     if (!w.isFocused || match != null) return null
                     match = Owner(display, w.id, pkg)

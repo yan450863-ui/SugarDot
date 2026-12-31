@@ -61,15 +61,24 @@ class DshAccessibilityService : AccessibilityService() {
     override fun onCreateInputMethod(): android.accessibilityservice.InputMethod = object : android.accessibilityservice.InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             backgroundIme = null
+            if (attribute.packageName != packageName && !bindEditor(attribute) && Build.VERSION.SDK_INT >= 34) {
+                android.os.Handler(mainLooper).postDelayed({
+                    if (currentInputStarted && currentInputEditorInfo === attribute && backgroundIme == null) bindEditor(attribute)
+                }, 180)
+            }
+        }
+
+        private fun bindEditor(attribute: EditorInfo): Boolean {
             val owner = backgroundOwner(attribute)
-            android.util.Log.i("DiveEditor", "started display=${owner?.display} app=${attribute.packageName}")
-            if (owner == null) return
-            val ic = currentInputConnection ?: return
+            android.util.Log.i("DiveEditor", "owner=$owner windows=" + windowsOnAllDisplays.let { all -> (0 until all.size()).map { i -> all.valueAt(i).map { w -> listOf(w.displayId, w.id, w.type, w.isFocused, w.isActive) } } })
+            if (owner == null) return false
+            val ic = currentInputConnection ?: return false
             backgroundIme = BackgroundIme(owner, attribute, "a11y_ime",
                 { currentInputStarted && currentInputEditorInfo === attribute },
                 { ic.getSurroundingText(it, it, 0) }, { start, end -> ic.setSelection(start, end) },
                 { ic.commitText(it, 1, null) })
             diveSignals.changed()
+            return true
         }
 
         override fun onFinishInput() { backgroundIme = null }
