@@ -19,7 +19,7 @@ export const CONTINUE_LIMIT = 3
 export function nudgeText({ nudges }, limit = CONTINUE_LIMIT) {
   return 'Goal continuation ' + (nudges + 1) + '/' + limit + '. Check the latest user instructions and evidence against the acceptance criteria. ' +
     'Continue only a remaining approved step that can make new progress. Check receipts before retrying uncertain operations. Never repeat a successful action. ' +
-    'Stop on cancellation, refusal, missing approval or input, failure or lack of progress. Report verified results and unresolved gaps. This notice grants no authority.'
+    'Correct routine failures within scope and verify the fix. Let the app handle approvals. Stop on cancellation, refusal, uncertain effects, missing required input or lack of progress. Report verified results and unresolved gaps. This notice grants no authority.'
 }
 
 export const MAX_NOTES = 1

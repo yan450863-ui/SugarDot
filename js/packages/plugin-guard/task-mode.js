@@ -31,13 +31,17 @@ export function selectedTaskMode(events, beforeTurn = []) {
   return match ? match[1].toLowerCase() : 'standard'
 }
 
-export function activeTaskMode(session) {
+export function activeTaskMode(session, claimed) {
   const id = String(session?.id ?? '')
   if (!id || id.startsWith('auto_') || session?.header?.parentSession !== undefined) return 'standard'
   const events = session.snapshotEvents?.() ?? []
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i]?.type === 'turn/end') break
-    if (events[i]?.type === 'turn/start') return selectedTaskMode(events.slice(i + 1), events.slice(0, i))
+    if (events[i]?.type === 'turn/start') {
+      const current = events.slice(i + 1)
+      if (claimed && claimed.turn === events[i].data.turn && !current.some(isPerson)) return claimed.mode
+      return selectedTaskMode(current, events.slice(0, i))
+    }
   }
   return 'standard'
 }
@@ -111,7 +115,7 @@ const buildCommand = /(?:\bassemble\w*|\bgradlew?(?:\.bat)?\s+[^;&|\n]*\bbuild\b
 function jobKind(command) {
   if (!command || printsText.test(command)) return ''
   if (buildCommand.test(command)) return /assembleDebug\b/i.test(command) ? 'debug' : 'build'
-  return /\b(?:gradlew?\s+test|pytest|npm\s+test|node\s+--test)\b/i.test(command) ? 'test' : ''
+  return /\b(?:gradlew?\s+test|sugarapp gradle \S+ test|pytest|npm\s+test|node\s+--test)\b/i.test(command) ? 'test' : ''
 }
 const built = r => ['debug', 'build'].includes(r.kind || jobKind(r.command))
 
@@ -166,7 +170,15 @@ function verifies(condition, receipt) {
   return checks.length > 0 && checks.every(Boolean)
 }
 
-export function taskReceipts(events, task) {
+// Keep retry state local to this scan. A successful edit can justify a fresh
+// build or test, never a replay of an arbitrary shell pipeline.
+function checkKey(args) {
+  const command = args?.command
+  if (!/^(?:(?:\.\/gradlew|gradle|sugarapp gradle \S+) (?:assemble\w*|build|test)|sugarapp apk|pytest|npm test|node --test)(?:\s|$)/.test(command) || /[;&|<>`$\r\n]/.test(command)) return
+  return JSON.stringify([args.cwd, command])
+}
+
+export function taskReceipts(events, task, failedChecks = new Map()) {
   const pending = new Map(), jobs = new Set(task.jobs), receipts = [], started = new Map()
   const kinds = new Map([...jobs].map(id => [id, task.jobKinds?.[id]]).filter(([, k]) => ['build','debug','test'].includes(k)))
   let issue = '', ordinal = 0
@@ -195,23 +207,27 @@ export function taskReceipts(events, task) {
       continue
     }
     if (name === 'linux_exec' && typeof job === 'string' && jobKey.test(job)) {
-      started.set(job, args?.command)
+      started.set(job, args)
       const kind = jobKind(args?.command)
       if (kind) kinds.set(job, kind)
     }
     const kind = name === 'linux_output' ? kinds.get(job) : undefined
-    const command = String((name === 'linux_output' && args?.job_id === job ? started.get(job) : args?.command) ?? '')
+    const source = name === 'linux_output' ? started.get(job) : args
+    const command = String(source?.command ?? '')
+    const key = name === 'linux_exec' || name === 'linux_output' ? checkKey(source) : undefined
     if (err || result?.error || result?.status === 'not_executed') {
       if (name === 'linux_output' && job === args?.job_id && ['exited','failed','timeout','cancelled'].includes(result?.status)) jobs.delete(job)
       if (Number.isFinite(exit) && exit !== 0) receipts.push({ ...call, kind, job, command, output, exit, failed: true })
-      const code = d.error?.code ?? result?.error?.code ?? result?.error ?? text.match(/^\[(\w+)\]/)?.[1]
+      const code = d.error?.code ?? result?.error?.code ?? result?.error ?? text.match(/^(?:Error: )?\[(\w+)\]/)?.[1]
       const info = [code, d.error?.message, text].join(' ')
       if (issue === 'unknown' || issue === 'permission') continue
-      issue = /result_unknown|uncertain|timeout|timed.out|already.submitted|结果不明/i.test(info) && !readTools.has(name) ? 'unknown' :
+      const failure = /result_unknown|uncertain|timeout|timed.out|already.submitted|结果不明/i.test(info) && !readTools.has(name) ? 'unknown' :
         denialCode.test(code) || accessFailure.test(info) ? 'permission' :
-        /quota|rate_limit|429|用量/i.test(info) ? 'quota' :
+        /quota|rate_limit|\b429\b|用量/i.test(info) ? 'quota' :
         /not.installed|(?:command|sdk|module|package|dependency) not found|missing dependency|android-[0-9]+|缺少依赖|未安装|找不到命令/i.test(info) ? 'dependency' : 'failed'
-      if (name === 'linux_output' && result?.status === 'failed' && job === args?.job_id) jobs.delete(job)
+      if (failure === 'failed' && key && (code === 'linux_exit' || (result?.status === 'exited' && exit > 0))) {
+        failedChecks.set(key, false)
+      } else if (!issue || issue === 'failed' || failure === 'permission' || failure === 'unknown') issue = failure
       continue
     }
     if ((name === 'linux_exec' || name === 'linux_output') && typeof job === 'string' && jobKey.test(job)) {
@@ -219,9 +235,15 @@ export function taskReceipts(events, task) {
       else if (name === 'linux_output' && job === args?.job_id && exit === 0) jobs.delete(job)
     }
     if (name === 'ask_user_question') continue
-    if (!output || /^(?:running|queued|pending|starting)$/.test(result?.status)) continue
+    if (/^(?:running|queued|pending|starting)$/.test(result?.status)) continue
+    if (key && exit === 0) failedChecks.delete(key)
+    if (!output) continue
+    if (name === 'edit' || name === 'write') {
+      for (const failed of failedChecks.keys()) failedChecks.set(failed, true)
+    }
     receipts.push({ ...call, kind, job, output, command, exit })
   }
+  if (!issue && failedChecks.size) issue = 'failed'
   if ([...pending.values()].some(c => !readTools.has(c.name))) issue = 'unknown'
   if (jobs.size && issue !== 'unknown') issue = 'job'
   const jobKinds = Object.fromEntries([...kinds].filter(([id]) => jobs.has(id)))
@@ -253,12 +275,16 @@ export function taskDispatchRefusal(task, agent, tool, args, callId) {
   const start = events.findLastIndex(e => e.type === 'turn/start' || e.type === 'turn/end')
   if (events[start]?.type !== 'turn/start') return
   const slice = events.slice(start).filter(e => !(callId && e.type === 'tool/call' && e.data?.callId === callId))
-  const snapshot = taskReceipts(slice, { jobs: task.jobs, checks: [], steps: [] })
+  const failedChecks = new Map()
+  const snapshot = taskReceipts(slice, { jobs: task.jobs, checks: [], steps: [] }, failedChecks)
   if (snapshot.jobs.length && tool === 'linux_output' && snapshot.jobs.includes(args?.job_id)) return
   if (snapshot.issue === 'job') return 'Task paused (job). Check the running job using linux_output with its original job_id. Do not resubmit.'
   if (['permission','unknown','quota','dependency'].includes(snapshot.issue))
     return 'Task paused (' + snapshot.issue + '). Inspect the original result and report the blocker. Ask only if user input is required. Do not resubmit or bypass a denial.'
   if (snapshot.issue === 'failed') {
+    const retry = tool === 'linux_exec' ? failedChecks.get(checkKey(args)) : undefined
+    if (retry === true) return
+    if (retry === false) return 'The check failed. Correct the cause before running it again.'
     const same = slice.findLast(e => e.type === 'tool/call' && e.data?.name === tool &&
       JSON.stringify(parseObject(e.data.arguments)) === JSON.stringify(args))
     if (same) return 'The same operation failed. Inspect the cause and correct the conditions before another attempt.'

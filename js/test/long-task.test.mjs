@@ -176,6 +176,19 @@ test('ordinary chat never continues on a promise', async () => {
   assert.equal(r.reqs.length, 2)
 })
 
+test('the next request in the same chat shows only the live permission preset', async () => {
+  const sessionId = 'lt-switch-' + Date.now()
+  for (const [preset, label] of [['read-only', 'Read-only'], ['workspace-write', 'Ask'], ['danger-full-access', 'Full']]) {
+    await sdk.request('android/session/permission', { sessionId, preset })
+    await sdk.request('session/prompt', { sessionId, contentBlocks: [{ type: 'text', text: '[case:switch] 检查权限。' }] })
+    await sdk.request('session/wait', { sessionId })
+    const request = requests.at(-1)
+    assert.equal(request.id, 'switch')
+    const modes = JSON.stringify(request.body.messages).match(/Current permission mode: [\w-]+/g)
+    assert.deepEqual(modes, ['Current permission mode: ' + label])
+  }
+})
+
 test('plan retains command, refuses write even with full access and ends after proposal', async () => {
   const target = join(home, 'forbidden.txt')
   const r = await run('plan', [{ tools: [['write', { file_path: target, content: 'forbidden' }]] }, more], { command: '/plan ' })
