@@ -429,11 +429,16 @@ class SettingsViewModel @Inject constructor(
         PermissionCatalog.forGroups(settings.value.enabledGroups).filter { it.available(context) }.forEach {
             checks += DoctorCheck(it.title(zh), it.check(context), it.why(zh), it.intent(context))
         }
-        val shell = shizuku.access.refresh()
-        checks += DoctorCheck("Shizuku", if (shell == io.github.jackwener.dsh.core.platform.ShellState.NotInstalled) null else shell.ready,
-            listOfNotNull(shellStateLabel(context, shell), shellStateHint(context, shell)).joinToString(" · "), shellFixIntent(shizuku.access, shell))
         val adb = localAdb.state.value
-        if (adb.pairedOn) checks += DoctorCheck(context.getString(R.string.adb_card_title), adb.ready, localAdbStateLabel(context, adb), null)
+        if (adb.pairedOn) {
+            val failure = localAdb.serviceFailure.value?.takeIf { adb.ready }
+            checks += DoctorCheck(context.getString(R.string.adb_card_title), adb.ready && failure == null,
+                failure?.let { context.getString(R.string.adb_service_failed, it) } ?: localAdbStateLabel(context, adb), null)
+        } else {
+            val shell = shizuku.access.refresh()
+            checks += DoctorCheck("Shizuku", if (shell == io.github.jackwener.dsh.core.platform.ShellState.NotInstalled) null else shell.ready,
+                listOfNotNull(shellStateLabel(context, shell), shellStateHint(context, shell)).joinToString(" · "), shellFixIntent(shizuku.access, shell))
+        }
         agentScreen.lastCreateError?.let { checks += DoctorCheck(context.getString(R.string.agent_screen_doctor), false, context.getString(R.string.agent_screen_create_failed, it)) }
             ?: agentScreen.degradedReason?.let { checks += DoctorCheck(context.getString(R.string.agent_screen_doctor), true, context.getString(R.string.agent_screen_degraded)) }
         val signedIn = account.signedIn
