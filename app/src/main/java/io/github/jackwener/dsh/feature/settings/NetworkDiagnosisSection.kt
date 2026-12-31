@@ -29,6 +29,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.network.NetworkDiagnosis
 import kotlinx.coroutines.launch
 
@@ -49,21 +50,20 @@ internal fun NetworkDiagnosisSection() {
     val status = result?.status
     val error = result?.error
     val resultLabel = when {
-        checking -> stringResource(R.string.network_diagnosis_checking)
         status != null -> stringResource(R.string.network_diagnosis_status, status)
         error != null -> stringResource(errorLabel(error))
-        else -> stringResource(R.string.network_diagnosis_not_tested)
+        else -> null
     }
     SettingsCard {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.network_diagnosis_android), style = DshType.base16m, color = Dsh.colors.labelPrimary)
-            Text(resultLabel, style = DshType.s14, color = if (error != null) Dsh.colors.error else Dsh.colors.labelSecondary)
-        }
+        SettingsRow(stringResource(R.string.network_diagnosis_android),
+            "${stringResource(R.string.network_diagnosis_endpoint)} · ${NetworkDiagnosis.ENDPOINT}", divider = false)
         Box {
             SettingsRow(stringResource(R.string.network_diagnosis_requested), stringResource(modeLabel(mode)),
                 onClick = if (checking) null else ({ choosingMode = true }),
-                trailing = { DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp) })
+                trailing = {
+                    if (checking) Spinner() else DIcon(R.drawable.dsw_chevrons_up_down_outline,
+                        size = 16.dp, tint = Dsh.colors.labelSecondary)
+                })
             DMenu(choosingMode, { choosingMode = false }) {
                 NetworkDiagnosis.Mode.entries.forEach { choice ->
                     MenuItem(stringResource(modeLabel(choice)), {
@@ -79,15 +79,8 @@ internal fun NetworkDiagnosisSection() {
         if (mode == NetworkDiagnosis.Mode.NoAppProxy) {
             SettingsRow(stringResource(R.string.network_diagnosis_system_route), stringResource(R.string.network_diagnosis_no_bypass))
         }
-        result?.let { check ->
-            SettingsRow(stringResource(R.string.network_diagnosis_observed), stringResource(when (check.route) {
-                NetworkDiagnosis.Route.ExplicitProxy -> R.string.network_diagnosis_explicit
-                NetworkDiagnosis.Route.NoExplicitProxy -> R.string.network_diagnosis_no_explicit
-                NetworkDiagnosis.Route.Unknown -> R.string.network_diagnosis_unknown
-            }))
-        }
-        SettingsRow(stringResource(R.string.network_diagnosis_endpoint), NetworkDiagnosis.ENDPOINT)
-        Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 14.dp, top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DButton(stringResource(if (checking) R.string.network_diagnosis_checking else R.string.network_diagnosis_run), {
                 checking = true
                 result = null
@@ -96,7 +89,18 @@ internal fun NetworkDiagnosisSection() {
                 scope.launch {
                     try { result = NetworkDiagnosis.checkAndroid(app, requested) } finally { checking = false }
                 }
-            }, Modifier.fillMaxWidth(), enabled = !checking, icon = R.drawable.dsw_refresh_outline)
+            }, Modifier.fillMaxWidth(), enabled = !checking)
+            if (resultLabel != null) {
+                Text(resultLabel, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.s14m,
+                    color = if (error != null) Dsh.colors.error else Dsh.colors.labelPrimary)
+            }
+        }
+        result?.let { check ->
+            SettingsRow(stringResource(R.string.network_diagnosis_observed), stringResource(when (check.route) {
+                NetworkDiagnosis.Route.ExplicitProxy -> R.string.network_diagnosis_explicit
+                NetworkDiagnosis.Route.NoExplicitProxy -> R.string.network_diagnosis_no_explicit
+                NetworkDiagnosis.Route.Unknown -> R.string.network_diagnosis_unknown
+            }))
         }
     }
     val vpn = stringResource(when (snapshot.vpn) {
@@ -104,7 +108,7 @@ internal fun NetworkDiagnosisSection() {
         NetworkDiagnosis.Vpn.NotDetected -> R.string.network_diagnosis_vpn_not_detected
         NetworkDiagnosis.Vpn.Unknown -> R.string.network_diagnosis_unknown
     })
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsCard(Modifier.padding(top = 12.dp)) {
         FunctionSettingsGroup(stringResource(R.string.network_diagnosis_configuration), vpn, R.drawable.dsw_settings_outline) {
             SettingsRow(stringResource(R.string.network_diagnosis_vpn), vpn, divider = false)
             SettingsRow(stringResource(R.string.network_diagnosis_system_proxy), stringResource(when (snapshot.systemProxy) {

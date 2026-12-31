@@ -1,6 +1,5 @@
 package io.github.jackwener.dsh.feature.settings
 
-import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
@@ -9,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,7 +22,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jackwener.dsh.R
@@ -66,15 +63,12 @@ internal fun HostInfoRow() {
     LaunchedEffect(store, LocalConfiguration.current, reload, expanded) {
         profile = withContext(Dispatchers.IO) { store.profile() }
     }
-    Row(Modifier.fillMaxWidth().background(Dsh.colors.bgModule, Radius.md)
-        .pressable({ expanded = true }, Radius.md).heightIn(min = 50.dp).padding(horizontal = 13.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DIcon(R.drawable.dsw_fullscreen_outline, size = 18.dp, tint = Dsh.colors.link)
-        Text(stringResource(R.string.host_info_title), Modifier.weight(1f), style = DshType.s14m, color = Dsh.colors.labelPrimary)
-
-        Text(profile?.screen?.let { "${it.size} px" } ?: "—", Modifier.weight(1.3f, fill = false),
-            color = Dsh.colors.labelSecondary, style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        SettingsRow(stringResource(R.string.host_info_title), profile?.screen?.let { "${it.size} px" },
+            onClick = { expanded = true }, divider = false,
+            leading = { SettingsRowIcon(R.drawable.dsw_fullscreen_outline) }) {
+            DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = Dsh.colors.labelSecondary)
+        }
     }
     if (expanded) CapabilitySheet(onDismissRequest = { expanded = false }) { body ->
         val feedback = rememberFeedback()
@@ -91,20 +85,19 @@ internal fun HostInfoRow() {
 @Composable
 internal fun HostPanel(modifier: Modifier, profile: HostProfile?, reset: (HostProfile) -> Unit) {
     val c = Dsh.colors
-    val accent = c.link
+    val accent = c.actionInk
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text(stringResource(R.string.host_info_title), style = DshType.body, color = c.labelPrimary)
+        Text(stringResource(R.string.host_info_title), style = DshType.l20, color = c.labelPrimary)
         if (profile == null) {
             Text(stringResource(R.string.host_info_unknown), Modifier.padding(vertical = 20.dp), style = DshType.s14, color = c.labelSecondary)
             return@Column
         }
         val d = profile.screen
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp).background(accent.copy(alpha = .07f), Radius.md)
-            .padding(15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(66.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.aspectRatio((d.width.toFloat() / d.height).coerceIn(.36f, 2.8f)).padding(2.dp)) {
                     val radius = CornerRadius(6.dp.toPx())
-                    drawRoundRect(accent.copy(alpha = .08f), cornerRadius = radius)
                     drawRoundRect(accent, cornerRadius = radius, style = Stroke(1.5.dp.toPx()))
                     val cx = center.x + profile.dx * size.width / d.width
                     val cy = center.y + profile.dy * size.height / d.height
@@ -127,16 +120,15 @@ internal fun HostPanel(modifier: Modifier, profile: HostProfile?, reset: (HostPr
         }
         HostDatum(R.string.host_info_rotation, "${stringResource(orientation)} · ${d.angle}°")
         HostDatum(R.string.host_info_origin, stringResource(R.string.host_info_axes))
-        Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(c.borderL1))
+        HDivider(Modifier.padding(vertical = 8.dp))
         HostDatum(R.string.host_info_offset, if (!profile.edited) stringResource(R.string.host_info_default)
             else "X ${profile.dx}   Y ${profile.dy} px")
         if (profile.note.isNotEmpty()) Text(profile.note, Modifier.padding(vertical = 6.dp),
             style = DshType.s14, color = c.labelSecondary)
         if (profile.edited) {
             Text(stringResource(R.string.host_info_scope), style = DshType.xs13, color = c.labelSecondary)
-            Text(stringResource(R.string.host_info_reset), Modifier.align(Alignment.End)
-                .pressable({ reset(profile) }, Radius.md).padding(horizontal = 8.dp, vertical = 14.dp),
-                color = c.link, style = DshType.s14m)
+            DButton(stringResource(R.string.host_info_reset), { reset(profile) },
+                Modifier.align(Alignment.End).padding(top = 8.dp), variant = BtnVariant.Outline)
         }
     }
 }
