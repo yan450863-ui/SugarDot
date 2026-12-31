@@ -2,8 +2,19 @@
 <resources>
     <string name="multi_app_skill_trigger">检查多应用联通</string>
     <string name="multi_app_skill_body">在聊天里说「检查多应用联通并打开检查窗口」。配套应用首次安装或被强行停止后，可先打开一次再检查。糖点内置下载无需联通。仅在选用简应用下载时，才需要两端开启联通并按提示授权。授权过期时，在原任务补授权后继续。</string>
-    <string name="software_skill_book_title">SugarDot 软件技能书</string>
-    <string name="software_skill_book_count">%1$d 条功能指南和技能</string>
+    <string name="software_skill_book_title">软件技能书</string>
+    <string name="software_skill_book_summary">按需提供操作指引，收录内置技能和用法</string>
+    <string name="software_skill_readonly">内置技能 · 只读</string>
+    <string name="software_skill_create_skill">技能编写</string>
+    <string name="software_skill_create_plugin">插件开发</string>
+    <string name="software_skill_manage_extensions">扩展管理</string>
+    <string name="software_skill_canvas">协作画布</string>
+    <string name="software_skill_visual">图表与互动卡片</string>
+    <string name="software_skill_create_skill_detail">编写、修改和验证技能说明文件。</string>
+    <string name="software_skill_create_plugin_detail">创建和测试糖点插件，检查工具注册与运行结果。</string>
+    <string name="software_skill_manage_extensions_detail">查询、安装、更新和管理插件与技能。</string>
+    <string name="software_skill_canvas_detail">共同绘制草图、添加标注或编辑示意图。</string>
+    <string name="software_skill_visual_detail">在对话中展示图表、表格、流程图和互动表单。</string>
     <string name="software_skill_feature_guides">功能用法</string>
     <string name="software_skill_optional_guides">按需加载的技能</string>
     <string name="software_skill_browser_guide_title">简浏览器后台读页</string>
@@ -15,7 +26,7 @@
     <string name="software_skill_switch">启用%1$s</string>
     <string name="software_skill_recent_title">最近加载记录</string>
     <string name="software_skill_recent_empty">还没有加载记录。</string>
-    <string name="software_skill_sugardive_title">SugarDive 操控与经验</string>
+    <string name="software_skill_sugardive_title">手机操控与经验</string>
     <string name="software_skill_sugardive_trigger">查看屏幕或查询操作方法时加载</string>
     <string name="software_skill_sugardive_body">按当前界面复用已启用的经验。验证后可保存或更正命令、工具参数和手势。关闭此项只停止加载技能说明。</string>
     <string name="software_skill_troubleshooting_title">故障判断与重试</string>

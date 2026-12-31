@@ -2,8 +2,19 @@
 <resources>
     <string name="multi_app_skill_trigger">Check app connectivity</string>
     <string name="multi_app_skill_body">Ask SugarDot to check app connectivity and show the results. After installing or force-stopping a companion app, open it once and check again. Built-in downloads work independently. Only downloads through Jian App need connectivity enabled in both apps and permission when prompted. Renew expired access from the original task.</string>
-    <string name="software_skill_book_title">SugarDot software skillbook</string>
-    <string name="software_skill_book_count">%1$d guides and skills</string>
+    <string name="software_skill_book_title">Software skillbook</string>
+    <string name="software_skill_book_summary">Load guidance when needed and browse built-in skills</string>
+    <string name="software_skill_readonly">Built-in skills · Read only</string>
+    <string name="software_skill_create_skill">Skill authoring</string>
+    <string name="software_skill_create_plugin">Plugin development</string>
+    <string name="software_skill_manage_extensions">Extension management</string>
+    <string name="software_skill_canvas">Shared canvas</string>
+    <string name="software_skill_visual">Charts and interactive cards</string>
+    <string name="software_skill_create_skill_detail">Write, edit and validate skill files.</string>
+    <string name="software_skill_create_plugin_detail">Create and test plugins and check tool registration.</string>
+    <string name="software_skill_manage_extensions_detail">Find, install, update and manage plugins and skills.</string>
+    <string name="software_skill_canvas_detail">Draw, annotate and edit diagrams together.</string>
+    <string name="software_skill_visual_detail">Show charts, tables, diagrams and forms in chat.</string>
     <string name="software_skill_feature_guides">Feature guides</string>
     <string name="software_skill_optional_guides">On-demand skills</string>
     <string name="software_skill_browser_guide_title">Read in Jian Browser</string>

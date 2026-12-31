@@ -2,8 +2,19 @@
 <resources>
     <string name="multi_app_skill_trigger">Проверка связи между приложениями</string>
     <string name="multi_app_skill_body">Попросите SugarDot проверить связь между приложениями и показать результат. После установки или принудительной остановки откройте приложение и повторите проверку. Встроенный загрузчик работает самостоятельно. Для загрузки через Jian App включите связь в обоих приложениях и предоставьте разрешение по запросу. Если оно истекло, продлите его в исходной задаче.</string>
-    <string name="software_skill_book_title">Справочник навыков SugarDot</string>
-    <string name="software_skill_book_count">Руководства и навыки: %1$d</string>
+    <string name="software_skill_book_title">Справочник навыков</string>
+    <string name="software_skill_book_summary">Подсказки по запросу и встроенные навыки</string>
+    <string name="software_skill_readonly">Встроенные навыки · Только чтение</string>
+    <string name="software_skill_create_skill">Создание навыков</string>
+    <string name="software_skill_create_plugin">Разработка плагинов</string>
+    <string name="software_skill_manage_extensions">Управление расширениями</string>
+    <string name="software_skill_canvas">Общий холст</string>
+    <string name="software_skill_visual">Графики и карточки</string>
+    <string name="software_skill_create_skill_detail">Создание, изменение и проверка файлов навыков.</string>
+    <string name="software_skill_create_plugin_detail">Создание и проверка плагинов и их инструментов.</string>
+    <string name="software_skill_manage_extensions_detail">Поиск, установка и обновление плагинов и навыков.</string>
+    <string name="software_skill_canvas_detail">Совместное рисование и редактирование схем.</string>
+    <string name="software_skill_visual_detail">Диаграммы, таблицы и формы в чате.</string>
     <string name="software_skill_feature_guides">Как пользоваться функциями</string>
     <string name="software_skill_optional_guides">Навыки по запросу</string>
     <string name="software_skill_browser_guide_title">Чтение в Jian Browser</string>

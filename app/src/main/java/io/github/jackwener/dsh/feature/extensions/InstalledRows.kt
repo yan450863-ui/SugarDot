@@ -88,12 +88,12 @@ internal fun InstalledRows(
                 ).joinToString(" ").lowercase()))
         }.distinctBy { it.name }
     }
-    val visibleSkills = remember(skills, showSkills, enabledOnly, query) {
-        if (!showSkills) emptyList() else skills.orEmpty().filter { skill ->
+    val (builtins, externalSkills) = remember(skills) { skills.orEmpty().partition { it.origin == SkillOrigin.BUILTIN } }
+    val visibleSkills = remember(externalSkills, showSkills, enabledOnly, query) {
+        if (!showSkills) emptyList() else externalSkills.filter { skill ->
             (!enabledOnly || skill.enabled) && (query.isBlank() || matches(listOfNotNull(
                 "技能", skill.name, skill.description, skill.plugin, skill.origin,
                 when (skill.origin) {
-                    SkillOrigin.BUILTIN -> "内置"
                     SkillOrigin.PLUGIN -> "插件附属"
                     else -> if (skill.editable) "本地导入" else null
                 },
@@ -107,11 +107,13 @@ internal fun InstalledRows(
     val requests = local.filter { showPlugins && (!enabledOnly || it.enabled) &&
         (query.isBlank() || matches("magpie 请求插件 ${it.capabilities} ${it.name}".lowercase())) }
     val total = plugins.size + managed.size + visibleSkills.size + requests.size
-    val bookTitle = stringResource(R.string.software_skill_book_title)
-    val showBook = showSkills && !enabledOnly && (query.isBlank() || matches(bookTitle.lowercase()))
+    val bookVm = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<SoftwareSkillBookViewModel>()
+    val bookEnabled by bookVm.book.enabled.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val showBook = showSkills && (!enabledOnly || bookEnabled) && (query.isBlank() || matchesSkillBook(context, builtins, matches))
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (showBook) {
-            item("skill-book") { SoftwareSkillBookEntry() }
+            item("skill-book") { SoftwareSkillBookEntry(bookVm, builtins, bookEnabled) }
         }
         if (showPlugins && gatewayBusy && gateway.isEmpty() && !loadingSkills) item("gateway-loading") {
             Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { Spinner() }
@@ -167,7 +169,7 @@ internal fun InstalledRows(
                 }
             }
         }
-        if (showEmpty && total == 0 && (!showBook || query.isBlank()) && (category == "技能" || !gatewayBusy && installed != null) &&
+        if (showEmpty && total == 0 && !showBook && (category == "技能" || !gatewayBusy && installed != null) &&
             (!showSkills || !loadingSkills && skills != null && skillError == null)) {
             item("empty") {
                 val filtered = query.isNotBlank() || enabledOnly
@@ -272,7 +274,7 @@ private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo) {
 }
 
 @Composable
-private fun InstalledRow(
+internal fun InstalledRow(
     title: String,
     @DrawableRes icon: Int,
     summary: String,
