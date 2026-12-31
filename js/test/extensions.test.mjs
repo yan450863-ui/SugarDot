@@ -341,6 +341,7 @@ test('skills: preview, import (visible without restart), disable, remove', async
   await engine.call('android/ext/skills/setEnabled', { name: 'good-skill', enabled: false })
   for (let t = 0; t < 50 && (s = await visible())?.enabled; t++) await new Promise(r => setTimeout(r, 200))
   assert.equal(s.enabled, false)
+  assert.equal((await engine.call('android/ext/skills/list')).skills.filter(item => item.name === 'good-skill').length, 1)
   await engine.call('android/ext/skills/remove', { name: 'good-skill' })
   assert.equal(await visible(), undefined)
 })

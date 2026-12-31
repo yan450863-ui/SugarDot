@@ -1086,7 +1086,11 @@ export function apply(ctx) {
     // skills
     'android/ext/skills/list': async () => {
       try {
-        const items = (await listedSkills()).map(s => {
+        const disabled = (await skills()).disabled()
+        const disabledNames = new Set(disabled.map(s => s.name))
+        // Files move immediately, while the filesystem catalog may still contain the old entry.
+        const items = (await listedSkills()).filter(s => !(disabledNames.has(s.name) &&
+          (s.source === 'user-dsh' || normalize(s.path ?? '').startsWith(p.skills + sep)))).map(s => {
           const path = s.path ?? ''
           const local = normalize(path)
           // Android may report a canonical path instead of the mounted DSH_HOME alias.
@@ -1100,7 +1104,7 @@ export function apply(ctx) {
           const source = imported ? 'imported' : plugin ? 'plugin' : agents ? 'agents' : s.source ?? s.provider ?? 'builtin'
           return { name: s.name, description: localizedString(s.description), scripts, source, enabled: true, removable: imported || agentsSkillDir(path) !== undefined, ...path ? { path } : {} }
         })
-        return { skills: [...items, ...(await skills()).disabled()] }
+        return { skills: [...items, ...disabled] }
       } catch (error) { return { error: skillError(error) } }
     },
     'android/ext/skills/preview': async params => { try { return await (await skills()).preview(need(params, 'input')) } catch (error) { return { error: skillError(error) } } },
