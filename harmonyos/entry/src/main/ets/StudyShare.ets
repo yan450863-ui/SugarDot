@@ -35,7 +35,7 @@ class StudyShare extends ShareExtensionAbility {
       if (record.uri || !text || text.length > 12000 || /\0|https?:\/\//i.test(text) ||
         (record.utd !== uniformTypeDescriptor.UniformDataType.PLAIN_TEXT &&
         record.utd !== uniformTypeDescriptor.UniformDataType.TEXT)) throw new Error('text');
-      message = '请先在小点开启「分享文字」闪控球，再分享题目。';
+      message = '请先在糖点开启「分享文字」闪控球，再分享题目。';
       accepted = await this.offer(text, session);
     } catch (_) {}
     if (this.active !== session) return;

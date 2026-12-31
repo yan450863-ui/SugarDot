@@ -46,7 +46,7 @@ function create(app, label) {
   }
   return files;
 }
-const reader=create('reader','小点·直读联调');
+const reader=create('reader','糖点·直读联调');
 const practice=create('practice','原生练习·联调');
 mkdirSync(out);
 emitProject(resolve(out,'reader'),reader);

@@ -12,7 +12,7 @@ const empty=()=>({files:[],canvas:[],messages:[]});
 const setup=(s,opts={},db={})=>A.toolbox(s,{memory:'',...db},{ask:async()=>true,save,...opts});
 test('工作区限制相对路径、目录冲突、无效文本与跨平台歧义',()=>{
   for(const name of ['../x','/x','a/./b','a//b','a\\b','a:foo','CON.txt','.git/config','x/.Git/config','a\nb','x/..','nul','a/aux.md','file.']) assert.throws(()=>A.validName(name));
-  assert.equal(A.validName('图标/小点😀.txt'),'图标/小点😀.txt');
+  assert.equal(A.validName('图标/糖点😀.txt'),'图标/糖点😀.txt');
   for(const pair of [['A','a'],['a','a/b'],['a/b','A']]) assert.throws(()=>A.checkProject(pair.map(name=>({name,text:''}))));
   assert.throws(()=>A.checkProject([{name:'ok',text:'\uD800'}]));
 });

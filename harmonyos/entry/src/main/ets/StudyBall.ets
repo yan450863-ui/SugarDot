@@ -224,7 +224,7 @@ class StudyBall {
     source: string = '',
     search: boolean = false
   ): Promise<void> {
-    if (!this.front || this.phase !== 'off') throw new Error('请先回到小点前台，检查闪控球状态。');
+    if (!this.front || this.phase !== 'off') throw new Error('请先回到糖点前台，检查闪控球状态。');
     const mode = this.availability();
     if (mode === 'restricted') throw new Error('此签名没有华为闪控球授权，可改用选图识字。');
     if (mode !== 'eligible') throw new Error('当前系统不支持闪控球或文字识别。');
