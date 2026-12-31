@@ -51,7 +51,7 @@ internal fun ChatTopBar(title: String, onMenu: () -> Unit, onTitle: (() -> Unit)
         IconBtn(R.drawable.sugar_menu, onMenu,
             size = 48.dp, iconSize = 22.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.open_sidebar))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            TitleCapsule(title, Modifier.widthIn(max = 248.dp).fillMaxWidth(.9f).height(38.dp)
+            TitleCapsule(title, Modifier.widthIn(max = 264.dp).fillMaxWidth(.96f).height(38.dp)
             .onGloballyPositioned { coordinates ->
                 anchor?.bounds = coordinates.boundsInWindow()
             }.alpha(anchor?.titleVisibility ?: 1f), onTitle, plain = plainTitle, trailing = trailing)
