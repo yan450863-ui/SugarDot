@@ -178,10 +178,22 @@ class CardRenderTest {
                 layout(510)
                 waitForBody("文件可以正常打开")
                 node("以下是正文")
-                val groupBounds = node("已运行 6 条命令").boundsInRoot
-                check(groupBounds.width >= width - 50 && groupBounds.height <= 72f)
+                // Find the disclosure from its label, then measure and click the same row.
+                val label = owner.getAllSemanticsNodes(mergingEnabled = false).single { candidate ->
+                    candidate.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "已运行 6 条命令" } == true
+                }
+                val groupRow = generateSequence(label) { it.parent }.first {
+                    it.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                        it.config.getOrNull(SemanticsActions.OnClick)?.action != null
+                }
+                val groupSize = groupRow.size
+                check(groupSize.width >= width - 50 && groupSize.height in 1..72) {
+                    "Command row at width $width measured $groupSize, bounds=${groupRow.boundsInRoot}"
+                }
                 picture("transcript")
-                click("已运行 6 条命令")
+                check(groupRow.config[SemanticsActions.OnClick].action!!.invoke())
+                layout()
+                check(expanded["turn/group/cmd0"] == true)
                 picture("group")
                 node("命令已在 23s 内运行完成")
                 node("已查看 2 张图像")
