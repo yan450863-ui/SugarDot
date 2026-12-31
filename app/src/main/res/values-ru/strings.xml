@@ -431,6 +431,8 @@
     <string name="set_appearance">Оформление</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
+    <string name="theme_light_mode">Светлая тема</string>
+    <string name="theme_dark_mode">Тёмная тема</string>
     <string name="theme_system">Как в системе</string>
     <string name="set_language">Язык</string>
     <string name="set_language_desc">Язык интерфейса SugarDot: как в системе или выбранный вручную</string>

@@ -40,8 +40,7 @@ internal fun ThemeModeShortcut(motion: Boolean) {
     val context = LocalContext.current
     val dark = Dsh.colors.isDark
     val skin = LocalSkin.current
-    val labels = listOf(stringResource(R.string.theme_light), stringResource(R.string.theme_dark))
-    val title = stringResource(R.string.skin_title)
+    val labels = listOf(stringResource(R.string.theme_light_mode), stringResource(R.string.theme_dark_mode))
     val feedback = rememberFeedback()
     val ready = LocalThemeLibrary.current != null
     ChoiceStrip(labels, if (dark) 1 else 0, Modifier.width(96.dp), compact = true, motion = motion,
@@ -51,7 +50,7 @@ internal fun ThemeModeShortcut(motion: Boolean) {
         val mode = if (index == 0) ThemeMode.Light else ThemeMode.Dark
         if (mode != skin.mode) scope.launch {
             if (context.saveSkin(skin.copy(mode = mode), skin, feedback = feedback)) {
-                feedback.show("$title · " + labels[index])
+                feedback.show(labels[index])
             }
         }
     }

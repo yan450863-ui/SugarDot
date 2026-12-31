@@ -439,6 +439,8 @@
     <string name="set_appearance">Appearance</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="theme_light_mode">Light mode</string>
+    <string name="theme_dark_mode">Dark mode</string>
     <string name="theme_system">System</string>
     <string name="set_language">Language</string>
     <string name="set_language_desc">SugarDot\'s interface language: follow the system or pick one</string>
