@@ -188,7 +188,6 @@ class JianBrowserClient @Inject constructor(
     }
 
     private suspend fun requireAutomation() {
-        requireRunningPeer()
         when (capabilitySupport("browser.automation.v1")) {
             true -> Unit
             false -> throw BrowserFailure("jian_browser_update_required", "请更新配套简浏览器后再使用浏览器工具。")
@@ -226,7 +225,6 @@ class JianBrowserClient @Inject constructor(
     }
 
     private suspend fun requireAgentConsent() {
-        requireRunningPeer()
         when (capabilitySupport("browser.consent.in_agent", "browser.control.renewable")) {
             true -> Unit
             false -> throw BrowserFailure("jian_browser_update_required", "请更新配套简浏览器以使用任务授权续期。")
@@ -266,7 +264,6 @@ class JianBrowserClient @Inject constructor(
 
     private suspend fun openBackground(task: JianBrowserTask, url: String, maxChars: Int, space: JianSpace): JSONObject {
         val owner = task.owner
-        requireRunningPeer()
         if (url.isBlank() && capabilitySupport("browser.background.blank") == false) throw BrowserFailure("jian_browser_update_required",
             "当前简浏览器尚不支持默认新建空白任务页，请更新配套版本。可以直接提供公开 HTTPS 链接新建后台页。")
         val modern = useSpaceBridge(space, capabilitySupport(JIAN_SPACES) ?: throw bridgeUnavailable())
@@ -482,14 +479,7 @@ class JianBrowserClient @Inject constructor(
     }
 
     private fun bridgeUnavailable() = BrowserFailure("jian_browser_background_unavailable",
-        "简浏览器暂未回应。首次安装后请先手动打开一次，在两端的设置中检查「多应用联通」，再回到原对话重试。")
-
-    private fun requireRunningPeer() {
-        access.requireEnabled()
-        val peer = access.apps().firstOrNull { it.packageName == PACKAGE }
-        if (peer?.trusted == true && peer.stopped) throw BrowserFailure("jian_browser_stopped",
-            "简浏览器尚未启动。打开 SugarDot → 设置 → 多应用联通，点「打开简浏览器」，返回此对话再试。")
-    }
+        "简浏览器未响应，请在多应用联通中打开简浏览器后重试。")
 
     private fun controlLost() = BrowserFailure("jian_browser_unavailable", "Jian Browser could not confirm the selected page or action. Check the browser before retrying.")
 

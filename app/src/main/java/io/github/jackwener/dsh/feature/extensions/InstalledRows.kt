@@ -56,6 +56,7 @@ import io.github.jackwener.dsh.feature.settings.MagpiePluginEntry
 import io.github.jackwener.dsh.feature.settings.summary
 import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
+import io.github.jackwener.dsh.nav.SkillBookRoute
 import kotlinx.coroutines.launch
 
 @Composable
@@ -113,7 +114,7 @@ internal fun InstalledRows(
     val showBook = showSkills && (!enabledOnly || bookEnabled) && (query.isBlank() || matchesSkillBook(context, builtins, matches))
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (showBook) {
-            item("skill-book") { SoftwareSkillBookEntry(bookVm, builtins, bookEnabled) }
+            item("skill-book") { SoftwareSkillBookEntry(bookVm, bookEnabled) { open(SkillBookRoute) } }
         }
         if (showPlugins && gatewayBusy && gateway.isEmpty() && !loadingSkills) item("gateway-loading") {
             Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { Spinner() }
@@ -277,7 +278,7 @@ private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo) {
 internal fun InstalledRow(
     title: String,
     @DrawableRes icon: Int,
-    summary: String,
+    summary: String? = null,
     warning: Boolean = false,
     error: String? = null,
     onDetails: () -> Unit,
@@ -291,7 +292,7 @@ internal fun InstalledRow(
             SettingsRowIcon(icon, if (warning) colors.warnLabel else colors.actionInk)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = DshType.base16m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(summary, style = DshType.xs13, color = if (warning) colors.warnLabel else colors.labelSecondary)
+                if (summary != null) Text(summary, style = DshType.xs13, color = if (warning) colors.warnLabel else colors.labelSecondary)
             }
             trailing()
         }

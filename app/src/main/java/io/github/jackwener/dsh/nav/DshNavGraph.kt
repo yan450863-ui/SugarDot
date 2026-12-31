@@ -29,6 +29,7 @@ import io.github.jackwener.dsh.feature.automation.RuleDetailScreen
 import io.github.jackwener.dsh.feature.conversation.HomeScreen
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.feature.extensions.ExtensionsSubPage
+import io.github.jackwener.dsh.feature.extensions.SoftwareSkillBookPage
 import io.github.jackwener.dsh.feature.extensions.extensionsPageTitle
 import io.github.jackwener.dsh.feature.settings.AppNotesScreen
 import io.github.jackwener.dsh.feature.settings.CHATGPT_ACCOUNTS_ROUTE
@@ -126,6 +127,7 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
             }
         }
         composable<RemoteHostRoute> { e -> InSettings(nav, e) { io.github.jackwener.dsh.feature.settings.RemoteHostScreen(e.toRoute<RemoteHostRoute>().id, onBack = { nav.up(e) }) } }
+        composable<SkillBookRoute> { e -> InSettings(nav, e) { SoftwareSkillBookPage(onBack = { nav.up(e) }) } }
         composable<PluginRoute> { e -> ExtensionsPage(nav, e, e.toRoute<PluginRoute>()) }
         composable<MarketEntryRoute> { e -> ExtensionsPage(nav, e, e.toRoute<MarketEntryRoute>()) }
         // Links from older versions still land on a working market.

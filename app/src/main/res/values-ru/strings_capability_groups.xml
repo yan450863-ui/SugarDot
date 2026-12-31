@@ -4,10 +4,12 @@
     <string name="cap_last">Последняя</string>
     <string name="cap_decide">Выбор модели</string>
     <string name="cap_force">Задать</string>
-    <string name="cap_force_hint">Новые субагенты используют выбранную модель.</string>
-    <string name="cap_decide_hint">Модель чата выбирает модель для каждого субагента.</string>
+    <string name="cap_new_chat_model">Модель новых чатов</string>
     <string name="cap_unspecified">По умолчанию используется модель чата</string>
     <string name="cap_only_free">Только бесплатные</string>
+    <string name="cap_restore_order">Вернуть автосортировку</string>
+    <string name="cap_no_free">Нет бесплатных моделей</string>
+    <string name="cap_keep_previous">Модель не выбрана. Сохранены прежние настройки.</string>
     <string name="cap_count">Число результатов</string>
     <string name="cap_search_count">Встроенный поиск · %1$d</string>
     <string name="cap_vision_fallback">%1$s · чтение фото</string>

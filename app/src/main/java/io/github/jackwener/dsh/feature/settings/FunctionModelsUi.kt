@@ -2,7 +2,10 @@ package io.github.jackwener.dsh.feature.settings
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.scrollBy
@@ -13,7 +16,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlin.math.roundToInt
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -22,8 +24,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -298,7 +298,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
             }
         } else if (kind == FunctionModelGroup.Chat) {
             SubagentPicker(live.copy(vendors = live.vendors.sortedByDescending { it.id == FunctionPlan.FOLLOW }),
-                selected, saving, failed, { active = null }, R.string.fr_default_hint, kind.title) { vendor, model ->
+                selected, saving, failed, { active = null }, title = R.string.cap_new_chat_model) { vendor, model ->
                 val choice = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
                 busy = true
                 failed = false
@@ -316,17 +316,16 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 st.followLastConversationModel -> st.lastConversationModel?.let { st.lastConversationProvider.orEmpty() to it }
                 else -> st.provider to st.model
             }, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
-            { if (draft.enabled && draft.first == null) active = null else save { active = null } }) {
+            { if (draft.enabled && draft.first == null) active = null else save { active = null } }, effortControl = {
+            if (kind == FunctionModelGroup.Title && selected != null && draft.enabled) {
+                val fixed = selected.takeUnless { draft.preferChat || it.first == FunctionPlan.FOLLOW }
+                TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort), !saving) { effort = it }
+            }
+        }) {
             if (draft.vendors.isEmpty()) TextButton(enabled = !saving, onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
             if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(enabled = !saving, onClick = {
                 save { active = null; open(MagpieRoute(MagpiePageKind.Preview.name)) }
             }) { Text(stringResource(R.string.magpie_preview)) }
-            if (kind == FunctionModelGroup.Title) {
-                if (selected != null && draft.enabled) {
-                    val fixed = selected.takeUnless { draft.preferChat || it.first == FunctionPlan.FOLLOW }
-                    TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort), !saving) { effort = it }
-                }
-            }
         }
     }
 }
@@ -342,7 +341,8 @@ private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) 
         else -> name
     }
     Box {
-        SettingsRow(stringResource(R.string.title_effort), label(effort, levels.firstOrNull { it.id == effort }?.name ?: effort), onClick = if (enabled) ({ menu = true }) else null)
+        SettingsRow(stringResource(R.string.title_effort), label(effort, levels.firstOrNull { it.id == effort }?.name ?: effort),
+            onClick = if (enabled) ({ menu = true }) else null, divider = false) { Chevron(open = menu) }
         DMenu(menu, { menu = false }) {
             levels.forEach { level -> MenuItem(label(level.id, level.name), {
                 menu = false; select(level.id.takeUnless { it == SessionTitles.LOWEST })
@@ -359,8 +359,48 @@ private fun SaveWarning(failed: Boolean) {
 }
 
 @Composable
+private fun ModelSearch(query: String, change: (String) -> Unit) {
+    SettingsSearch(query, Modifier.padding(vertical = 6.dp), hintId = R.string.search_models) { change(it.take(120)) }
+}
+
+@Composable
+private fun modelRowHeight() = with(LocalDensity.current) {
+    maxOf(64.dp, DshType.s14m.lineHeight.toDp() + DshType.xs13.lineHeight.toDp() + 16.dp)
+}
+
+@Composable
+private fun ModelOption(
+    vendor: FunctionVendor, model: FunctionChoice, checked: Boolean, enabled: Boolean,
+    modifier: Modifier, multiple: Boolean = false, rank: Int? = null, free: Boolean = false,
+    choose: () -> Unit,
+) {
+    val c = Dsh.colors
+    val source = remember { MutableInteractionSource() }
+    val selection = if (multiple) Modifier.toggleable(checked, source, null, enabled, Role.Checkbox) { choose() }
+        else Modifier.selectable(checked, source, null, enabled, Role.RadioButton, choose)
+    Row(modifier.pressMotion(source, Radius.md, .992f).clip(Radius.md).then(selection),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            if (vendor.id.startsWith("@")) DIcon(R.drawable.dsw_link_outline, size = 22.dp, tint = c.actionInk)
+            else ProviderMark(vendor.icon, vendor.name, 30.dp)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(if (rank == null) model.name else "$rank. ${model.name}", style = DshType.s14m,
+                color = if (enabled) c.labelPrimary else c.labelSecondary,
+                maxLines = if (rank == null) 2 else 1, overflow = TextOverflow.Ellipsis)
+            val subtitle = vendor.name.takeUnless { it == model.name && vendor.id.startsWith("@") }.orEmpty()
+            if (subtitle.isNotBlank() || free) Text(subtitle + if (free) " · " + stringResource(R.string.fr_zero) else "",
+                color = c.labelSecondary, style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            if (multiple) DCheckbox(checked, null, enabled = enabled) else DRadioButton(checked, null, enabled = enabled)
+        }
+    }
+}
+
+@Composable
 internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
-                           dismiss: () -> Unit, hint: Int = R.string.subagent_hint, title: Int = R.string.subagent_model,
+                           dismiss: () -> Unit, title: Int = R.string.subagent_model,
                            showModels: Boolean = true, session: Boolean = false, controls: (@Composable () -> Unit)? = null,
     choose: (FunctionVendor, FunctionChoice) -> Unit) {
     var query by remember { mutableStateOf("") }
@@ -376,35 +416,23 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
             if (session) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
             }
-            if (controls == null) Text(stringResource(hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-            else controls()
+            controls?.invoke()
             if (!showModels) {
                 if (failed) Text(stringResource(R.string.fr_failed), color = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.height(16.dp))
                 return@Column
             }
-            SettingsSearch(query) { query = it.take(120) }
-            if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else if (title == R.string.fr_chat) R.string.sugar_select_model else R.string.function_model_unavailable),
+            ModelSearch(query) { query = it }
+            if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else if (title == R.string.cap_new_chat_model) R.string.sugar_select_model else R.string.function_model_unavailable),
                 color = MaterialTheme.colorScheme.error, style = DshType.xs13)
-            if (options.isEmpty()) Text(stringResource(R.string.ms_empty), Modifier.padding(12.dp))
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (options.isEmpty()) Text(stringResource(R.string.search_models_none), Modifier.padding(vertical = 8.dp),
+                style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            val height = modelRowHeight()
+            LazyColumn(Modifier.weight(1f, fill = false).selectableGroup()) {
                 items(options.size) { index ->
                     val (vendor, model) = options[index]
-                    val checked = selected == (vendor.id to model.id)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).choiceTile(checked, Radius.md,
-                        enabled = !busy, idle = Dsh.colors.bgLayer3, role = Role.RadioButton) {
-                        choose(vendor, model)
-                    }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!vendor.id.startsWith("@")) {
-                            ProviderMark(vendor.icon, vendor.name, 30.dp)
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(model.name, style = DshType.s14m)
-                            if (!vendor.id.startsWith("@")) Text(vendor.name, style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                        }
-                        DRadioButton(checked, onClick = null, enabled = !busy)
-                    }
+                    ModelOption(vendor, model, selected == (vendor.id to model.id), !busy,
+                        Modifier.fillMaxWidth().heightIn(min = height).padding(start = 8.dp)) { choose(vendor, model) }
                 }
             }
         }
@@ -423,10 +451,11 @@ private fun policyLabel(policy: String) = when (policy) {
 }
 
 @Composable
-private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: Map<String, RouteStat>,
-    currentChat: Pair<String, String>?,
-                          change: (FunctionPlan) -> Unit, busy: Boolean, error: Int?, dismiss: () -> Unit,
-                          extra: @Composable () -> Unit) {
+private fun FunctionSheet(
+    kind: FunctionModelGroup, plan: FunctionPlan, stats: Map<String, RouteStat>, currentChat: Pair<String, String>?,
+    change: (FunctionPlan) -> Unit, busy: Boolean, error: Int?, dismiss: () -> Unit,
+    effortControl: @Composable () -> Unit, extra: @Composable () -> Unit,
+) {
     val c = Dsh.colors
     val rows = remember(plan, stats) { plan.sortedRows(plan.rows(), stats) }
     var restorePolicy by remember(kind) { mutableStateOf<String?>(null) }
@@ -442,14 +471,15 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
     val visible = remember(rows, query, plan.freeOnly, stats) {
         val candidates = if (plan.freeOnly) rows.filter { stats[it.model.id]?.free == true } else rows
         if (query.isBlank()) candidates else candidates.filter {
-        "${it.vendor.name} ${it.model.name} ${it.model.id}".contains(query.trim(), true)
-    } }
+            "${it.vendor.name} ${it.model.name} ${it.model.id}".contains(query.trim(), true)
+        }
+    }
     fun apply(next: FunctionPlan = plan, list: List<FunctionRow> = rows, selection: Set<String> = chosen) {
         change(next.arranged(list, selection, stats))
     }
     val listState = rememberLazyListState()
     val feedback = LocalHapticFeedback.current
-    val height = 68.dp
+    val height = modelRowHeight()
     val step = with(LocalDensity.current) { height.roundToPx() }
     var source by remember(visible) { mutableIntStateOf(-1) }
     var travel by remember { mutableFloatStateOf(0f) }
@@ -493,49 +523,11 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
             if (note != null) Text(stringResource(note))
             Text(stringResource(R.string.fr_hint))
         }
-        if (canDisable) Box(Modifier.semantics { contentDescription = title }) {
-            DSwitch(plan.enabled, { change(plan.copy(enabled = it)) }, !busy)
-        }
+        if (canDisable) NamedSwitch(title, plan.enabled, !busy) { change(plan.copy(enabled = it)) }
     }) {
         Column(Modifier.fillMaxWidth()) {
             SaveWarning(error != null)
             if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-            if (plan.enabled) {
-                if (!kind.generated) {
-                    CapabilityPolicies(plan.policy, editable, { stringResource(policyLabel(it)) }) { policy ->
-                            val current = plan.preferred
-                            val selection = if (policy == "fixed") rows.filter {
-                                it.vendor.id == current?.id && it.model.id == current?.first?.id
-                            }.map { it.key }.toSet() else chosen
-                            restorePolicy = null
-                        val next = plan.copy(strategy = policy, auto = policy != "fixed")
-                        apply(next, next.sortedRows(rows, stats), selection)
-                    }
-                    Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(c.bgLayer1,
-                        androidx.compose.foundation.shape.RoundedCornerShape(19.dp)).padding(horizontal = 12.dp)) {
-                        if (vision) CapabilitySwitch(stringResource(R.string.prefer_native), plan.preferNative, editable) {
-                            change(plan.copy(preferNative = it))
-                        }
-                        CapabilitySwitch(stringResource(R.string.cap_only_free), plan.freeOnly, editable) {
-                            apply(plan.copy(freeOnly = it))
-                        }
-                    }
-                }
-                restorePolicy?.let { policy ->
-                        TextButton(enabled = editable, onClick = {
-                            val next = plan.copy(strategy = policy, auto = true)
-                            apply(next, next.sortedRows(rows, stats))
-                            restorePolicy = null
-                        }) { Text("恢复自动排序") }
-                    }
-                if (kind == FunctionModelGroup.Video) {
-                    Text(stringResource(R.string.video_billing_note), color = c.labelSecondary, style = DshType.xs13)
-                }
-                if (rows.size > 8) SettingsSearch(query) { query = it.take(120) }
-                if (visible.isEmpty()) Text(if (plan.freeOnly) "暂无免费模型" else stringResource(R.string.fr_missing), style = DshType.xs13)
-                    else if (chosen.isEmpty()) Text("未选择模型，返回时保留原设置。", style = DshType.xs13,
-                        color = c.labelSecondary)
-            }
             val count = if (plan.enabled) visible.size else 0
             val sortable = editable && count > 1
             val latestMove by rememberUpdatedState<(Int, Int) -> Unit> { from, to -> move(from, to) }
@@ -544,8 +536,8 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                     onDragStart = { point ->
                         val index = listState.layoutInfo.visibleItemsInfo.firstOrNull {
                             point.y >= it.offset && point.y < it.offset + it.size
-                        }?.index
-                        if (point.x <= 44.dp.toPx() && index != null && index < count) {
+                        }?.index?.minus(1) // The controls occupy the first list item.
+                        if (point.x <= 44.dp.toPx() && index != null && index in 0 until count) {
                             travel = 0f
                             finger = point.y
                             source = index
@@ -568,8 +560,9 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
             }.drawWithContent {
                 drawContent()
                 if (source >= 0 && source != dest) {
-                    val y = ((slot - listState.firstVisibleItemIndex) * step - listState.firstVisibleItemScrollOffset)
-                        .toFloat().coerceIn(0f, size.height)
+                    val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index in 1..count }
+                        ?: return@drawWithContent
+                    val y = (anchor.offset + (slot + 1 - anchor.index) * step).toFloat().coerceIn(0f, size.height)
                     val left = Offset(7.dp.toPx(), y)
                     val right = Offset(size.width - left.x, y)
                     val accent = c.selectionAccent
@@ -579,6 +572,48 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                     drawCircle(accent, 4.dp.toPx(), right)
                 }
             }, state = listState, userScrollEnabled = source < 0) {
+                item {
+                    if (plan.enabled) Column(Modifier.fillMaxWidth()) {
+                        if (!kind.generated) {
+                            CapabilityPolicies(plan.policy, editable, { stringResource(policyLabel(it)) }) { policy ->
+                                val current = plan.preferred
+                                val selection = if (policy == "fixed") rows.filter {
+                                    it.vendor.id == current?.id && it.model.id == current?.first?.id
+                                }.map { it.key }.toSet() else chosen
+                                restorePolicy = null
+                                val next = plan.copy(strategy = policy, auto = policy != "fixed")
+                                apply(next, next.sortedRows(rows, stats), selection)
+                            }
+                            restorePolicy?.let { policy ->
+                                TextButton(enabled = editable, onClick = {
+                                    val next = plan.copy(strategy = policy, auto = true)
+                                    apply(next, next.sortedRows(rows, stats))
+                                    restorePolicy = null
+                                }) { Text(stringResource(R.string.cap_restore_order)) }
+                            }
+                            effortControl()
+                            if (vision) CapabilitySwitch(stringResource(R.string.prefer_native), plan.preferNative, editable) {
+                                change(plan.copy(preferNative = it))
+                            }
+                            CapabilitySwitch(stringResource(R.string.cap_only_free), plan.freeOnly, editable) {
+                                apply(plan.copy(freeOnly = it))
+                            }
+                        }
+                        if (kind == FunctionModelGroup.Video) {
+                            Text(stringResource(R.string.video_billing_note), color = c.labelSecondary, style = DshType.xs13)
+                        }
+                        if (rows.size > 8) ModelSearch(query) { query = it }
+                        val message = when {
+                            visible.isEmpty() && query.isNotBlank() -> R.string.search_models_none
+                            visible.isEmpty() && plan.freeOnly -> R.string.cap_no_free
+                            visible.isEmpty() -> R.string.fr_missing
+                            chosen.isEmpty() -> R.string.cap_keep_previous
+                            else -> null
+                        }
+                        if (message != null) Text(stringResource(message), Modifier.padding(vertical = 8.dp),
+                            style = DshType.xs13, color = c.labelSecondary)
+                    }
+                }
                 items(count, key = { visible[it].key }) { i ->
                     val item = visible[i]
                     val v = item.vendor
@@ -588,13 +623,12 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                     val available = editable && (!plan.freeOnly || stat?.free == true)
                     val lifted = source == i
                     val currentMove by rememberUpdatedState<(Int) -> Unit> { move(i, it) }
-                    Row(Modifier.fillMaxWidth().height(height).padding(vertical = 4.dp).zIndex(if (lifted) 2f else 0f)
+                    Row(Modifier.fillMaxWidth().height(height).zIndex(if (lifted) 2f else 0f)
                         .graphicsLayer {
                             translationY = if (lifted) travel else 0f
                             shadowElevation = if (lifted) 7.dp.toPx() else 0f
                             shape = Radius.md
-                        }.background(if (lifted) c.bgLayer2 else if (checked) c.selectionAccent.copy(alpha = .07f)
-                            else c.bgLayer3, Radius.md),
+                        }.then(if (lifted) Modifier.background(c.bgLayer2, Radius.md) else Modifier),
                         verticalAlignment = Alignment.CenterVertically) {
                         Canvas(Modifier.width(44.dp).fillMaxHeight().alpha(if (sortable) 1f else .3f)
                         .onPreviewKeyEvent { event ->
@@ -615,20 +649,9 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                             for (x in listOf(-3, 3)) for (y in listOf(-6, 0, 6))
                                 drawCircle(if (lifted) c.selectionAccent else c.labelTertiary, 1.7.dp.toPx(), center + Offset(x.dp.toPx(), y.dp.toPx()))
                         }
-                        Row(Modifier.weight(1f).fillMaxHeight().alpha(if (available) 1f else .46f)
-                            .choiceTile(checked, Radius.md, enabled = available,
-                                role = if (plan.auto) Role.Checkbox else Role.RadioButton, selectedAlpha = .1f) {
-                                apply(selection = plan.toggleTarget(rows, chosen, item, currentChat))
-                            }, verticalAlignment = Alignment.CenterVertically) {
-                            if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 30.dp)
-                            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                                Text("${i + 1}. ${m.name}", style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(v.name + if (stat?.free == true) " · " + stringResource(R.string.fr_zero) else "",
-                                    color = c.labelSecondary, style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
-                                if (plan.auto) DCheckbox(checked, null, enabled = available) else DRadioButton(checked, null, enabled = available)
-                            }
+                        ModelOption(v, m, checked, available, Modifier.weight(1f).fillMaxHeight(),
+                            multiple = plan.auto, rank = i + 1, free = stat?.free == true) {
+                            apply(selection = plan.toggleTarget(rows, chosen, item, currentChat))
                         }
                     }
                 }
@@ -665,24 +688,15 @@ internal fun DelegationModelSheet(
                 add(stringResource(R.string.cap_force))
             }
             val offset = if (session) 1 else 0
-            Box(Modifier.padding(vertical = 5.dp).background(Dsh.colors.bgLayer1,
-                androidx.compose.foundation.shape.RoundedCornerShape(17.dp)).padding(5.dp)) {
-                CapabilityChoices(modes, when { inherit -> 0; forced -> offset + 1; else -> offset }, !busy, Modifier.fillMaxWidth()) {
-                    when (it - offset) {
-                        -1 -> save(null, null)
-                        0 -> save(MODEL_DECIDES, null)
-                        else -> save(last, null)
-                    }
+            CapabilityChoices(modes, when { inherit -> 0; forced -> offset + 1; else -> offset }, !busy,
+                Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                when (it - offset) {
+                    -1 -> save(null, null)
+                    0 -> save(MODEL_DECIDES, null)
+                    else -> save(last, null)
                 }
             }
-            when {
-                inherit -> CapabilityRoute(delegationSummary(plan, plan.delegationTarget()))
-                forced -> CapabilityRoute(stringResource(R.string.cap_force_hint))
-                else -> {
-                    Text(stringResource(R.string.cap_decide_hint), Modifier.padding(vertical = 7.dp),
-                        style = DshType.s14m, color = Dsh.colors.labelSecondary)
-                    CapabilityRoute(stringResource(R.string.cap_unspecified), fallbackChat)
-                }
-            }
+            if (inherit) CapabilityRoute(delegationSummary(plan, plan.delegationTarget()))
+            else if (!forced && fallbackChat != null) CapabilityRoute(stringResource(R.string.cap_unspecified), fallbackChat)
         }) { vendor, model -> save(model.id, vendor.id) }
 }

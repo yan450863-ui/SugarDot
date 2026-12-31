@@ -7,7 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
+
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +74,7 @@ internal fun PreferenceRow(title: String, summary: String?, icon: Int?, inlineSu
     }
     val stacked = !inlineSummary && (LocalDensity.current.fontScale > 1.2f || title.length > 11 || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350)
     Row(Modifier.settingSearchTarget(title).fillMaxWidth().heightIn(min = 58.dp).pressMotion(source, Radius.md, .992f)
-        .clip(Radius.md).clickable(source, ripple(color = c.selectionAccent), role = Role.Button, onClick = onClick)
+        .clip(Radius.md).clickable(source, null, role = Role.Button, onClick = onClick)
         .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         icon?.let { SettingsRowIcon(it) }

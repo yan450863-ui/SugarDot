@@ -58,6 +58,7 @@ sealed interface Route
 @Serializable data class MagpiePluginRoute(val packageName: String) : Route
 /** 远程主机 → a host ([id]) or a new one (null). */
 @Serializable data class RemoteHostRoute(val id: String? = null) : Route
+@Serializable data object SkillBookRoute : Route
 /** 扩展 → an installed plugin. */
 @Serializable data class PluginRoute(val name: String) : Route
 /** 扩展 → a plugin from an index (not installed). */

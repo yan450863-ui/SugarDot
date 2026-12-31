@@ -113,7 +113,7 @@ private fun Category(text: String, active: Boolean, arrow: Boolean = false, clic
     val color = if (active) Dsh.colors.actionInk else Dsh.colors.labelSecondary
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(Modifier.heightIn(min = 48.dp).pressMotion(source, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
-        .selectable(active, source, androidx.compose.material3.ripple(color = Dsh.colors.actionInk), role = Role.Tab, onClick = click)
+        .selectable(active, source, null, role = Role.Tab, onClick = click)
         .padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 32.dp)) {
             Text(text, color = color, style = if (active) DshType.xs13m else DshType.xs13, maxLines = 1)

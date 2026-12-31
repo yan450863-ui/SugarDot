@@ -8,12 +8,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -62,9 +60,7 @@ import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.feature.runtime.LinuxExtensionHost
 import io.github.jackwener.dsh.feature.runtime.LinuxSetupViewModel
 import io.github.jackwener.dsh.feature.settings.SettingsSection
-import io.github.jackwener.dsh.feature.settings.SettingsOrigin
-import io.github.jackwener.dsh.feature.settings.LocalSettingsOrigin
-import io.github.jackwener.dsh.nav.SettingsRoute
+import io.github.jackwener.dsh.nav.SettingsGraph
 import io.github.jackwener.dsh.feature.startup.LocalStartupMascotHandoff
 import io.github.jackwener.dsh.feature.startup.StartupLaunchGate
 import io.github.jackwener.dsh.feature.startup.StartupMascotHandoff
@@ -80,6 +76,7 @@ import io.github.jackwener.dsh.nav.openSetupModel
 import io.github.jackwener.dsh.nav.toHome
 import io.github.jackwener.dsh.service.TapTargets
 import io.github.jackwener.dsh.nav.openSettings
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import kotlinx.coroutines.flow.SharingStarted
@@ -324,42 +321,33 @@ class MainActivity : ComponentActivity() {
                 else nav.openSettings(SettingsSection.Model.name)
             }
         })
-        val origin = remember { SettingsOrigin() }
-        fun returnToSettings() = scaleOut(tween(280, easing = FastOutLinearInEasing), .12f, origin.point) +
-            fadeOut(tween(100, delayMillis = 180))
-        CompositionLocalProvider(LocalSettingsOrigin provides origin) {
-            NavHost(
-                nav, startDestination = HomeRoute,
-                enterTransition = {
-                    if (initialState.destination.hasRoute<SettingsRoute>()) scaleIn(tween(300), .12f, origin.point) + fadeIn(tween(110))
-                    else slideInHorizontally(tween(180)) { it }
-                },
-                exitTransition = {
-                    if (initialState.destination.hasRoute<SettingsRoute>()) fadeOut(tween(300), targetAlpha = .92f)
-                    else slideOutHorizontally(tween(180)) { -it / 4 } + fadeOut(tween(180))
-                },
-                popEnterTransition = {
-                    if (targetState.destination.hasRoute<SettingsRoute>()) fadeIn(tween(280), initialAlpha = .92f)
-                    else slideInHorizontally(tween(180)) { -it / 4 } + fadeIn(tween(180))
-                },
-                popExitTransition = {
-                    if (targetState.destination.hasRoute<SettingsRoute>()) returnToSettings()
-                    else slideOutHorizontally(tween(180)) { it }
-                },
-                predictivePopEnterTransition = {
-                    if (targetState.destination.hasRoute<SettingsRoute>()) fadeIn(tween(280), initialAlpha = .92f)
-                    else slideInHorizontally(tween(180)) { -it / 4 } + fadeIn(tween(180))
-                },
-                predictivePopExitTransition = {
-                    if (targetState.destination.hasRoute<SettingsRoute>()) returnToSettings()
-                    else slideOutHorizontally(tween(180)) { it }
-                },
-                sizeTransform = null,
-            ) {
-                dshGraph(nav) { home }
-            }
+        NavHost(
+            nav, startDestination = HomeRoute,
+            enterTransition = { slideInHorizontally(tween(if (withinSettings()) 200 else 180)) { it } },
+            exitTransition = {
+                if (withinSettings()) slideOutHorizontally(tween(200)) { -it }
+                else slideOutHorizontally(tween(180)) { -it / 4 } + fadeOut(tween(180))
+            },
+            popEnterTransition = { backEnter() },
+            popExitTransition = { backExit() },
+            predictivePopEnterTransition = { backEnter() },
+            predictivePopExitTransition = { backExit() },
+            sizeTransform = null,
+        ) {
+            dshGraph(nav) { home }
         }
     }
+
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.withinSettings() =
+        initialState.destination.parent?.hasRoute<SettingsGraph>() == true &&
+            targetState.destination.parent?.hasRoute<SettingsGraph>() == true
+
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.backEnter() =
+        if (withinSettings()) slideInHorizontally(tween(200)) { -it }
+        else slideInHorizontally(tween(180)) { -it / 4 } + fadeIn(tween(180))
+
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.backExit() =
+        slideOutHorizontally(tween(if (withinSettings()) 200 else 180)) { it }
 
     /**
      * AccountRepository.page (sign-in, 充值, 用量) ⇄ the PlatformWebRoute destination: a page pushes

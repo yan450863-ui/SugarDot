@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.core.capability.tools
 
 import android.content.Context
+import android.os.Bundle
 import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.R
@@ -21,6 +22,8 @@ import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.ecosystem.JianBrowserClient
 import io.github.jackwener.dsh.core.ecosystem.JianDownloadClient
 import io.github.jackwener.dsh.core.ecosystem.JianPublicDownloadConsent
+import io.github.jackwener.dsh.core.ecosystem.PeerStatus
+import io.github.jackwener.dsh.core.ecosystem.publicAttachmentConsent
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownloads
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
@@ -49,18 +52,34 @@ class BrowserTools @Inject constructor(
     private val CallContext.isLocalConversation get() = viaEngine && !unattended && sessionId.isNotBlank() && sessionId == browserSession
 
     // Only before opening a new task or asking for download consent. Never replay a submission.
-    private suspend fun preparePeer(call: CallContext, pkg: String) {
+    private suspend fun preparePeer(call: CallContext, pkg: String): Bundle {
         links.requireEnabled()
-        val peer = links.apps().singleOrNull { it.packageName == pkg && it.trusted && it.stopped } ?: return
+        val peer = links.apps().single { it.packageName == pkg }
+        fun connected(reply: Bundle): Bundle {
+            links.requireEnabled()
+            val enabled = reply.getBoolean("enabled")
+            links.recordLink(peer, enabled)
+            if (!enabled) throw BrowserFailure("peer_disabled", "${peer.name}已关闭多应用联通。")
+            return reply
+        }
+        // A stopped package can still answer the read-only status call without opening an activity.
+        when (val status = links.probe(pkg)) {
+            is PeerStatus.Available -> return connected(status.reply)
+            PeerStatus.PermissionDenied, PeerStatus.Unsupported -> {
+                links.recordLink(peer, false)
+                throw BrowserFailure("peer_not_ready", "请检查${peer.name}的安装版本和联通权限。")
+            }
+            PeerStatus.Unreachable, PeerStatus.ProviderUnavailable -> links.requireEnabled()
+        }
         if (!call.isLocalConversation) throw BrowserFailure("not_authorized", "请在本机对话中打开配套应用。")
-        call.waitFor("打开${peer.name}并复查连接") {
+        return call.waitFor("打开${peer.name}") {
             val choice = sessions.get().pickJianOption(call.browserSession, "需要打开${peer.name}",
-                listOf("打开${peer.name}", "取消"), "系统已将应用标记为停止。打开后请返回糖点，原任务将自动复查连接。")
+                listOf("打开${peer.name}", "取消"), "联通服务未响应，返回糖点后继续。")
             if (choice != 0) throw BrowserFailure("peer_open_cancelled", "已取消打开${peer.name}，未执行操作。")
             val launched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                 links.requireEnabled()
                 if (!io.github.jackwener.dsh.core.platform.AppVisibility.isForeground ||
-                    android.os.SystemClock.elapsedRealtime() >= call.deadlineMs || peer !in links.apps()) return@withContext false
+                    android.os.SystemClock.elapsedRealtime() >= call.deadlineMs || links.apps().none { it.sameInstallation(peer) }) return@withContext false
                 val intent = context.packageManager.getLaunchIntentForPackage(pkg)
                     ?.takeIf { it.component?.packageName == pkg } ?: return@withContext false
                 try {
@@ -78,16 +97,12 @@ class BrowserTools @Inject constructor(
                     val foreground = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         io.github.jackwener.dsh.core.platform.AppVisibility.isForeground
                     }
-                    if (foreground && peer.copy(stopped = false) in links.apps()) break
+                    if (foreground) break
                     kotlinx.coroutines.delay(400L)
                 }
-                val reply = links.peerStatus(pkg)
-                links.requireEnabled()
-                val connected = reply?.getBoolean("enabled") == true
-                links.recordLink(peer, connected)
-                connected
+                if (links.apps().any { it.sameInstallation(peer) }) links.peerStatus(pkg) else null
             }
-            if (ready != true) throw BrowserFailure("peer_not_ready", "未确认${peer.name}联通，请检查两端开关并返回糖点。")
+            connected(ready ?: throw BrowserFailure("peer_not_ready", "未能连接${peer.name}。"))
         }
     }
 
@@ -326,8 +341,7 @@ class BrowserTools @Inject constructor(
                 }) { offer ->
                     val useJian = backgroundDownloads.preferJian.value && offer.url.isHttps && links.enabled.value &&
                         jianDownload.supportsBackgroundDownload()
-                    if (useJian) preparePeer(call, "cn.jianapp.offline")
-                    val consent = if (useJian) jianDownload.publicDownloadConsent()
+                    val consent = if (useJian) publicAttachmentConsent(preparePeer(call, "cn.jianapp.offline"))
                         else JianPublicDownloadConsent.Unknown
                     sessions.get().approveBrowserDownload(call.callId, offer,
                         builtIn = !useJian, allowAutomaticBackground = !useJian || consent == JianPublicDownloadConsent.Automatic,

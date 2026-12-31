@@ -10,13 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,12 +39,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.BtnSize
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
@@ -253,10 +248,7 @@ private fun TaskMenu(title: String, remove: () -> Unit) {
 }
 
 @Composable
-internal fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen: () -> Unit, onRetry: () -> Unit,
-    onInspect: () -> Unit, onDelete: (() -> Unit)? = null) {
-    val context = LocalContext.current
-    val state = stringResource(when (task.phase) {
+private fun downloadState(task: BackgroundDownload) = stringResource(when (task.phase) {
         DownloadPhase.Queued -> R.string.background_download_queued
         DownloadPhase.Checking -> R.string.background_download_checking
         DownloadPhase.Downloading -> R.string.background_download_running
@@ -266,6 +258,10 @@ internal fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpe
         DownloadPhase.AuthorizationRequired -> R.string.background_download_permission_required
         DownloadPhase.Uncertain -> R.string.background_download_uncertain
     })
+
+@Composable
+internal fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen: () -> Unit, onRetry: () -> Unit,
+    onInspect: () -> Unit, onDelete: (() -> Unit)? = null) {
     val action = when (task.phase) {
         DownloadPhase.Complete -> R.string.background_download_open
         DownloadPhase.Failed -> R.string.background_download_retry
@@ -273,52 +269,52 @@ internal fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpe
         DownloadPhase.Uncertain -> if (task.canReconcile) R.string.background_download_check else R.string.task_details
         else -> R.string.task_details
     }
+    val c = Dsh.colors
+    val context = LocalContext.current
     val name = task.file?.substringAfterLast('/') ?: task.name
-    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(if (focused) Dsh.colors.selectedFill else Dsh.colors.floating)
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TaskBadge(R.drawable.dsw_folder_open_outline, workBlue)
-            Text(name, Modifier.weight(1f), style = DshType.xs13m,
-                color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            if (onDelete != null) TaskMenu(name, onDelete)
+    val complete = task.phase == DownloadPhase.Complete
+    val state = downloadState(task)
+    val progress = task.progress?.takeIf { task.pending && it in 0..100 }
+    val size = task.bytes?.let { Formatter.formatShortFileSize(context, it) }
+    val status = when {
+        complete -> listOfNotNull(size, task.completedAt?.let { Fmt.stamp(context, it) }).joinToString(" · ").ifEmpty { state }
+        progress != null -> stringResource(R.string.background_download_percent, state, progress)
+        else -> state
+    }
+    val tone = when (task.phase) {
+        DownloadPhase.Failed -> c.error
+        DownloadPhase.Uncertain, DownloadPhase.AuthorizationRequired -> c.warnLabel
+        DownloadPhase.Complete -> c.labelSecondary
+        else -> c.actionInk
+    }
+    val (icon, shortcut) = when (action) {
+        R.string.background_download_open -> R.drawable.dsw_folder_open_outline to onOpen
+        R.string.background_download_retry -> R.drawable.dsw_refresh_outline to onRetry
+        R.string.background_download_authorize -> R.drawable.dsw_shield_outline to onRetry
+        R.string.background_download_check -> R.drawable.dsw_search_outline to onRetry
+        else -> R.drawable.dsw_info_outline to onInspect
+    }
+    Row(Modifier.fillMaxWidth()
+        .then(when {
+            focused -> Modifier.background(c.selectedFill, Radius.md)
+            onDelete != null -> Modifier.background(c.floating, Radius.md)
+            else -> Modifier
+        })
+        .pressable(if (complete) onOpen else onInspect, onLongClick = if (complete) onInspect else null,
+            onClickLabel = stringResource(if (complete) R.string.background_download_open else R.string.task_details))
+        .heightIn(min = 56.dp).padding(start = 14.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        DIcon(R.drawable.dsw_download_outline, size = 19.dp, tint = c.labelSecondary)
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(status, style = DshType.xxs12, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (progress != null) LinearProgressIndicator(progress = { progress / 100f },
+                modifier = Modifier.fillMaxWidth(), color = c.selectionAccent)
         }
-        val label = stringResource(if (task.builtIn) R.string.background_download_builtin_executor
-            else R.string.background_download_executor, state)
-        val tone = when (task.phase) {
-            DownloadPhase.Complete -> Dsh.colors.success
-            DownloadPhase.Failed -> Dsh.colors.error
-            DownloadPhase.Uncertain, DownloadPhase.AuthorizationRequired -> Dsh.colors.warnLabel
-            else -> Dsh.colors.info
-        }
-        val progress = task.progress?.takeIf { task.pending && it in 0..100 }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(7.dp).background(tone, CircleShape))
-            Text(progress?.let { stringResource(R.string.background_download_percent, label, it) } ?: label,
-                style = DshType.xxs12m, color = tone)
-        }
-        if (progress != null) {
-            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-        }
-        val details = listOfNotNull(task.bytes?.let { Formatter.formatShortFileSize(context, it) },
-            task.completedAt?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) })
-        if (details.isNotEmpty()) Text(details.joinToString(" · "), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-        task.error?.let { Text(it, style = DshType.xxs12, color = Dsh.colors.error) }
-        if (!task.builtIn && task.phase == DownloadPhase.Uncertain && task.taskId == null) {
-            Text(stringResource(R.string.download_center_missing_id), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-        }
-        task.checkedAt?.let { Text(stringResource(R.string.background_download_checked_at,
-            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))), style = DshType.xxs12, color = Dsh.colors.labelTertiary) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DButton(stringResource(action), when (task.phase) {
-                DownloadPhase.Complete -> onOpen
-                DownloadPhase.Failed, DownloadPhase.AuthorizationRequired -> onRetry
-                DownloadPhase.Uncertain -> if (task.canReconcile) onRetry else onInspect
-                else -> onInspect
-            }, size = BtnSize.Sm, variant = BtnVariant.Outline)
-            if (task.phase == DownloadPhase.Failed) DButton(stringResource(R.string.task_details), onInspect,
-                size = BtnSize.Sm, variant = BtnVariant.Ghost)
-        }
+        IconBtn(icon, shortcut, size = 48.dp, iconSize = 18.dp, tint = c.actionInk,
+            contentDescription = stringResource(action) + " · " + name)
+        if (onDelete != null) TaskMenu(name, onDelete)
     }
 }
 
@@ -326,11 +322,21 @@ internal fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpe
 internal fun DownloadDialogs(vm: HomeViewModel, downloads: List<BackgroundDownload>,
     openDownloadId: String?, inspectDownloadId: String?, onDismiss: () -> Unit) {
     downloads.firstOrNull { it.id == inspectDownloadId }?.let { task ->
-        DDialog(onDismiss, task.name, buttons = {
+        DDialog(onDismiss, task.file?.substringAfterLast('/') ?: task.name, buttons = {
             DButton(stringResource(R.string.close), onDismiss)
         }) {
+            Text(stringResource(if (task.builtIn) R.string.background_download_builtin_executor
+                else R.string.background_download_executor, downloadState(task)), style = DshType.s14m, color = Dsh.colors.labelPrimary)
+            task.error?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
+            if (!task.builtIn && task.phase == DownloadPhase.Uncertain && task.taskId == null) {
+                Text(stringResource(R.string.download_center_missing_id), style = DshType.xs13)
+            }
+            val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+            val details = listOfNotNull(task.bytes?.let { Formatter.formatShortFileSize(LocalContext.current, it) },
+                task.completedAt?.let { date.format(Date(it)) })
+            if (details.isNotEmpty()) Text(details.joinToString(" · "), style = DshType.xs13)
+            task.checkedAt?.let { Text(stringResource(R.string.background_download_checked_at, date.format(Date(it))), style = DshType.xs13) }
             Text(stringResource(R.string.task_request_id, task.taskId ?: task.requestId), style = DshType.xs13)
-            task.error?.let { Text(it, style = DshType.xs13) }
         }
     }
     downloads.firstOrNull { it.id == openDownloadId }?.let { task ->

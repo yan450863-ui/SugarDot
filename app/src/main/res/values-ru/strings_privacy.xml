@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="privacy_title">Защита данных</string>
+    <string name="video_billing_note">Генерация видео может расходовать кредиты провайдера.</string>
     <string name="privacy_enabled">Маскировка перед отправкой</string>
     <string name="privacy_permission_on">Маскировка вкл.</string>
     <string name="privacy_permission_off">Маскировка выкл.</string>

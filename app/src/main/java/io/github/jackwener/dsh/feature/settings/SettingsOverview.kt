@@ -14,9 +14,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.overscroll.rememberMochiOverscrollEffect
 import androidx.compose.ui.focus.FocusRequester
@@ -116,25 +113,12 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
     }
 }
 
-internal class SettingsOrigin { var point = TransformOrigin.Center }
-internal val LocalSettingsOrigin = staticCompositionLocalOf<SettingsOrigin?> { null }
-
 private val homeShape = RoundedCornerShape(24.dp)
 
 @Composable
 private fun Modifier.homeClick(scale: Float, label: String? = null, onClick: () -> Unit): Modifier {
     val motion = LocalMotion.current
-    val origin = LocalSettingsOrigin.current
-    val source = remember { SettingsOrigin() }
-    return onGloballyPositioned {
-        val center = it.boundsInRoot().center
-        val size = it.findRootCoordinates().size
-        source.point = TransformOrigin(center.x / size.width, center.y / size.height)
-    }.clickable(interactionSource = null, indication = if (motion) null else LocalIndication.current,
-        role = Role.Button, onClickLabel = label, onClick = {
-            origin?.point = source.point
-            onClick()
-        })
+    return clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
         .then(if (motion) Modifier.mochiPressDeform(scale) else Modifier)
 }
 
@@ -146,7 +130,7 @@ private fun OverviewButton(icon: Int, label: Int, click: () -> Unit) {
     }
 }
 
-internal data class Installation(val linux: Boolean = false, val kit: Boolean = false, val message: Int? = null)
+internal data class Installation(val linux: Boolean = false, val kit: Boolean = false, val message: Int? = null) : java.io.Serializable
 
 @Composable
 internal fun installationSummary(): Installation {
@@ -158,23 +142,22 @@ internal fun installationSummary(): Installation {
     val tick = resumeTick()
     val busy = state.busy
     // Only inspect markers. Opening settings must not walk the Linux filesystem to total its size.
-    return key(tick, busy, request) {
-        val summary by produceState(Installation(message = if (busy) R.string.overview_busy else R.string.overview_check)) {
-            if (!busy) value = withContext(Dispatchers.IO) {
-                runCatching {
-                    val root = LinuxRuntimeInstaller.installedRoot(context)
-                    val kit = ProgrammingKit.versions(root)
-                    when {
-                        root == null -> Installation(message = if (LinuxExtension.needsRepair(context)) R.string.overview_broken else R.string.overview_none)
-                        !LinuxExtension.enabled(context, LinuxExtension.Module.Linux) -> Installation(message = R.string.module_disabled)
-                        kit.state == ProgrammingKit.State.Broken || kit.v2 == ProgrammingKit.State.Broken -> Installation(true, message = R.string.overview_broken)
-                        else -> Installation(true, kit.state == ProgrammingKit.State.Installed && LinuxExtension.kitEnabled(context))
-                    }
-                }.getOrElse { Installation(message = R.string.overview_broken) }
-            }
+    var summary by rememberSaveable { mutableStateOf(Installation(message = R.string.overview_check)) }
+    LaunchedEffect(tick, busy, request) {
+        if (!busy) summary = withContext(Dispatchers.IO) {
+            runCatching {
+                val root = LinuxRuntimeInstaller.installedRoot(context)
+                val kit = ProgrammingKit.versions(root)
+                when {
+                    root == null -> Installation(message = if (LinuxExtension.needsRepair(context)) R.string.overview_broken else R.string.overview_none)
+                    !LinuxExtension.enabled(context, LinuxExtension.Module.Linux) -> Installation(message = R.string.module_disabled)
+                    kit.state == ProgrammingKit.State.Broken || kit.v2 == ProgrammingKit.State.Broken -> Installation(true, message = R.string.overview_broken)
+                    else -> Installation(true, kit.state == ProgrammingKit.State.Installed && LinuxExtension.kitEnabled(context))
+                }
+            }.getOrElse { Installation(message = R.string.overview_broken) }
         }
-        summary
     }
+    return if (busy) Installation(message = R.string.overview_busy) else summary
 }
 
 @Composable

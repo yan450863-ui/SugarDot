@@ -57,7 +57,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -119,12 +118,11 @@ fun Modifier.elevated(shape: Shape, stroke: Color = Dsh.colors.borderL2, elevati
 fun DIcon(@DrawableRes res: Int, modifier: Modifier = Modifier, size: Dp = 16.dp, tint: Color = LocalContentColor.current, contentDescription: String? = null) =
     Icon(painterResource(res), contentDescription, modifier.size(size), tint = tint)
 
-/** Pressable with a bounded ripple in dsh's translucent hover tint. */
 @Composable
 fun Modifier.pressable(onClick: () -> Unit, shape: Shape = Radius.md, enabled: Boolean = true,
                        onLongClick: (() -> Unit)? = null, onClickLabel: String? = null): Modifier {
     val src = remember { MutableInteractionSource() }
-    return pressMotion(src, shape).clip(shape).combinedClickable(src, ripple(color = Dsh.colors.selectionAccent), enabled = enabled,
+    return pressMotion(src, shape).clip(shape).combinedClickable(src, null, enabled = enabled,
         role = Role.Button, onClickLabel = onClickLabel, onLongClick = onLongClick, onClick = onClick)
 }
 
@@ -195,7 +193,7 @@ fun DButton(
         else -> c.brandPrimary
     }
     Row(buttonModifier.background(buttonFill, buttonShape).border(Hairline, edge, buttonShape)
-        .clickable(source, ripple(color = c.selectionAccent), enabled, role = Role.Button, onClick = onClick)
+        .clickable(source, null, enabled, role = Role.Button, onClick = onClick)
         .padding(padding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         CompositionLocalProvider(LocalContentColor provides fg) {
             if (icon != null) {
@@ -394,7 +392,7 @@ fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
         animationSpec = tween(140), label = "filter state")
     Box(Modifier.heightIn(min = 48.dp).pressMotion(source, shape).clip(shape).background(fill)
         .border(Hairline, if (selected) c.selectionAccent.copy(alpha = .42f) else c.borderL2, shape)
-        .toggleable(selected, source, ripple(color = c.selectionAccent), role = Role.Checkbox, onValueChange = { onClick() })
+        .toggleable(selected, source, null, role = Role.Checkbox, onValueChange = { onClick() })
         .padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
         Text(text, style = DshType.xs13m, color = if (selected) c.selectedInk else c.labelSecondary,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -632,10 +630,10 @@ fun SettingsRow(
         if (divider) HDivider(Modifier.padding(start = if (sugar && leading != null) 54.dp else dividerInset))
         val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 58.dp)
             .then(if (onClick != null) Modifier.pressMotion(source, rowShape, .992f).clip(rowShape)
-                .clickable(source, ripple(color = c.selectionAccent), role = Role.Button, onClick = onClick) else Modifier)
+                .clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 18.dp, vertical = 8.dp)
             else Modifier.fillMaxWidth().then(if (onClick != null) Modifier.pressMotion(source, rowShape, .992f).clip(rowShape)
-                .clickable(source, ripple(color = c.selectionAccent), role = Role.Button, onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
+                .clickable(source, null, role = Role.Button, onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
         if (stacked) Column(base, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = titleStyle, color = titleColor)

@@ -14,7 +14,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 data class ConnectedApp(val name: String, val packageName: String, val version: String?, val trusted: Boolean,
-    val stopped: Boolean = false, val installedAt: Long = 0L, val updatedAt: Long = 0L)
+    val stopped: Boolean = false, val installedAt: Long = 0L, val updatedAt: Long = 0L) {
+    internal fun sameInstallation(other: ConnectedApp) = copy(stopped = other.stopped) == other
+}
 
 internal sealed interface PeerStatus {
     data class Available(val reply: Bundle) : PeerStatus
@@ -46,7 +48,7 @@ class MultiAppAccess @Inject constructor(@ApplicationContext private val context
     suspend fun peerStatus(packageName: String): Bundle? = (probe(packageName) as? PeerStatus.Available)?.reply
 
     internal suspend fun probe(packageName: String): PeerStatus {
-        if (!apps().any { it.packageName == packageName && it.trusted }) return PeerStatus.PermissionDenied
+        if (!enabled.value || !apps().any { it.packageName == packageName && it.trusted }) return PeerStatus.PermissionDenied
         val authority = "$packageName.multiapp"
         val provider = context.packageManager.resolveContentProvider(authority, 0) ?: return PeerStatus.Unsupported
         if (provider.packageName != packageName) return PeerStatus.PermissionDenied
@@ -65,7 +67,7 @@ class MultiAppAccess @Inject constructor(@ApplicationContext private val context
                 } catch (_: java.util.concurrent.RejectedExecutionException) { continuation.resumeWith(Result.success(PeerStatus.Unreachable)) }
             }
         }
-        return reply ?: PeerStatus.Unreachable
+        return if (enabled.value) reply ?: PeerStatus.Unreachable else PeerStatus.PermissionDenied
     }
 
     fun setModelSharing(value: Boolean) {

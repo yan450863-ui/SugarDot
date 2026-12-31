@@ -11,7 +11,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +59,7 @@ internal fun Modifier.choiceTile(
     val line by animateColorAsState(if (active) c.selectionAccent.copy(alpha = .48f) else Color.Transparent,
         tween(150), label = "choice edge")
     return pressMotion(source, shape, .984f).clip(shape).background(fill).border(1.dp, line, shape)
-        .selectable(active, interactionSource = source, indication = ripple(color = c.selectionAccent),
+        .selectable(active, interactionSource = source, indication = null,
             enabled = enabled, role = role, onClick = onClick)
 }
 
@@ -133,7 +132,7 @@ internal fun ChoiceStrip(
             Row(Modifier.weight(widths[index]).fillMaxHeight().heightIn(min = 48.dp)
                 .then(if (!showLabels) Modifier.semantics { contentDescription = label } else Modifier)
                 .pressMotion(source, shape).clip(shape)
-                .selectable(selectedHere, source, ripple(color = c.selectionAccent), enabled = canSelect,
+                .selectable(selectedHere, source, null, enabled = canSelect,
                     role = role, onClick = { onSelect(index) })
                 .padding(horizontal = if (compact) 3.dp else 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

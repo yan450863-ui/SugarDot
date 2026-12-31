@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="download_center_done">已下载</string>
+    <string name="download_center_failed">下载失败</string>
     <string name="download_center_title">下载中心</string>
     <string name="download_center_prefer_jian">优先使用简应用下载</string>
     <string name="download_center_builtin">使用糖点内置下载器</string>

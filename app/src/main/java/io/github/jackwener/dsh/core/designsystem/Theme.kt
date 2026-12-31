@@ -3,7 +3,10 @@ package io.github.jackwener.dsh.core.designsystem
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
@@ -52,6 +55,11 @@ object DshType {
     val mono12 = style(12, 19, family = FontFamily.Monospace)
     val mono13 = style(13, 20, family = FontFamily.Monospace)
 }
+
+// Keep keyboard focus, hover and drag feedback on Material controls without the tap flash.
+private val ControlFeedback = RippleConfiguration(
+    rippleAlpha = RippleAlpha(draggedAlpha = .16f, focusedAlpha = .12f, hoveredAlpha = .08f, pressedAlpha = 0f),
+)
 
 private val M3Typography = Typography(
     headlineMedium = style(28, 36, 600),
@@ -115,6 +123,7 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
         }
     }
     CompositionLocalProvider(
+        LocalRippleConfiguration provides ControlFeedback,
         LocalThemeLibrary provides library,
         LocalSkin provides skin,
         LocalDshColors provides colors,

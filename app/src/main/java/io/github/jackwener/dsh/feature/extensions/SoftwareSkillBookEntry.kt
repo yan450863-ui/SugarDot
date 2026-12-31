@@ -1,49 +1,55 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import android.content.Context
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import io.github.jackwener.dsh.core.extensions.SkillInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.github.jackwener.dsh.R
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
-import io.github.jackwener.dsh.core.designsystem.NamedSwitch
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
-import io.github.jackwener.dsh.core.designsystem.HDivider
-import io.github.jackwener.dsh.core.designsystem.Chevron
+import io.github.jackwener.dsh.core.designsystem.NamedSwitch
+import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
-import io.github.jackwener.dsh.core.skills.BROWSER
-import io.github.jackwener.dsh.core.skills.SUGARDIVE_SKILL
-import io.github.jackwener.dsh.core.skills.SoftwareSkillBook
-import io.github.jackwener.dsh.core.skills.TROUBLESHOOTING_SKILL
-import javax.inject.Inject
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
-import androidx.compose.runtime.produceState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import io.github.jackwener.dsh.core.extensions.SkillInfo
+import io.github.jackwener.dsh.core.extensions.SkillOrigin
+import io.github.jackwener.dsh.core.skills.BROWSER
+import io.github.jackwener.dsh.core.skills.SoftwareSkillBook
+import io.github.jackwener.dsh.core.skills.SUGARDIVE_SKILL
+import io.github.jackwener.dsh.core.skills.TROUBLESHOOTING_SKILL
+import io.github.jackwener.dsh.feature.settings.SettingsPage
+import io.github.jackwener.dsh.R
 import java.io.File
 import java.nio.file.Files
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @HiltViewModel
@@ -120,98 +126,125 @@ internal fun matchesSkillBook(context: Context, builtins: List<SkillInfo>, match
 }
 
 @Composable
-internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel, builtins: List<SkillInfo>, enabled: Boolean) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel, enabled: Boolean, open: () -> Unit) {
     val title = stringResource(R.string.software_skill_book_title)
-    InstalledRow(title, R.drawable.dsw_skill_outline, stringResource(R.string.software_skill_book_summary),
-        onDetails = { open = true }) {
+    InstalledRow(title, R.drawable.dsw_skill_outline, onDetails = open) {
         NamedSwitch(title, enabled, change = vm.book::setGuidanceEnabled)
     }
-    if (!open) return
-    val saved by produceState(emptyList<SoftwareSkillBookViewModel.Saved>(), vm) { value = vm.savedTools() }
-    val disabled by vm.book.disabled.collectAsStateWithLifecycle()
-    val recent by vm.book.recent.collectAsStateWithLifecycle()
-    val close = { open = false; expanded = null }
-    DDialog(close, title, buttons = {
-        DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline)
-    }) {
-        Column(Modifier.fillMaxWidth()) {
-            if (builtins.isNotEmpty()) {
-                SettingsGroupTitle(stringResource(R.string.software_skill_readonly))
-                builtins.distinctBy { it.name }.forEachIndexed { index, skill ->
-                    val copy = builtInCopy[skill.name]
-                    val id = "builtin:${skill.name}"
-                    val label = copy?.let { stringResource(it.first) } ?: skill.name
-                    val detail = copy?.let { stringResource(it.second) } ?: skill.description
-                    SettingsRow(label, if (expanded == id) detail else null, divider = index > 0,
-                        onClick = { expanded = if (expanded == id) null else id },
-                        trailing = { Chevron(open = expanded == id) })
-                }
-            }
-            if (saved.isNotEmpty()) {
-                SettingsGroupTitle(stringResource(R.string.saved_linux_tools))
-                saved.forEachIndexed { index, item ->
-                    SettingsRow(item.key, item.brief, divider = index > 0, onClick = {
-                        expanded = if (expanded == item.key) null else item.key
-                    }, trailing = { Chevron(open = expanded == item.key) })
-                    if (expanded == item.key) Text(item.usage, Modifier.padding(14.dp),
-                        style = DshType.s14, color = Dsh.colors.labelPrimary)
-                }
-            }
-            SettingsGroupTitle(stringResource(R.string.software_skill_feature_guides))
-            featureGuides.forEachIndexed { index, (heading, body) ->
-                val id = "guide:$heading"
-                SettingsRow(stringResource(heading), if (expanded == id) stringResource(body) else null,
-                    onClick = { expanded = if (expanded == id) null else id }, divider = index > 0,
-                    trailing = { Chevron(open = expanded == id) })
-            }
-        }
-        Column {
-            SettingsGroupTitle(stringResource(R.string.software_skill_optional_guides))
-            skillCopies.forEachIndexed { index, skill ->
-                val name = stringResource(skill.title)
-                val trigger = stringResource(skill.trigger)
-                if (index > 0) HDivider()
-                SettingsRow(name, trigger, divider = false, onClick = {
-                    expanded = if (expanded == skill.id) null else skill.id
-                }, trailing = {
-                    val switchLabel = stringResource(R.string.software_skill_switch, name)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Chevron(open = expanded == skill.id, modifier = Modifier.padding(end = 8.dp))
-                        NamedSwitch(switchLabel, skill.id !in disabled, enabled = enabled) { vm.book.setEnabled(skill.id, it) }
+}
+
+@Composable
+internal fun SoftwareSkillBookPage(
+    onBack: () -> Unit,
+    extensions: ExtensionsViewModel = hiltViewModel(),
+    vm: SoftwareSkillBookViewModel = hiltViewModel(),
+) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    val engine by extensions.engineState.collectAsStateWithLifecycle()
+    LaunchedEffect(extensions) { extensions.openOnce() }
+    LaunchedEffect(engine) {
+        if (engine == EngineState.Ready && extensions.skills.skills.value == null) extensions.skills.load()
+    }
+    SettingsPage(stringResource(R.string.software_skill_book_title), onBack,
+        scroll = key(tab) { rememberScrollState() },
+        header = {
+            ChoiceStrip(listOf(stringResource(R.string.software_skill_tab_skills),
+                stringResource(R.string.software_skill_tab_guides), stringResource(R.string.software_skill_tab_history)),
+                tab, Modifier.fillMaxWidth().padding(horizontal = 16.dp), role = Role.Tab, onSelect = { tab = it })
+        }) {
+        when (tab) {
+            0 -> BookSkills(extensions, vm)
+            1 -> {
+                SettingsGroupTitle(stringResource(R.string.software_skill_feature_guides))
+                SettingsCard {
+                    featureGuides.forEachIndexed { index, (heading, body) ->
+                        BookRow(stringResource(heading), stringResource(body), divider = index > 0)
                     }
-                })
-                if (expanded == skill.id) {
-                    Text(stringResource(skill.body), Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                        style = DshType.s14, color = Dsh.colors.labelPrimary)
                 }
+            }
+            2 -> BookHistory(vm.book)
+        }
+    }
+}
+
+@Composable
+private fun BookSkills(extensions: ExtensionsViewModel, vm: SoftwareSkillBookViewModel) {
+    val skills by extensions.skills.skills.collectAsStateWithLifecycle()
+    val builtins = skills.orEmpty().filter { it.origin == SkillOrigin.BUILTIN }.distinctBy { it.name }
+    val saved by produceState(emptyList<SoftwareSkillBookViewModel.Saved>(), vm) { value = vm.savedTools() }
+    val enabled by vm.book.enabled.collectAsStateWithLifecycle()
+    val disabled by vm.book.disabled.collectAsStateWithLifecycle()
+    if (builtins.isNotEmpty()) {
+        SettingsGroupTitle(stringResource(R.string.software_skill_readonly))
+        SettingsCard {
+            builtins.forEachIndexed { index, skill ->
+                val copy = builtInCopy[skill.name]
+                BookRow(copy?.let { stringResource(it.first) } ?: skill.name,
+                    copy?.let { stringResource(it.second) } ?: skill.description, divider = index > 0)
             }
         }
-        Column {
-            SettingsGroupTitle(stringResource(R.string.software_skill_recent_title))
-            val knownLoads = recent.sortedByDescending { it.epochMillis }.mapNotNull { load ->
-                skillCopies.firstOrNull { it.id == load.id }?.let { it to load }
-            }.take(12)
-            if (knownLoads.isEmpty()) {
-                Text(stringResource(R.string.software_skill_recent_empty), Modifier.padding(horizontal = 4.dp),
-                    style = DshType.xs13, color = Dsh.colors.labelSecondary)
+    }
+    if (saved.isNotEmpty()) {
+        SettingsGroupTitle(stringResource(R.string.saved_linux_tools))
+        SettingsCard {
+            saved.forEachIndexed { index, item ->
+                BookRow(item.key, item.usage, divider = index > 0, hint = item.brief)
             }
-            knownLoads.forEachIndexed { index, (skill, load) ->
-                if (index > 0) HDivider()
-                val reason = when (load.reason) {
-                    "download_unsupported", "first:browser_download", "first:jian_download_status", "download_not_available", "jian_download_unavailable" -> stringResource(R.string.software_skill_reason_download)
-                    "browser_navigation_timeout", "browser_wait_timeout" -> stringResource(R.string.software_skill_reason_timeout)
-                    "timeout" -> stringResource(if (skill.id == "browser-network") R.string.software_skill_reason_timeout else R.string.software_skill_reason_tool_timeout)
-                    "invalid_args" -> stringResource(R.string.software_skill_reason_invalid_args)
-                    "result_unknown" -> stringResource(R.string.software_skill_reason_unknown)
-                    "no_effect", "loop_guard" -> stringResource(R.string.software_skill_reason_no_progress)
-                    "agent_folder_not_authorized" -> stringResource(R.string.software_skill_reason_export)
-                    "first:file_export_to_agent", "first:file_move_to_agent" -> stringResource(R.string.software_skill_reason_before_export)
-                    else -> stringResource(skill.trigger)
-                }
-                SettingsRow(stringResource(skill.title), "$reason\n${Fmt.dateTime(load.epochMillis)}", divider = false)
+        }
+    }
+    SettingsGroupTitle(stringResource(R.string.software_skill_optional_guides))
+    SettingsCard {
+        skillCopies.forEachIndexed { index, skill ->
+            val name = stringResource(skill.title)
+            BookRow(name, stringResource(skill.body), divider = index > 0, hint = stringResource(skill.trigger)) {
+                NamedSwitch(stringResource(R.string.software_skill_switch, name), skill.id !in disabled,
+                    enabled = enabled) { vm.book.setEnabled(skill.id, it) }
             }
+        }
+    }
+}
+
+@Composable
+private fun BookHistory(book: SoftwareSkillBook) {
+    val recent by book.recent.collectAsStateWithLifecycle()
+    val knownLoads = recent.mapNotNull { load -> skillCopies.firstOrNull { it.id == load.id }?.let { it to load } }
+    SettingsGroupTitle(stringResource(R.string.software_skill_recent_title))
+    SettingsCard {
+        if (knownLoads.isEmpty()) {
+            SettingsRow(stringResource(R.string.software_skill_recent_empty), divider = false)
+        }
+        knownLoads.forEachIndexed { index, (skill, load) ->
+            val reason = when (load.reason) {
+                "download_unsupported", "first:browser_download", "first:jian_download_status", "download_not_available", "jian_download_unavailable" -> stringResource(R.string.software_skill_reason_download)
+                "browser_navigation_timeout", "browser_wait_timeout" -> stringResource(R.string.software_skill_reason_timeout)
+                "timeout" -> stringResource(if (skill.id == "browser-network") R.string.software_skill_reason_timeout else R.string.software_skill_reason_tool_timeout)
+                "invalid_args" -> stringResource(R.string.software_skill_reason_invalid_args)
+                "result_unknown" -> stringResource(R.string.software_skill_reason_unknown)
+                "no_effect", "loop_guard" -> stringResource(R.string.software_skill_reason_no_progress)
+                "agent_folder_not_authorized" -> stringResource(R.string.software_skill_reason_export)
+                "first:file_export_to_agent", "first:file_move_to_agent" -> stringResource(R.string.software_skill_reason_before_export)
+                else -> stringResource(skill.trigger)
+            }
+            BookRow(stringResource(skill.title), stringResource(skill.body), divider = index > 0,
+                subtitle = Fmt.dateTime(load.epochMillis), hint = reason)
+        }
+    }
+}
+
+@Composable
+private fun BookRow(
+    title: String, body: String, divider: Boolean, subtitle: String? = null, hint: String? = null,
+    trailing: @Composable () -> Unit = { DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary) },
+) {
+    var open by rememberSaveable(title) { mutableStateOf(false) }
+    SettingsRow(title, subtitle, onClick = { open = true }, divider = divider, trailing = trailing)
+    if (open) {
+        val close = { open = false }
+        DDialog(close, title, buttons = {
+            DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline)
+        }) {
+            hint?.let { Text(it, style = DshType.xs13, color = Dsh.colors.labelSecondary) }
+            Text(body, style = DshType.s14, color = Dsh.colors.labelPrimary)
         }
     }
 }

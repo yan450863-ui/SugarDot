@@ -518,7 +518,7 @@ internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: B
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressMotion(source, Radius.md).clip(Radius.md)
         .semantics { this.selected = selected }
         .background(fill)
-        .combinedClickable(source, androidx.compose.material3.ripple(color = c.selectionAccent), role = Role.Button,
+        .combinedClickable(source, null, role = Role.Button,
             onClick = onClick, onLongClick = onMore)
         .padding(start = 9.dp, end = if (onMore == null) 9.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         val slot by animateFloatAsState(if (marker == null) 0f else 13f, tween(150), label = "session marker")

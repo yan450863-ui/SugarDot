@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -111,14 +110,13 @@ internal fun CapabilityChoices(
 @Composable
 internal fun CapabilityPolicies(value: String, enabled: Boolean, label: @Composable (String) -> String, select: (String) -> Unit) {
     val c = Dsh.colors
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp).background(c.bgLayer1, RoundedCornerShape(19.dp))
-        .padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(R.string.cap_manual to listOf("fixed", "order"), R.string.cap_auto to listOf("free", "cheap", "fast"))
             .forEach { (group, values) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(group), Modifier.widthIn(min = 36.dp, max = 70.dp).padding(end = 6.dp),
+                Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(group), Modifier.weight(.16f).padding(end = 6.dp),
                         style = DshType.xs13, color = c.labelSecondary)
-                    CapabilityChoices(values.map { label(it) }, values.indexOf(value), enabled, Modifier.weight(1f)) {
+                    CapabilityChoices(values.map { label(it) }, values.indexOf(value), enabled, Modifier.weight(.84f)) {
                         select(values[it])
                     }
                 }
@@ -128,8 +126,7 @@ internal fun CapabilityPolicies(value: String, enabled: Boolean, label: @Composa
 
 @Composable
 internal fun CapabilitySwitch(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f).padding(end = 8.dp), style = DshType.s14m, color = Dsh.colors.labelPrimary)
+    SettingsRow(label, divider = false) {
         NamedSwitch(label, checked, enabled, change)
     }
 }

@@ -4,6 +4,9 @@
     <string name="multi_app_skill_body">Попросите SugarDot проверить связь между приложениями и показать результат. После установки или принудительной остановки откройте приложение и повторите проверку. Встроенный загрузчик работает самостоятельно. Для загрузки через Jian App включите связь в обоих приложениях и предоставьте разрешение по запросу. Если оно истекло, продлите его в исходной задаче.</string>
     <string name="software_skill_book_title">Справочник навыков</string>
     <string name="software_skill_book_summary">Подсказки по запросу и встроенные навыки</string>
+    <string name="software_skill_tab_skills">Навыки</string>
+    <string name="software_skill_tab_guides">Справка</string>
+    <string name="software_skill_tab_history">История</string>
     <string name="software_skill_readonly">Встроенные навыки · Только чтение</string>
     <string name="software_skill_create_skill">Создание навыков</string>
     <string name="software_skill_create_plugin">Разработка плагинов</string>

@@ -10,8 +10,8 @@ import javax.inject.Singleton
 
 internal enum class LinkState(val label: String) {
     Disabled("本机已关闭"), Missing("未安装"), SignatureMismatch("签名不一致"),
-    Stopped("待连接 · 首次使用时打开"),
-    Dormant("上次已连接 · 使用时需打开复查"), PeerDisabled("对端已关闭联通"), Unsupported("联通接口不兼容，请检查配套版本"),
+    Stopped("未连接 · 服务未响应"),
+    Dormant("上次已连接 · 当前未响应"), PeerDisabled("对端已关闭联通"), Unsupported("联通接口不兼容，请检查配套版本"),
     Unreachable("暂时无法连接"), Denied("联通权限不可用"),
     ProviderUnavailable("暂时无法启动联通服务"),
     GrantUnavailable("已连接，暂时无法读取下载授权"),
@@ -43,14 +43,12 @@ class MultiAppDiagnostics @Inject constructor(
     }
 
     internal suspend fun check(): List<LinkCheck> {
-        val enabled = access.enabled.value
         return access.apps().mapIndexed { index, app ->
             when {
                 app.version == null -> LinkCheck(app, LinkState.Missing)
                 !app.trusted -> LinkCheck(app, LinkState.SignatureMismatch)
-                !enabled -> LinkCheck(app, LinkState.Disabled)
+                !access.enabled.value -> LinkCheck(app, LinkState.Disabled)
                 index == 0 -> LinkCheck(app, LinkState.LocalReady)
-                app.stopped -> LinkCheck(app, if (access.previouslyVerified(app)) LinkState.Dormant else LinkState.Stopped)
                 else -> when (val status = access.probe(app.packageName)) {
                     PeerStatus.Unsupported -> LinkCheck(app, LinkState.Unsupported)
                     PeerStatus.ProviderUnavailable -> LinkCheck(app, LinkState.ProviderUnavailable)
@@ -73,6 +71,15 @@ class MultiAppDiagnostics @Inject constructor(
                         })
                     }
                 }
+            }.let { result ->
+                // Keep a verified association through sleep, never through an explicit refusal.
+                if (result.state == LinkState.ProviderUnavailable || result.state == LinkState.Unreachable) {
+                    when {
+                        access.previouslyVerified(app) -> LinkCheck(app, LinkState.Dormant)
+                        app.stopped -> LinkCheck(app, LinkState.Stopped)
+                        else -> result
+                    }
+                } else result
             }.also { result ->
                 when (result.state) {
                     LinkState.DownloadReady, LinkState.AuthorizeDownload, LinkState.GrantUnavailable,

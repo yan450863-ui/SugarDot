@@ -8,15 +8,21 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
@@ -26,6 +32,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.BtnSize
+import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -46,7 +56,6 @@ import java.io.File
 
 private sealed interface PeerDownload {
     data object Idle : PeerDownload
-    data object Current : PeerDownload
     data class Running(val source: String? = null, val percent: Int = 0) : PeerDownload
     data class Ready(val version: String, val file: File) : PeerDownload
     data class Failed(val message: Int) : PeerDownload
@@ -59,7 +68,7 @@ private class PeerDownloadModel(private val context: Context, private val produc
         context.packageManager.getPackageInfo(product.packageName, 0).longVersionCode
     } catch (_: PackageManager.NameNotFoundException) { 0L }
 
-    fun download() {
+    fun download(onCurrent: () -> Unit) {
         if (state.value is PeerDownload.Running) return
         state.value = PeerDownload.Running()
         viewModelScope.launch(Dispatchers.IO) {
@@ -68,7 +77,8 @@ private class PeerDownloadModel(private val context: Context, private val produc
                 val net = HttpUpdateNet("SugarDot/${BuildConfig.VERSION_NAME}")
                 val release = product.parse(net.text(product.manifestUrl))
                 if (release.code <= installedCode()) {
-                    state.value = PeerDownload.Current
+                    state.value = PeerDownload.Idle
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { onCurrent() }
                     return@launch
                 }
                 failure = R.string.peer_apk_download_error
@@ -97,42 +107,57 @@ private class PeerDownloadModel(private val context: Context, private val produc
 }
 
 @Composable
-internal fun PeerDownloadActions(app: ConnectedApp) {
-    val product = PeerProduct.entries.firstOrNull { it.packageName == app.packageName } ?: return
-    if (app.version != null && !app.trusted) return
-    if (product == PeerProduct.Browser && UpdateManifest.ARM64 !in Build.SUPPORTED_ABIS) {
-        PeerNote(R.string.peer_apk_arm64)
-        return
-    }
+internal fun PeerAppRow(app: ConnectedApp, connected: Boolean, onOpen: (() -> Unit)?) {
+    val product = PeerProduct.entries.first { it.packageName == app.packageName }
+    val compatible = product != PeerProduct.Browser || UpdateManifest.ARM64 in Build.SUPPORTED_ABIS
     val context = LocalContext.current
     val model = viewModel<PeerDownloadModel>(key = "peer-apk-${product.id}-${app.updatedAt}") {
         PeerDownloadModel(context.applicationContext, product)
     }
     val state by model.state.collectAsStateWithLifecycle()
-    when (val current = state) {
-        PeerDownload.Idle, PeerDownload.Current -> {
-            if (current == PeerDownload.Current) PeerNote(R.string.peer_apk_current)
-            val label = if (app.version == null) R.string.peer_apk_download else R.string.peer_apk_update
-            DButton(stringResource(label, app.name), model::download, variant = BtnVariant.Outline)
-        }
-        is PeerDownload.Running -> {
-            val c = Dsh.colors
-            if (current.source == null) {
-                PeerNote(if (current.percent == 100) R.string.upd_verifying else R.string.peer_apk_selecting)
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.brandPrimary, trackColor = c.bgModule)
-            } else {
-                Text(stringResource(R.string.peer_apk_progress, current.source, current.percent),
-                    style = DshType.s14, color = c.labelPrimary)
-                LinearProgressIndicator(progress = { current.percent / 100f }, modifier = Modifier.fillMaxWidth(),
-                    color = c.brandPrimary, trackColor = c.bgModule)
-                if (current.percent == 100) PeerNote(R.string.upd_verifying)
+    val feedback = rememberFeedback()
+    fun download() {
+        if (!compatible) return feedback.show(context.getString(R.string.peer_apk_arm64), error = true)
+        val request = feedback.begin()
+        model.download { feedback.show(context.getString(R.string.peer_apk_current), request = request) }
+    }
+    SettingsRow(app.name, stringResource(if (connected) R.string.conn_connected else R.string.conn_missing),
+        leading = { key(app.updatedAt) { ExperienceIcon(app.packageName) } },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onOpen != null) DButton(stringResource(R.string.sd_open), onOpen, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                if (state == PeerDownload.Idle) {
+                    if (app.version == null) DButton(stringResource(R.string.upd_install), ::download,
+                        variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    else if (app.trusted) IconBtn(R.drawable.dsw_download_outline, ::download,
+                        contentDescription = stringResource(R.string.peer_apk_update, app.name), size = 48.dp, iconSize = 20.dp)
+                }
             }
+        })
+    if (app.version != null && !app.trusted) return
+    if (state == PeerDownload.Idle) return
+    Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 12.dp)) {
+        when (val current = state) {
+            PeerDownload.Idle -> Unit
+            is PeerDownload.Running -> {
+                val c = Dsh.colors
+                if (current.source == null) {
+                    PeerNote(if (current.percent == 100) R.string.upd_verifying else R.string.peer_apk_selecting)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.brandPrimary, trackColor = c.bgModule)
+                } else {
+                    Text(stringResource(R.string.peer_apk_progress, current.source, current.percent),
+                        style = DshType.s14, color = c.labelPrimary)
+                    LinearProgressIndicator(progress = { current.percent / 100f }, modifier = Modifier.fillMaxWidth(),
+                        color = c.brandPrimary, trackColor = c.bgModule)
+                    if (current.percent == 100) PeerNote(R.string.upd_verifying)
+                }
+            }
+            is PeerDownload.Failed -> {
+                PeerNote(current.message, error = true)
+                DButton(stringResource(R.string.retry), ::download, variant = BtnVariant.Outline)
+            }
+            is PeerDownload.Ready -> PeerInstaller(current, ::download)
         }
-        is PeerDownload.Failed -> {
-            PeerNote(current.message, error = true)
-            DButton(stringResource(R.string.retry), model::download, variant = BtnVariant.Outline)
-        }
-        is PeerDownload.Ready -> PeerInstaller(current, model::download)
     }
 }
 

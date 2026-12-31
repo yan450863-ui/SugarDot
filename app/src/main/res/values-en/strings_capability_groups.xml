@@ -4,10 +4,12 @@
     <string name="cap_last">Last used</string>
     <string name="cap_decide">Model decides</string>
     <string name="cap_force">Force</string>
-    <string name="cap_force_hint">New subagents use the selected model.</string>
-    <string name="cap_decide_hint">The chat model chooses a model for each subagent.</string>
+    <string name="cap_new_chat_model">Model for new chats</string>
     <string name="cap_unspecified">Defaults to the chat model</string>
     <string name="cap_only_free">Free only</string>
+    <string name="cap_restore_order">Restore automatic sorting</string>
+    <string name="cap_no_free">No free models available</string>
+    <string name="cap_keep_previous">No model selected. Previous settings retained.</string>
     <string name="cap_count">Search results</string>
     <string name="cap_search_count">Built-in search · %1$d results</string>
     <string name="cap_vision_fallback">%1$s · image reader</string>

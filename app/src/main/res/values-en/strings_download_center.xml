@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="download_center_done">Done</string>
+    <string name="download_center_failed">Failed</string>
     <string name="download_center_title">Download center</string>
     <string name="download_center_prefer_jian">Prefer Jian App for downloads</string>
     <string name="download_center_builtin">Using the built-in SugarDot downloader</string>

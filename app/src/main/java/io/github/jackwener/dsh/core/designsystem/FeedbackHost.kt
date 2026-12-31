@@ -68,13 +68,13 @@ internal fun rememberFeedback(): FeedbackState {
 /** Report a tap only after its requested value is reflected in the source of truth. */
 @Composable
 internal fun switchChange(checked: Boolean, onChange: (Boolean) -> Unit, title: String = LocalSwitchTitle.current): (Boolean) -> Unit {
-    if (LocalSugarSettings.current) return onChange
+    val compact = LocalSugarSettings.current
     val host = LocalFeedback.current ?: return onChange
     val value = stringResource(if (checked) R.string.switch_feedback_on else R.string.switch_feedback_off)
     var requested by remember(host, title) { mutableStateOf<Pair<Boolean, Long>?>(null) }
     LaunchedEffect(checked, requested) {
         val (expected, id) = requested ?: return@LaunchedEffect
-        if (expected == checked) host.show(listOf(title, value).filter { it.isNotBlank() }.joinToString(" · "), request = id)
+        if (expected == checked) host.show(if (compact) value else listOf(title, value).filter { it.isNotBlank() }.joinToString(" · "), request = id)
         else delay(5000)
         requested = null
     }

@@ -76,12 +76,6 @@ class JianDownloadClient @Inject constructor(
             throw failure("jian_grant_expired", "下载授权已失效或未返回有效期，请在简应用中核对。")
     }
 
-    internal suspend fun publicDownloadConsent(): JianPublicDownloadConsent {
-        access.requireEnabled()
-        val state = access.peerStatus(PACKAGE) ?: return JianPublicDownloadConsent.Unknown
-        return publicAttachmentConsent(state)
-    }
-
     internal fun availabilityProblem(): String? = when {
         !access.enabled.value -> "多应用联通已关闭，请在设置中开启。"
         !trustedHost() -> "简应用未安装，或签名与 SugarDot 不一致。请安装同一维护版本。"

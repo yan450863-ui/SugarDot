@@ -4,10 +4,12 @@
     <string name="cap_last">跟随上次选择</string>
     <string name="cap_decide">模型决定</string>
     <string name="cap_force">强制</string>
-    <string name="cap_force_hint">新建子代理统一使用所选模型。</string>
-    <string name="cap_decide_hint">由对话模型为每个子代理选择模型。</string>
+    <string name="cap_new_chat_model">新对话模型</string>
     <string name="cap_unspecified">未指定时跟随对话</string>
     <string name="cap_only_free">仅免费</string>
+    <string name="cap_restore_order">恢复自动排序</string>
+    <string name="cap_no_free">暂无免费模型</string>
+    <string name="cap_keep_previous">未选择模型，保留原设置</string>
     <string name="cap_count">内置搜索条数</string>
     <string name="cap_search_count">内置整合搜索器 · %1$d 条</string>
     <string name="cap_vision_fallback">%1$s · 代读</string>

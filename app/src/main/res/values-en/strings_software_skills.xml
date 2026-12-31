@@ -4,6 +4,9 @@
     <string name="multi_app_skill_body">Ask SugarDot to check app connectivity and show the results. After installing or force-stopping a companion app, open it once and check again. Built-in downloads work independently. Only downloads through Jian App need connectivity enabled in both apps and permission when prompted. Renew expired access from the original task.</string>
     <string name="software_skill_book_title">Software skillbook</string>
     <string name="software_skill_book_summary">Load guidance when needed and browse built-in skills</string>
+    <string name="software_skill_tab_skills">Skills</string>
+    <string name="software_skill_tab_guides">Guides</string>
+    <string name="software_skill_tab_history">History</string>
     <string name="software_skill_readonly">Built-in skills · Read only</string>
     <string name="software_skill_create_skill">Skill authoring</string>
     <string name="software_skill_create_plugin">Plugin development</string>

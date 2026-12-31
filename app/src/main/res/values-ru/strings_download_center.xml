@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="download_center_done">Готово</string>
+    <string name="download_center_failed">Сбой</string>
     <string name="download_center_title">Центр загрузок</string>
     <string name="download_center_prefer_jian">Предпочитать Jian App для загрузок</string>
     <string name="download_center_builtin">Используется встроенный загрузчик SugarDot</string>

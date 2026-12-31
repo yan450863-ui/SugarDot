@@ -47,7 +47,7 @@
     <string name="prefer_native">优先原生多模态</string>
     <string name="prefer_native_on">对话模型支持图片时直接看图，否则使用下方模型。</string>
     <string name="prefer_native_off">优先由下方模型读图，将描述交给对话模型。</string>
-    <string name="video_billing_note">请明确开启并保存。生成视频可能消耗供应商点数。</string>
+    <string name="video_billing_note">生成视频可能消耗供应商点数。</string>
     <string name="privacy_master_required">请先在隐私保护中开启「发送前脱敏」</string>
     <string name="privacy_image_processing">正在本机检查图片…</string>
     <string name="privacy_image_blocked">图片检查未完成，已阻止发送。请重试或移除图片。</string>
