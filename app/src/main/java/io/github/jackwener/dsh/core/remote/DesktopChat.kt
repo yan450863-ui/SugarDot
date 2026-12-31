@@ -110,6 +110,7 @@ internal data class DesktopReply(
     val fullAllowed: Boolean? = null,
     val approval: DesktopApproval? = null,
     val error: String? = null, val dsh: Boolean = false, val codex: Boolean = false, val version: Int = 0,
+    val dshScope: String? = null,
     val sessions: List<DesktopRow> = emptyList(), val next: Int? = null, val id: String? = null,
     val messages: List<DesktopMessage> = emptyList(), val more: Boolean = false,
     val webBefore: Long? = null, val cursor: Long? = null, val running: Boolean = false, val accepted: Boolean = false,
