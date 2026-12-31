@@ -20,6 +20,8 @@ class ShellFilesTest {
         write("stats/sub/one", "hello")
         write("stats/sub/two", "abc")
         assertEquals(8L to 3, ShellFiles.directoryStats(f("stats")))
+        assertEquals(5L to 1, ShellFiles.directoryStats(f("stats/sub/one")))
+        assertEquals(0L to 0, ShellFiles.directoryStats(f("stats/missing")))
     }
 
     @Test fun statAndList() {

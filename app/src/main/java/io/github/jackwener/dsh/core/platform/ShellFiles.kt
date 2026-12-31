@@ -1,6 +1,12 @@
 package io.github.jackwener.dsh.core.platform
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.TimeUnit
 
 /**
@@ -146,12 +152,19 @@ internal class ShellFiles(
         fun directoryStats(root: File): Pair<Long, Int> {
             var size = 0L
             var count = 0
-            for (file in root.walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }) {
-                if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath())) {
-                    size += file.length()
-                    count++
+            // Reuse the walk's no-follow metadata. Cache entries may disappear during the scan.
+            Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (attrs.isRegularFile) {
+                        size += attrs.size()
+                        count++
+                    }
+                    return FileVisitResult.CONTINUE
                 }
-            }
+
+                override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+                override fun postVisitDirectory(dir: Path, exc: IOException?) = FileVisitResult.CONTINUE
+            })
             return size to count
         }
 
