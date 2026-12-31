@@ -81,7 +81,7 @@ test('a disconnected turn and its approval survive the five-minute idle timeout'
 })
 
 const url = process.env.SUGAR_RELAY_TEST
-test('SSH over Worker, SDK initialization and revocation', {skip:!url,timeout:25000}, async t => {
+test('SSH over relay, SDK initialization and revocation', {skip:!url,timeout:25000}, async t => {
   const {record,manager,password,toggle} = fixture()
   const registry = channelRegistry()
   manager.pool = sessionPool(manager)

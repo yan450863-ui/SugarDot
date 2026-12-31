@@ -1,17 +1,31 @@
 import ssh2 from 'ssh2'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { Duplex } from 'node:stream'
 import { connectClient } from './transport.js'
 
 // Each SSH stream has its own WebSocket. The SSH server never opens a public port.
-export function relayListener(manager, privateKey, install, clients, registry, endpoint = 'wss://relay.sugardot.top/v1') {
+export function relayListener(manager, privateKey, install, clients, registry, endpoint = 'wss://connect.sugardot.top/v1') {
   const active = new Map()
   function start(user, grant) {
+    let registration = grant
+    if (endpoint === 'wss://connect.sugardot.top/v1') {
+      const file = join(process.env.LOCALAPPDATA || homedir(), 'SugarDot', 'Connect', 'host.key')
+      try {
+        registration += '.' + readFileSync(file, 'utf8').trim()
+      } catch {
+        console.warn('SugarDot Connect: private relay host key unavailable')
+        return { grant, stop() {} }
+      }
+    }
     const sockets = new Set()
     const streams = new Set()
     let stopped = false, retry, failures = 0
     const valid = () => !stopped && manager.remoteGrant(user) === grant
     function open(path) {
-      const ws = new WebSocket(endpoint + '/' + path, {headers:{Authorization:'Bearer ' + grant}})
+      const auth = path === 'listen' ? registration : grant
+      const ws = new WebSocket(endpoint + '/' + path, {headers:{Authorization:'Bearer ' + auth}})
       ws.binaryType = 'arraybuffer'
       sockets.add(ws)
       const deadline = setTimeout(() => ws.close(), 15000)

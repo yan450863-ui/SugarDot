@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 // MINA owns its TCP socket. This one-use loopback adapter carries only SSH bytes.
-internal class RelayTunnel(grant: String, endpoint: String = "wss://relay.sugardot.top/v1/phone") : WebSocketListener(), Closeable {
+internal class RelayTunnel(grant: String, endpoint: String = "wss://connect.sugardot.top/v1/phone") : WebSocketListener(), Closeable {
     private val listener = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
     val port = listener.localPort
     private val banner = CountDownLatch(1)

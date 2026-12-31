@@ -1,0 +1,18 @@
+[Unit]
+Description=SugarDot private WebSocket relay
+After=network.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/sugar-connect.env
+ExecStart=/opt/sugar-connect/connect
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+MemoryMax=96M
+CPUQuota=25%
+LimitNOFILE=512
+
+[Install]
+WantedBy=multi-user.target
