@@ -245,12 +245,29 @@ class ScreenTools @Inject constructor(
                 it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
             } || service.snapshot().nodes.any { it.isEditable && it.isFocused }) return null
         return agent.withEditorFocus(call.sessionId, owner.display) {
-            kotlinx.coroutines.delay(250)
+            // A focused view on a secondary display may still refer to the primary IME.
             if (connection() == null && activate != null && !activate()) return@withEditorFocus null
             val ime = DiveWait(service.diveSignals).until(1050, 75, ::connection) { it != null }
-            android.util.Log.i("DiveEditor", "bound=${ime != null}")
+
             if (ime == null) null else action(ime)
         }
+    }
+
+    @androidx.annotation.RequiresApi(34)
+    private suspend fun activateComposer(call: CallContext, t: ScreenTarget, owner: BackgroundIme.Owner,
+                                         lines: List<OcrLine>, field: OcrLine): Boolean {
+        val d = owner.display
+        val m = metrics(d)
+        val voice = lines.singleOrNull { it.x < m.widthPixels / 5 && kotlin.math.abs(it.y - field.y) < m.widthPixels / 22 &&
+            it.text.filterNot(Char::isWhitespace) in setOf("语音", "切换语音", "话音") }
+        if (voice == null) return agent.gesture(call.sessionId, d, field.x, field.y)
+        if (!agent.gesture(call.sessionId, d, voice.x, voice.y)) return false
+        kotlinx.coroutines.delay(180)
+        val row = recognize(t)
+        val key = VisualChat.keyboard(row, m.widthPixels, m.heightPixels) ?: return false
+        val page = svc().snapshot(d)
+        return page.windowId == owner.window && page.packageName == owner.pkg &&
+            agent.gesture(call.sessionId, d, key.x, key.y)
     }
 
     private suspend fun screenshot(t: ScreenTarget): Bitmap? =
@@ -428,18 +445,6 @@ class ScreenTools @Inject constructor(
         EngineCalls.ensureCallActive()
         if (t.agent) {
             val d = t.displayId
-            if (duration == 0 && Build.VERSION.SDK_INT >= 34 && !svc().windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD } &&
-                !svc().snapshot().nodes.any { it.isEditable && it.isFocused }) {
-                val size = metrics(d)
-                val key = view(call, d).ocr.singleOrNull { it.x < size.widthPixels / 4 && it.y > size.heightPixels / 2 && it.text.contains("键盘") }
-                if (key?.bounds?.contains(x, y) == true) {
-                    return agent.withEditorFocus(call.sessionId, d) {
-                        val ok = agent.gesture(call.sessionId, d, x, y)
-                        if (ok) DiveWait(svc().diveSignals).until(850, 70, { BackgroundIme.current(svc())?.owner?.display }) { it == d }
-                        ok
-                    } ?: false
-                }
-            }
             return agent.gesture(call.sessionId, d, x, y, toX, toY, duration)
         }
         return if (duration == 0) svc().tap(x.toFloat(), y.toFloat(), 60, t.displayId)
@@ -767,7 +772,7 @@ class ScreenTools @Inject constructor(
                                 val m = metrics(d)
                                 val field = VisualChat.composer(lines, m.widthPixels, m.heightPixels)
                                 withEditor(call, owner, activate = {
-                                    field != null && svc().snapshot(d).windowId == window && agent.gesture(call.sessionId, d, field.x, field.y)
+                                    field != null && svc().snapshot(d).windowId == window && activateComposer(call, t, owner, lines, field)
                                 }) { BackgroundIme.verifiedDraft(svc(), owner) }
                             } else null
                         if (draft == null) return DirectMessage.Issue.FIELD.result()
@@ -900,8 +905,8 @@ class ScreenTools @Inject constructor(
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
                     val field = VisualChat.composer(lines, size.widthPixels, size.heightPixels)
                     val out = withEditor(call, owner, activate = {
-                        android.util.Log.i("DiveEditor", "field=${field != null} size=${size.widthPixels} rows=${lines.map { it.x to it.y }}")
-                        field != null && sameWindow(service.snapshot(d)) && agent.gesture(call.sessionId, d, field.x, field.y)
+
+                        field != null && sameWindow(service.snapshot(d)) && activateComposer(call, t, owner, lines, field)
                     }) { ime ->
                         if (ime === previousIme) return@withEditor null
                         ime.write(service, owner, text, append, null, hint) {

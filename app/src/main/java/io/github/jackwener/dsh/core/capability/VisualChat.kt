@@ -10,7 +10,7 @@ internal object VisualChat {
 
     fun keyboard(lines: List<OcrLine>, width: Int, height: Int): OcrLine? {
         val voice = voice(lines, width, height) ?: return null
-        return lines.singleOrNull { it.text.trim() in setOf("键盘", "切换键盘") && it.x < voice.x && abs(it.y - voice.y) <= width / 22 }
+        return lines.singleOrNull { it.text.filterNot(Char::isWhitespace) in setOf("键盘", "切换键盘") && it.x < voice.x && abs(it.y - voice.y) <= width / 22 }
     }
 
     fun composer(lines: List<OcrLine>, width: Int, height: Int): OcrLine? {
