@@ -1,6 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import androidx.compose.foundation.Canvas
+import io.github.jackwener.dsh.core.designsystem.DSlider
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.BiasAlignment
@@ -37,14 +37,9 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,9 +55,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -160,6 +153,8 @@ internal fun reasoningSteps(options: List<Pair<String, String>>) = options.filte
     it.first.isBlank() || it.first.equals("default", ignoreCase = true)
 }.distinctBy { it.first }
 
+internal fun ModelDraft.reasoningLabel(steps: List<Pair<String, String>>) = steps.firstOrNull { it.first == level }?.second
+
 internal data class ModelRoute(
     val id: String, val name: String, val models: List<String>, val mark: String = "",
     val label: (String) -> String = ::modelLabel,
@@ -243,10 +238,11 @@ internal fun SugarPickerContent(
                 horizontalArrangement = Arrangement.spacedBy(if (showFast) 2.dp else 8.dp)) {
                 if (reasoningOptions.isNotEmpty()) {
                     key(draft.provider, draft.model) {
-                        val current = reasoningOptions.firstOrNull { it.first == draft.level }?.second
-                            ?: stringResource(R.string.sugar_reasoning_default)
-                        Text(current, Modifier.widthIn(max = 72.dp).padding(start = 4.dp),
-                            style = DshType.xs13m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (reasoningOptions.size > 1) {
+                            val current = draft.reasoningLabel(reasoningOptions) ?: stringResource(R.string.sugar_reasoning_default)
+                            Text(current, Modifier.widthIn(max = 72.dp).padding(start = 4.dp),
+                                style = DshType.xs13m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                         ReasoningRail(reasoningOptions, draft.level, Modifier.weight(1f)) {
                             draft = draft.copy(level = it, effortChanged = true)
                         }
@@ -408,27 +404,14 @@ internal fun ReasoningRail(
         Text(steps.single().second, modifier.clickable { onPick(steps.single().first) }.padding(8.dp), style = DshType.s14m)
         return
     }
-    val currentDefault = stringResource(R.string.sugar_reasoning_default)
-    val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
-    val motion = rememberHomeMotion()
+    val selected = steps.indexOfFirst { it.first == level }
+    val index = selected.coerceAtLeast(0)
+    val defaultLabel = stringResource(R.string.sugar_reasoning_default)
     val last = steps.lastIndex
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
-    val update by rememberUpdatedState(onPick)
-    val selected by rememberUpdatedState(index)
-    var drag by remember(steps) { mutableStateOf<Float?>(null) }
-    val position = remember(steps) { Animatable(index.toFloat()) }
-    var settle by remember(steps) { mutableIntStateOf(0) }
-    var start by remember(steps) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(steps, index, settle, motion) {
-        if (drag == null) {
-            start?.let { position.snapTo(it) }
-            start = null
-            if (motion) position.animateTo(index.toFloat(), tween(280, easing = CubicBezierEasing(.2f,.78f,.25f,1f)))
-            else position.snapTo(index.toFloat())
-        }
-    }
-    val displayed = (drag ?: start ?: position.value).coerceIn(0f, last.toFloat())
-    val nearest = (drag ?: index.toFloat()).roundToInt().coerceIn(0, last)
+    var drag by remember(steps, index) { mutableStateOf<Float?>(null) }
+    val displayed = drag ?: index.toFloat()
+    val nearest = displayed.roundToInt().coerceIn(0, last)
     val palette = listOf(0xFF9AADD0, 0xFF80BDA9, 0xFF84ADE1, 0xFFA48BD9, 0xFFDFA77D)
     val tone = Color(palette[when (steps[nearest].first.lowercase()) {
         "auto", "none", "off" -> 0
@@ -438,75 +421,25 @@ internal fun ReasoningRail(
         "xhigh", "max", "extra_high" -> 4
         else -> (4f * nearest / last).roundToInt()
     }])
-    val pulse = remember { Animatable(1f) }
-    LaunchedEffect(nearest, motion) {
-        if (motion && drag != null) { pulse.snapTo(0f); pulse.animateTo(1f, tween(430)) }
-        else pulse.snapTo(1f)
-    }
-    val track = if (colors.isDark) colors.bgLayer3 else Color(0xFFE6ECF5)
     val fraction = displayed / last
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Box(modifier.height(48.dp).semantics {
-        contentDescription = label
-        stateDescription = if (drag == null && steps.none { it.first == level }) currentDefault else steps[nearest].second
-        progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat(), last - 1)
-        setProgress { v ->
-            val next = v.roundToInt().coerceIn(0, last)
-            if (next != index) update(steps[next].first)
-            next != index
-        }
-    }.onKeyEvent { e ->
+    Box(modifier.height(48.dp).onKeyEvent { e ->
         if (e.type != KeyEventType.KeyDown) false else {
             val direction = when (e.key) {
                 Key.DirectionRight -> if (rtl) -1 else 1
                 Key.DirectionLeft -> if (rtl) 1 else -1
                 else -> 0
             }
-            if (direction != 0) update(steps[(index + direction).coerceIn(0, last)].first)
+            if (direction != 0) onPick(steps[(index + direction).coerceIn(0, last)].first)
             direction != 0
         }
-    }.focusable().pointerInput(steps, rtl) {
-        awaitEachGesture {
-            val down = awaitFirstDown()
-            down.consume()
-            val pad = 13.dp.toPx()
-            fun move(x: Float) {
-                val f = ((x - pad) / (size.width - pad * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                val v = (if (rtl) 1f - f else f) * last
-                if (v.roundToInt() != (drag?.roundToInt() ?: selected)) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                drag = v
-            }
-            move(down.position.x)
-            try {
-                while (true) {
-                    val p = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                    if (p.isConsumed) break
-                    move(p.position.x)
-                    p.consume()
-                    if (!p.pressed) {
-                        drag?.let { update(steps[it.roundToInt()].first) }
-                        break
-                    }
-                }
-            } finally { start = drag; drag = null; settle++ }
-        }
-    }) {
-        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
-            val pad = 13.dp.toPx()
-            fun point(v: Float) = Offset(pad + (size.width - 2 * pad) * if (rtl) (1f - v) else v, center.y)
-            val thumb = point(fraction)
-            val w = 17.dp.toPx()
-            drawLine(track, point(0f), point(1f), strokeWidth = w, cap = StrokeCap.Round)
-            if (fraction > .001f) drawLine(Brush.linearGradient(listOf(tone.copy(.48f), tone), point(0f), thumb),
-                point(0f), thumb, strokeWidth = w, cap = StrokeCap.Round)
-            for (step in 0..last) drawCircle(if (step < displayed) Color.White.copy(.77f) else Color(0xFFB4C3D9),
-                2.dp.toPx(), point(step.toFloat() / last))
-            drawCircle(tone.copy(if (drag == null) .13f else .25f), 16.dp.toPx(), thumb)
-            if (pulse.value < 1f) drawCircle(tone.copy(.65f * (1 - pulse.value)), (13 + 9 * pulse.value).dp.toPx(),
-                thumb, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-            drawCircle(tone, 12.5.dp.toPx(), thumb)
-            drawCircle(Color.White, 11.2.dp.toPx(), thumb)
-        }
+    }.focusable(), contentAlignment = Alignment.Center) {
+        DSlider(displayed, { drag = it }, Modifier.fillMaxWidth().semantics {
+            contentDescription = label
+            stateDescription = if (drag == null && selected < 0) defaultLabel else steps[nearest].second
+        }, valueRange = 0f..last.toFloat(), steps = last - 1, accent = tone, onValueChangeFinished = {
+            drag?.let { onPick(steps[it.roundToInt()].first) }
+            drag = null
+        })
         if (drag != null) Box(Modifier.align(BiasAlignment(fraction * 2 - 1f, 0f)).size(25.dp)) {
             androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter,
                 offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { (-37).dp.roundToPx() })) {
