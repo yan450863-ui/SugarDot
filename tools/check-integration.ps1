@@ -15,7 +15,8 @@ function Resolve-IntegrationCommit([string]$ref) {
 $commit = Resolve-IntegrationCommit $Target
 $develop = Resolve-IntegrationCommit 'refs/heads/develop'
 $issues = [Collections.Generic.List[string]]::new()
-$owners = @{}
+$deliveries = @{}
+$shared = @{}
 $branches = @{}
 Write-Host "检查 $Target → $commit"
 if (Read-IntegrationGit status --porcelain) { $issues.Add('当前工作树有未提交修改') }
@@ -68,13 +69,20 @@ foreach ($line in ($lines | Select-Object -Skip 2)) {
             if ($LASTEXITCODE) { $issues.Add("$name 缺少关键内容 $check") }
         }
     }
-    foreach ($path in (Read-IntegrationGit diff --name-only $from $delivery)) {
-        $owners[$path] += @($name)
+    # Compare only work since divergence. Earlier changes shared by both tips are inherited.
+    foreach ($other in $deliveries.Keys) {
+        $common = Read-IntegrationGit merge-base $delivery $other
+        if ($common -eq $delivery -or $common -eq $other) { continue }
+        $paths = @(Read-IntegrationGit diff --name-only $common $other)
+        foreach ($path in (Read-IntegrationGit diff --name-only $common $delivery)) {
+            if ($paths -ccontains $path) { $shared[$path] += @($deliveries[$other], $name) }
+        }
     }
+    $deliveries[$delivery] = $name
 }
-if (!$owners.Count) { $issues.Add('没有纳入本轮的交付改动') }
-foreach ($path in ($owners.Keys | Sort-Object)) {
-    if ($owners[$path].Count -gt 1) { Write-Host "[共同修改] $path  $($owners[$path] -join '、')" }
+if (!$deliveries.Count) { $issues.Add('没有纳入本轮的交付') }
+foreach ($path in ($shared.Keys | Sort-Object)) {
+    Write-Host "[共同修改] $path  $(($shared[$path] | Sort-Object -Unique) -join '、')"
 }
 if ($releaseCheck) {
     if ($commit -ne $develop -or $plan -cnotcontains "联合已验 $commit") { $issues.Add('目标必须与已验记录及 develop 一致') }
