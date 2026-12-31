@@ -32,6 +32,7 @@ import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.magpie.MagpieGateway
@@ -120,7 +121,7 @@ internal class MagpiePluginsViewModel @Inject constructor(private val gateway: M
         gateway.removePlugin(packageName)
     }
 
-    fun signIn(provider: String, method: Int, key: String = "") {
+    fun signIn(provider: String, method: Int, key: String = "", signedIn: () -> Unit = {}) {
         if (mutable.value.busy) return
         mutable.value = mutable.value.copy(busy = true, error = null)
         loginJob = viewModelScope.launch {
@@ -150,6 +151,7 @@ internal class MagpiePluginsViewModel @Inject constructor(private val gateway: M
             } finally {
                 mutable.value = mutable.value.copy(busy = false, signIn = null, openUrl = null)
             }
+            signedIn()
             change(R.string.magpie_plugin_failed, syncModels = true) { gateway.plugins() }
         }
     }
@@ -367,14 +369,26 @@ private fun MagpiePluginDetails(
     }
     keyFor?.let { (provider, method) ->
         var key by remember(provider, method) { mutableStateOf("") }
+        var submitted by remember { mutableStateOf(false) }
+        val feedback = rememberFeedback()
+        val connected = stringResource(R.string.conn_connected)
         DDialog({ keyFor = null }, stringResource(R.string.magpie_plugin_sign_in), buttons = {
             DButton(stringResource(R.string.cancel), { keyFor = null }, variant = BtnVariant.Outline)
             DButton(stringResource(R.string.magpie_plugin_sign_in), {
-                keyFor = null
-                vm.signIn(provider, method, key)
-            }, enabled = key.isNotBlank())
+                submitted = true
+                vm.signIn(provider, method, key) {
+                    keyFor = null
+                    feedback.show(connected)
+                }
+            }, enabled = !state.busy && key.isNotBlank())
         }) {
-            SettingsField(key, { key = it }, stringResource(R.string.magpie_plugin_key), secret = true)
+            SettingsField(key, { key = it; submitted = false }, stringResource(R.string.magpie_plugin_key), secret = true, enabled = !state.busy)
+            if (submitted) state.error?.let {
+                val dialogFeedback = rememberFeedback()
+                val message = stringResource(it)
+                LaunchedEffect(message) { dialogFeedback.show(message, error = true) }
+                Text(message, style = DshType.xs13, color = Dsh.colors.error)
+            }
         }
     }
 }

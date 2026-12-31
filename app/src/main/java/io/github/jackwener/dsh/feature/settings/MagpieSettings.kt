@@ -273,7 +273,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                target.value = target.value.copy(working = false, error = errorMessage(failure))
+                target.value = target.value.copy(working = false, error = if (failed == null) errorMessage(failure) else null)
                 failed?.invoke(io.github.jackwener.dsh.core.diagnostics.Redactor.redact(failure.message.orEmpty()).take(400))
                 return@launch
             }
@@ -468,6 +468,7 @@ internal fun MagpiePage(
                     vm::probe, vm::listModels, vm::balance, state.working,
                     route.providerId?.let { { deleting = true } },
                     resetDraft = { draftVersion++ }, status = {
+                        MagpieStatus(state, vm::refresh)
                         if (!deleting) saveDetail?.let { detail ->
                             Text(detail,
                                 Modifier.padding(horizontal = 20.dp), style = DshType.xs13, color = Dsh.colors.error)
@@ -628,6 +629,7 @@ internal fun MagpieProviderForm(
     val probing = pendingMessage != null
     var showProbing by remember { mutableStateOf(false) }
     var probeError by remember { mutableStateOf<String?>(null) }
+    var modelError by remember { mutableStateOf<String?>(null) }
     var listingError by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var eachModel by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -644,6 +646,7 @@ internal fun MagpieProviderForm(
         results = emptyList()
         eachModel = emptyList()
         probeError = null
+        modelError = null
         listingError = null
         resetBalance()
     }
@@ -802,11 +805,12 @@ internal fun MagpieProviderForm(
         if (scanning) { scanning = false; fetch() }
     }
     fun detect(ids: List<String>, codex: Boolean) = query(R.string.magpie_probe_running, {
-        probeError = it.ifBlank { context.getString(R.string.magpie_probe_failed) }
+        val detail = it.ifBlank { context.getString(R.string.magpie_probe_failed) }
+        if (ids.isEmpty()) probeError = detail else modelError = detail
         feedback.show(context.getString(R.string.magpie_probe_failed), error = true)
         if (ids.isEmpty() && unchanged) serviceFeedback[savedId] = (serviceFeedback[savedId] ?: ServiceFeedback()).copy(connected = false)
     }) {
-        probeError = null
+        if (ids.isEmpty()) probeError = null else modelError = null
         val body = request().apply {
             if (protocol.isNotEmpty() && ids.isEmpty()) {
                 put("base", "")
@@ -831,11 +835,11 @@ internal fun MagpieProviderForm(
             for (chunk in ids.chunked(30)) {
                 val reply = probe(body.put("probeEach", true).put("models", JSONArray(chunk)).put("enabledModels", JSONArray(chunk)))
                 val rows = reply.rows("models")
-                if (rows.isEmpty()) { probeError = context.getString(R.string.magpie_probe_failed); break }
+                if (rows.isEmpty()) { modelError = context.getString(R.string.magpie_probe_failed); break }
                 if (codex) rows.forEach { model -> model.rows("results").forEach { it.put("testAs", "codex") } }
                 eachModel = eachModel + rows
             }
-            if (probeError != null || eachModel.any { model -> model.rows("results").none { it.optBoolean("ok") } }) {
+            if (modelError != null || eachModel.any { model -> model.rows("results").none { it.optBoolean("ok") } }) {
                 feedback.show(context.getString(if (eachModel.isEmpty()) R.string.magpie_probe_failed else R.string.ms_issues), error = true)
             }
         }
@@ -872,7 +876,6 @@ internal fun MagpieProviderForm(
             DButton(stringResource(R.string.delete), { onRemove() }, variant = BtnVariant.Danger, enabled = canEdit)
         }
     }, footer = {
-        status()
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DButton(stringResource(R.string.cancel), { leave(back) }, variant = BtnVariant.Ghost, enabled = !working)
             DButton(stringResource(if (working) R.string.system_preset_saving else R.string.save),
@@ -881,6 +884,7 @@ internal fun MagpieProviderForm(
         }
     }) {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        status()
         val checkingBalance = pendingMessage == R.string.magpie_fetching_balance
         val canQueryBalance = (hasAddress || balanceUrl.isNotBlank()) && validHeaders && !needsKey
         ServiceIdentity(name.ifBlank { host }, savedMark.takeIf { sameHost && brand == null && it.isNotBlank() } ?: mark,
@@ -947,6 +951,7 @@ internal fun MagpieProviderForm(
                 leading = { SettingsRowIcon(R.drawable.dsw_play_outline) },
                 titleColor = if (canQuery) serviceInk else serviceMuted,
                 onClick = if (canQuery) ({ confirmProbe = activeChats }) else null)
+            modelError?.let { Text(it, Modifier.padding(16.dp), style = DshType.xs13, color = Dsh.colors.error) }
             eachModel.forEach { model ->
                 Text(model.optString("model"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = DshType.xs13m, color = serviceMuted)

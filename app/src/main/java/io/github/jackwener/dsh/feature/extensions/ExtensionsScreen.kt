@@ -1,6 +1,9 @@
 package io.github.jackwener.dsh.feature.extensions
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -116,9 +119,10 @@ internal fun EngineGate(vm: ExtensionsViewModel) {
     when {
         // Only a dead / unreachable engine is 引擎没能启动; an answer the app could not read is not (the engine runs).
         !loading && (engine is EngineState.Failed || error?.code == ExtCodes.ENGINE_UNAVAILABLE) -> SettingsCard(Modifier.padding(top = 12.dp)) {
-            SettingsRow(stringResource(R.string.ext_engine_failed),
-                (engine as? EngineState.Failed)?.message?.takeIf(String::isNotBlank) ?: error?.let { ExtText.error(context, it) },
-                divider = false, leading = { StateDot(DotKind.Error) })
+            SettingsRow(stringResource(R.string.ext_engine_failed), divider = false, leading = { StateDot(DotKind.Error) })
+            val message = (engine as? EngineState.Failed)?.message?.takeIf(String::isNotBlank) ?: error?.let { ExtText.error(context, it) }
+            if (message != null) Text(message, Modifier.padding(horizontal = 18.dp).heightIn(max = 96.dp)
+                .verticalScroll(rememberScrollState()), style = DshType.xs13, color = c.error)
             SettingsRow(stringResource(R.string.ext_safe_mode_start), stringResource(R.string.ext_safe_mode_start_desc), stacked = true) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DButton(stringResource(R.string.ext_engine_retry), { vm.retry() }, size = BtnSize.Sm)

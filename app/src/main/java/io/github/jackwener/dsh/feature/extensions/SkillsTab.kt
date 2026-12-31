@@ -11,6 +11,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import io.github.jackwener.dsh.core.designsystem.DInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,8 +58,10 @@ internal fun SkillImportDialog(vm: ExtensionsViewModel) {
     val i = imp ?: return
     val p = i.preview
     val chosen = vm.skills.chosen(i)
+    var link by remember(i.retryLink) { mutableStateOf(i.retryLink.orEmpty()) }
     DDialog({ vm.skills.closeImport() }, stringResource(R.string.ext_skills_import), buttons = {
         DButton(stringResource(R.string.close), { vm.skills.closeImport() }, variant = BtnVariant.Outline)
+        if (i.retryLink != null) DButton(stringResource(R.string.retry), { vm.skills.preview(link.trim()) }, enabled = link.isNotBlank())
         if (p != null && i.done == null) DButton(stringResource(R.string.ext_skills_do_import, chosen.size), { vm.skills.confirm() }, enabled = chosen.isNotEmpty() && !i.loading)
     }) {
         when {
@@ -93,6 +99,7 @@ internal fun SkillImportDialog(vm: ExtensionsViewModel) {
                 }
             }
         }
+        if (i.retryLink != null) DInput(link, { link = it }, placeholder = stringResource(R.string.ext_skills_url_hint), singleLine = false)
         i.error?.let { Text(ExtText.error(context, it), style = DshType.xs13, color = c.error) }
     }
 }

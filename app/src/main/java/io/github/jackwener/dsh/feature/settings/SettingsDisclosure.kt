@@ -58,6 +58,7 @@ internal fun SettingsChoice(
     choices: List<String>,
     selected: Int,
     icon: Int? = null,
+    enabled: Boolean = true,
     onSelect: (Int) -> Unit,
 ) {
     val colors = Dsh.colors
@@ -68,14 +69,14 @@ internal fun SettingsChoice(
             choices.forEachIndexed { index, label ->
                 val active = index == selected
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).choiceTile(active, Radius.md, role = Role.RadioButton) {
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).choiceTile(active, Radius.md, enabled = enabled, role = Role.RadioButton) {
                         close(); if (!active) onSelect(index)
                     }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(label, Modifier.weight(1f), style = DshType.base16, color = if (active) colors.selectedInk else colors.labelPrimary)
-                    DRadioButton(active, onClick = null)
+                    DRadioButton(active, onClick = null, enabled = enabled)
                 }
             }
         }

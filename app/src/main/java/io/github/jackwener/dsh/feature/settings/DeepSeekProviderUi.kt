@@ -42,7 +42,7 @@ fun DeepSeekProviderPage(vm: SettingsViewModel) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Segmented(listOf(stringResource(R.string.provider_unified_account), stringResource(R.string.api_key_label)),
                         if (auth == "account") 0 else 1, { vm.setDeepSeekAuth(if (it == 0) "account" else "key") })
-                    ProviderCredentialsCard(vm, provider)
+                    ProviderCredentialsCard(vm, provider, showTitle = false)
                     if (auth == "key" && hasKey) NativeDeepSeekBalanceCard(provider)
                 }
             }

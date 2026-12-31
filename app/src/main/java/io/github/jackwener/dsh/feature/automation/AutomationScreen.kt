@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,7 +98,7 @@ class AutomationViewModel @Inject constructor(private val hub: TriggerHub, priva
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val runs: Flow<List<RuleRunEntity>> = ruleId?.let { dao.runs(it) } ?: emptyFlow()
     fun toggle(id: Long, on: Boolean) = viewModelScope.launch { hub.setEnabled(id, on) }
-    fun delete(id: Long) = viewModelScope.launch { hub.delete(id) }
+    suspend fun delete(id: Long) = hub.delete(id)
     var saving by mutableStateOf(false)
         private set
     var saveFailed by mutableStateOf(false)
@@ -329,6 +330,9 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
     val row by vm.rule.collectAsStateWithLifecycle()
     val runs by vm.runs.collectAsStateWithLifecycle(emptyList())
     var deleting by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    var removeFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val r = row
     var editing by rememberSaveable { mutableStateOf(false) }
     val feedback = rememberFeedback()
@@ -392,13 +396,34 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
                 }
             }
             Spacer(Modifier.height(20.dp))
-            DButton(stringResource(R.string.delete_rule), { deleting = true }, variant = BtnVariant.Danger, modifier = Modifier.fillMaxWidth())
+            DButton(stringResource(R.string.delete_rule), { removeFailed = false; deleting = true }, variant = BtnVariant.Danger, modifier = Modifier.fillMaxWidth())
         }
     }
-    if (deleting && r != null) DDialog({ deleting = false }, stringResource(R.string.delete_rule), buttons = {
-        DButton(stringResource(R.string.cancel), { deleting = false }, variant = BtnVariant.Outline)
-        DButton(stringResource(R.string.delete), { deleting = false; vm.delete(r.entity.id); onBack() }, variant = BtnVariant.Danger)
+    if (deleting && r != null) DDialog({ if (!removing) deleting = false }, stringResource(R.string.delete_rule), buttons = {
+        val dialogFeedback = rememberFeedback()
+        DButton(stringResource(R.string.cancel), { deleting = false }, variant = BtnVariant.Outline, enabled = !removing)
+        DButton(stringResource(R.string.delete), {
+            removing = true
+            removeFailed = false
+            scope.launch {
+                try {
+                    vm.delete(r.entity.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    removeFailed = true
+                    dialogFeedback.show(context.getString(R.string.settings_delete_failed), error = true)
+                    return@launch
+                } finally {
+                    removing = false
+                }
+                deleting = false
+                feedback.show(context.getString(R.string.chat_deleted))
+                onBack()
+            }
+        }, variant = BtnVariant.Danger, enabled = !removing)
     }) {
+        if (removeFailed) Text(stringResource(R.string.settings_delete_failed), color = Dsh.colors.error, style = DshType.xs13)
         Text(r.spec?.name ?: "#${r.entity.id}", style = DshType.base16m, color = Dsh.colors.labelPrimary)
         Text(stringResource(R.string.delete_rule_body), style = DshType.s14)
     }

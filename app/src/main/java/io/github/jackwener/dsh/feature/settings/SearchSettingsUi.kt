@@ -89,7 +89,7 @@ internal fun BuiltinSearchCard(initiallyExpanded: Boolean = true) {
                 val labels = listOf(stringResource(R.string.vr_smart), stringResource(R.string.public_search_deep), "360", "Openverse", "iNat")
                 HDivider(Modifier.padding(start = 18.dp))
                 SettingsChoice(R.string.public_search_options, stringResource(R.string.public_search_options), null,
-                    labels, modes.indexOf(mode).coerceAtLeast(0)) { index ->
+                    labels, modes.indexOf(mode).coerceAtLeast(0), enabled = !vm.busy) { index ->
                     save {
                         if (withContext(Dispatchers.IO) { web.edit().putString("mode", modes[index]).commit() }) mode = modes[index]
                         else failure()

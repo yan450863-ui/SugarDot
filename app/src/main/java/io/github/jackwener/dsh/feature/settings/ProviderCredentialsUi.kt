@@ -51,6 +51,7 @@ fun ProviderCredentialsCard(
     provider: ProviderConfig,
     onChanged: () -> Unit = {},
     enabled: Boolean = true,
+    showTitle: Boolean = true,
     onBusyChange: (Boolean) -> Unit = {},
 ) {
     val colors = Dsh.colors
@@ -90,7 +91,8 @@ fun ProviderCredentialsCard(
         }
     }
 
-    SettingsGroupTitle(stringResource(R.string.provider_keys_title))
+    var testing by remember(provider.id) { mutableStateOf<ProviderCredential?>(null) }
+    if (showTitle) SettingsGroupTitle(stringResource(R.string.provider_keys_title))
     SettingsCard {
         entries.forEachIndexed { index, credential ->
             if (index > 0) HDivider()
@@ -130,14 +132,7 @@ fun ProviderCredentialsCard(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DButton(stringResource(R.string.ms_connect), {
-                        perform(credential.id, feedback) {
-                            messages.remove(credential.id)
-                            val outcome = vm.testCredential(provider, credential.id)
-                            val detail = describeOutcome(context, outcome, becameMain = false)
-                            val passed = outcome is VerifyOutcome.Passed
-                            messages[credential.id] = passed to Redactor.redact(detail)
-                            if (!passed) feedback.show(context.getString(R.string.magpie_probe_failed), error = true)
-                        }
+                        testing = credential
                     }, Modifier.weight(1f), variant = BtnVariant.Outline, enabled = canEdit && credential.enabled)
                     DButton(stringResource(R.string.magpie_fetch_models), {
                         perform(credential.id, feedback) {
@@ -193,6 +188,22 @@ fun ProviderCredentialsCard(
                 placeholder = if (credential != null) stringResource(R.string.prov_key_saved) else "sk-…")
             error?.let { Text(it, style = DshType.xs13, color = colors.error) }
         }
+    }
+    testing?.let { credential ->
+        DDialog({ testing = null }, stringResource(R.string.ms_connect), buttons = {
+            DButton(stringResource(R.string.cancel), { testing = null }, variant = BtnVariant.Ghost)
+            DButton(stringResource(R.string.ms_probe), {
+                testing = null
+                perform(credential.id, feedback) {
+                    messages.remove(credential.id)
+                    val outcome = vm.testCredential(provider, credential.id)
+                    val detail = describeOutcome(context, outcome, becameMain = false)
+                    val passed = outcome is VerifyOutcome.Passed
+                    messages[credential.id] = passed to Redactor.redact(detail)
+                    if (!passed) feedback.show(context.getString(R.string.magpie_probe_failed), error = true)
+                }
+            }, enabled = canEdit)
+        }) { Text(stringResource(R.string.ms_confirm_connect), style = DshType.s14) }
     }
     deleting?.let { credential ->
         DDialog({ if (busy == null) deleting = null }, stringResource(R.string.provider_key_delete), buttons = {
