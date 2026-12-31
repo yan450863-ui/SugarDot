@@ -702,12 +702,12 @@ internal fun DesktopMessages(chat: DesktopChat, id: String, page: DesktopReply, 
             }
             if (separateTool) item(key = "active-tool") {
                 val pending = io.github.jackwener.dsh.core.remote.DesktopMessage(Long.MIN_VALUE, "assistant", "", phase = "commentary")
-                DesktopProcessSummary(DesktopReplyRow(pending), page.activeTools, true,
-                    expanded[pending.seq] == true) { expanded[pending.seq] = expanded[pending.seq] != true }
+                val open = expanded[pending.seq] ?: true
+                DesktopProcessSummary(DesktopReplyRow(pending), page.activeTools, true, open) { expanded[pending.seq] = !open }
             }
             items(rows.asReversed(), key = { it.key }) { row ->
-                val open = expanded[row.key] == true
                 val current = page.running && row === rows.lastOrNull() && row.message.role != "user" && row.message.role != "command"
+                val open = expanded[row.key] ?: (current && !row.hasBody)
                 DesktopBubble(row, speaker, current, open, if (current) page.activeTools else emptyList()) {
                     expanded[row.key] = !open
                 }

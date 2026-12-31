@@ -341,7 +341,7 @@ internal fun ChatStream(
                         else if (user.seq < 0 && turn.error?.retryText != null) OutgoingBubble(user.text, true, pauseFollowing)
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
-                    is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step ->
+                    is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step, is ConversationRow.ReplyDivider ->
                         TurnProcessRow(row, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing) { key, open -> expanded[key] = open }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
@@ -377,7 +377,7 @@ internal fun ChatStream(
                         }
                     }
                     is ConversationRow.Footer -> {
-                        TurnFooter(turn, rowActions, readAloud)
+                        if (turn.status != TurnStatus.Steered || !live.running) TurnFooter(turn, rowActions, readAloud)
                         if (turn.key == planCardTurn && turn.status != TurnStatus.Running) planCard?.invoke()
                     }
                 }
@@ -508,8 +508,16 @@ internal fun TurnProcessRow(
             }) else null
             TurnHeader(turn, row.process, row.expanded, onToggle, changes)
         }
-        is ConversationRow.Group -> ProcessItem {
-            StepGroupHeader(row.tools, row.expanded) {
+        is ConversationRow.ReplyDivider -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val ink = ChatPalette.processInk
+            val line = Modifier.weight(1f).height(Hairline).background(ink.copy(alpha = .22f))
+            Spacer(line)
+            Text(stringResource(R.string.process_reply_below), style = DshType.xxs12, color = ink)
+            Spacer(line)
+        }
+        is ConversationRow.Group -> ProcessItem(grouped = row.method != null) {
+            StepGroupHeader(row.tools, row.expanded, row.method) {
                 onDisclosure()
                 toggle(row.expansionKey, !row.expanded)
             }
@@ -518,7 +526,7 @@ internal fun TurnProcessRow(
             when (val block = row.block) {
                 is Block.Compaction -> CompactionRow(block, onDisclosure)
                 is Block.Notice -> if (block.kind == LLM_RETRY) ReconnectNotice(block, onDisclosure) else NoticeRow(block)
-                is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure) }
+                is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure, initiallyOpen = true) }
                 is Block.Tool -> ToolRow(block, sessionId, onDisclosure, row.grouped)
                 else -> Unit
             }
@@ -558,7 +566,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
     }
     val headline = if (turn.status == TurnStatus.Running && commandCount > 0)
         stringResource(R.string.commands_running, commandCount) else stringResource(label)
-    val duration = turn.endTime?.takeIf { turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
+    val duration = turn.endTime?.takeIf { turn.status != TurnStatus.Steered && turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
     val muted = ChatPalette.processInk
     val details = counts.filterKeys { turn.status != TurnStatus.Running || it != ProcessKind.Command }
         .map { (kind, count) -> stringResource(kind.label) + "\u00a0" + count }.joinToString(" · ")
@@ -712,7 +720,7 @@ private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
         if (m.images > 0) Tag(stringResource(R.string.images_n, m.images), modifier = Modifier.padding(bottom = 8.dp))
         if (m.text.isNotBlank()) UserBubble(m.text, Modifier.widthIn(max = maxW), onDisclosure = onDisclosure)
         Spacer(Modifier.height(6.dp))
-        Tag(stringResource(R.string.steer_pending), Tone.Neutral)
+        Tag(stringResource(if (m.messageId == null) R.string.steer_pending else R.string.steer_received), Tone.Neutral)
     }
 }
 

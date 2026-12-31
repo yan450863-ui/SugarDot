@@ -63,6 +63,37 @@ class DesktopAttachmentTest {
         assertFalse(rows.first().processOnly)
     }
 
+    @Test fun desktopIntegrationKeepsCallsAndFoldsIntoTheBodyDisclosure() {
+        val methods = listOf("elements", "tap", "elements", "elements", "tap", "tap", "tap", "tap")
+        val items = methods.mapIndexed { i, method -> DesktopMessage(i + 1L, "tool", method, turnId = "a",
+            tool = DesktopTool("tool", "done", title = "ai_android · $method")) }
+        val note = DesktopMessage(9, "assistant", "摘要", phase = "commentary", turnId = "a")
+        val pending = desktopReplyRows(items + note, true).single()
+        assertFalse(pending.hasBody)
+        val reply = desktopReplyRows(items + note + note.copy(seq = 10, phase = "final_answer", text = "正文"), true).single()
+        assertTrue(reply.hasBody)
+        assertEquals(pending.key, reply.key)
+        val turn = reply.displayTurn(true, emptyList())
+        fun rows(open: Map<String, Boolean>) = buildList<ConversationRow> {
+            appendProcessRows(turn, turn.blocks, reply.hasBody, open)
+        }
+        assertTrue(rows(emptyMap()).single() is ConversationRow.Header)
+        val open = mapOf(processExpansionKey(turn) to true)
+        val group = rows(open).filterIsInstance<ConversationRow.Group>().single()
+        assertEquals(8, group.tools.size)
+        val first = group.tools.first().integrationCall()!!
+        assertEquals("Ai Android", first.server.integrationLabel())
+        assertEquals(first, group.tools.first().copy(name = "mcp__ai_android__elements").integrationCall())
+        val shown = open + (group.key to true)
+        val methodsShown = rows(shown).filterIsInstance<ConversationRow.Group>().drop(1)
+        assertEquals(listOf("Elements", "Tap"), methodsShown.map { it.method!!.integrationLabel() })
+        assertEquals(listOf(3, 5), methodsShown.map { it.tools.size })
+        val all = rows(shown + methodsShown.associate { it.key to true })
+        assertEquals(8, all.filterIsInstance<ConversationRow.Step>().size)
+        assertTrue(all.last() is ConversationRow.ReplyDivider)
+        assertEquals(all.size, all.map { it.key }.distinct().size)
+    }
+
     @Test fun desktopImageViewsFoldSeparatelyAndKeepTheActiveCallVisible() {
         val image = DesktopTool("image", "done", title = "photo.png")
         val items = listOf(image.copy(kind = "read"), image, image).mapIndexed { i, tool ->
@@ -71,11 +102,12 @@ class DesktopAttachmentTest {
         val turn = desktopReplyRows(items, true).single().displayTurn(true, listOf(image.copy(status = "running")))
         val rows = buildList<ConversationRow> { appendProcessRows(turn, turn.blocks, false, emptyMap()) }
         assertTrue(rows.single { it is ConversationRow.Header }.let { (it as ConversationRow.Header).expanded })
-        assertTrue(rows.none { it is ConversationRow.Group })
+        val group = rows.filterIsInstance<ConversationRow.Group>().single()
+        assertEquals(listOf("view_image", "view_image"), group.tools.map { it.name })
         val steps = rows.filterIsInstance<ConversationRow.Step>()
-        assertEquals(listOf("read", "view_image", "view_image", "view_image"), steps.map { (it.block as Block.Tool).name })
+        assertEquals(listOf("read", "view_image"), steps.map { (it.block as Block.Tool).name })
         assertTrue(steps.last().live)
-        assertEquals(4, steps.size)
+        assertEquals(2, steps.size)
         assertEquals(mapOf(ProcessKind.File to 1, ProcessKind.Image to 3), processCounts(turn.blocks))
     }
 

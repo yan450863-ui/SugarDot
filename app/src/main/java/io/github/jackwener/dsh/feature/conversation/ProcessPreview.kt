@@ -32,10 +32,18 @@ internal val SugarActivity.processKind get() = when (this) {
     SugarActivity.Tool -> ProcessKind.Tool
 }
 
-internal fun processCounts(process: List<Block>) =
-    process.mapNotNull {
-        if (it is Block.Tool && it.isImageView) ProcessKind.Image else it.sugarActivity()?.processKind
-    }.groupingBy { it }.eachCount()
+internal fun processCounts(process: List<Block>): Map<ProcessKind, Int> {
+    val paths = mutableSetOf<String>()
+    val counts = linkedMapOf<ProcessKind, Int>()
+    for (block in process) {
+        val kind = if (block is Block.Tool && block.isImageView) ProcessKind.Image
+            else block.sugarActivity()?.processKind ?: continue
+        val files = if (block is Block.Tool && fileActivity(block.name) != null) block.filePaths() else emptyList()
+        val count = if (files.isEmpty()) 1 else files.count { paths.add(it) }
+        counts[kind] = counts.getOrDefault(kind, 0) + count
+    }
+    return counts
+}
 
 @Composable
 internal fun ProcessGlyph(icon: Int, color: Color) {

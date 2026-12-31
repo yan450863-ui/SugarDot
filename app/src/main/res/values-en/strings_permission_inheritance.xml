@@ -27,4 +27,11 @@
     <string name="process_tool_count">Tools</string>
     <string name="process_thought_count">Thoughts</string>
     <string name="card_previous">Back</string>
+    <string name="process_read_file">Read %1$s</string>
+    <string name="process_edited_file">Edited %1$s</string>
+    <string name="process_read_files">Files read: %1$d</string>
+    <string name="process_edited_files">Files edited: %1$d</string>
+    <string name="process_integration_used">Used %1$s integration · Commands run: %2$d</string>
+    <string name="process_method_calls">%1$s · Calls: %2$d</string>
+    <string name="process_reply_below">Answer below</string>
 </resources>

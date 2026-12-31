@@ -33,6 +33,22 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "zh-rCN")
 class CardRenderTest {
+    @Test fun fileSummariesUseDistinctPathsAndShowOnlyTheSingleFileName() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        fun file(name: String, path: String, field: String = "path"): Block.Tool {
+            val args = buildJsonObject { put(field, path) }
+            return Block.Tool(name, name, name, args.toString(), args, ToolState.Done, null, null, null, 0, 1)
+        }
+        val edits = listOf(file("edit", "D:/docs/协作.md"), file("write", "D:\\docs\\协作.md", "file_path"))
+        check(ToolPresentation.fileTitle(context, edits) == "已编辑 协作.md")
+        val batch = edits + file("file_write", "D:/docs/协作.md\nD:/other/协作.md\nD:/PROJECT.md")
+        check(ToolPresentation.fileTitle(context, batch) == "已编辑 3 个文件")
+        check(processCounts(batch)[ProcessKind.File] == 3)
+        val reads = List(6) { file("read", "./协作.md") }
+        check(ToolPresentation.fileTitle(context, reads) == "已读取 协作.md")
+        check(ToolPresentation.fileTitle(context, reads + file("file_read", "PROJECT.md")) == "已读取 2 个文件")
+    }
+
     @Test fun narrowAndRegularCardsSkipOneQuestionAndNeverApproveAComment() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val accessibility = shadowOf(controller.get().getSystemService(android.view.accessibility.AccessibilityManager::class.java))
@@ -156,10 +172,14 @@ class CardRenderTest {
                     error("Missing text: $label")
                 }
                 waitForBody("文件可以正常打开")
+                check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "以下是正文" } == true })
                 picture("folded")
                 expanded[processExpansionKey(turn)] = true
                 layout(510)
                 waitForBody("文件可以正常打开")
+                node("以下是正文")
+                val groupBounds = node("已运行 6 条命令").boundsInRoot
+                check(groupBounds.width >= width - 50 && groupBounds.height <= 72f)
                 picture("transcript")
                 click("已运行 6 条命令")
                 picture("group")

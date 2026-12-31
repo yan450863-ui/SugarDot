@@ -147,7 +147,10 @@
     <string name="turn_done">已完成</string>
     <string name="turn_failed">本轮运行失败</string>
     <string name="turn_stopped">已停止</string>
-    <string name="turn_steered">插话前的处理</string>
+    <string name="turn_steered">任务过程</string>
+    <string name="steer_received">已收到补充要求，下一步处理</string>
+    <string name="tool_linux_output">读取任务输出</string>
+    <string name="steer_resumed">上次请求失败，已继续处理补充要求</string>
     <string name="stopped">已停止</string>
     <string name="turn_error_title">本轮运行失败</string>
     <string name="net_title">连不上模型服务</string>
