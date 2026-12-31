@@ -1,10 +1,10 @@
 <p align="center"><img src="docs/demo420/mark.svg" width="84" alt=""></p>
 <h1 align="center">SugarDot 糖点</h1>
-<p align="center"><strong>在对话里调预算、看图表，在手机上做自己的 App</strong></p>
+<p align="center"><strong>可视化交流，随身编程</strong></p>
 <p align="center">糖点是免 Root 的 Android AI 助手。说出想法，就能在手机上制作、打包、安装和更新应用，也能让糖点帮你操作其他 App。</p>
 <p align="center"><a href="https://github.com/yan450863-ui/SugarDot/releases/latest"><strong>下载 Android 版</strong></a>　·　<a href="#安装">快速开始</a>　·　<a href="https://jian.sugardot.top/">官网</a></p>
 
-## 可视化交流｜拖一下，答案跟着变
+## 可视化交流｜拖动滑块算预算
 
 > 周末露营，车费共 300 元，餐费每人 80 元。做个能调人数的预算计算器。
 
@@ -17,7 +17,7 @@
 - **填表单**　在回复里选日期、勾选要带的物品，再让糖点按选择列出采购清单。
 - **画导图**　把分工放进画布，拖动节点调整关系，连线跟着移动。改好后可以直接导出。
 
-## 随身编程｜从一句话到手机里的应用
+## 随身编程｜从想法到安装
 
 > 做个背单词的安卓应用。正面显示单词，点一下翻到释义，答错的词留到下一轮。
 
