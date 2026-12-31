@@ -36,6 +36,43 @@ class DiagnosticFileTest {
         assertNull(EngineDiagnostics.lastPermissionExit(context))
     }
 
+    @Test fun retainsBothProcessesForOneDayAndIgnoresDuplicateImports() {
+        val context = RuntimeEnvironment.getApplication()
+        val dir = EngineDiagnostics.logsDir(context)
+        val manager = shadowOf(context.getSystemService(ActivityManager::class.java))
+        val now = System.currentTimeMillis()
+        val old = now - EngineDiagnostics.DAY_MS - 1
+        fun exit(name: String, at: Long, reason: Int) = manager.addApplicationExitInfo(
+            ApplicationExitInfoBuilder.newBuilder().setProcessName(name).setTimestamp(at).setReason(reason).build())
+        exit(context.packageName, now, ApplicationExitInfo.REASON_CRASH)
+        exit(context.packageName, old, ApplicationExitInfo.REASON_ANR)
+        repeat(5) { exit(context.packageName + ":engine", now - it * 1000, ApplicationExitInfo.REASON_PERMISSION_CHANGE) }
+        val expired = listOf("exit-$old.txt", "app-exit-$old.txt", "logcat-$old.txt", "tombstone-$old.pb", "errors-$old.txt")
+        expired.forEach { File(dir, it).writeText("expired") }
+        File(dir, "tombstone-$now.pb").writeText("binary")
+        assertEquals(0, EngineDiagnostics.collectExitInfo(context))
+        val report = EngineDiagnostics.appExitReport(context)
+        assertEquals(5, EngineDiagnostics.exitRecords(context).size)
+        assertEquals(5, Regex("PERMISSION_CHANGE").findAll(report).count())
+        assertTrue(report.contains("CRASH (Java)"))
+        assertFalse(report.contains("expired") || report.contains("ANR") || report.contains("binary"))
+        assertTrue(expired.none { File(dir, it).exists() })
+        assertTrue(File(dir, "tombstone-$now.pb").exists())
+    }
+
+    @Test fun filtersAndRedactsSystemErrorsEvenWhenAndroidHasDroppedThem() {
+        val dir = EngineDiagnostics.logsDir(RuntimeEnvironment.getApplication())
+        val at = java.time.Instant.parse("2026-12-31T23:59:59.100Z").toEpochMilli()
+        val line = "2026-12-31 23:59:59.100  1234  1234 E AndroidRuntime: password=CANARY"
+        val safe = EngineDiagnostics.updateErrors(dir, "$line\n$line", at)
+        assertTrue(safe.contains("password=<redacted>"))
+        assertFalse(File(dir, "system-errors.txt").readText().contains("CANARY"))
+        assertEquals(1, safe.lines().size)
+        assertEquals(safe, EngineDiagnostics.updateErrors(dir, "", at))
+        assertEquals("", EngineDiagnostics.updateErrors(dir, line, at + 1))
+        assertFalse(File(dir, "system-errors.txt").exists())
+    }
+
     @Test fun publishesRedactedTurnAndRemovesFailedDownload() {
         val context = RuntimeEnvironment.getApplication()
         val file = File(context.cacheDir, "test-export.txt")

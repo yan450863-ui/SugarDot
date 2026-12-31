@@ -788,7 +788,7 @@
     <string name="diag_generation_error">Could not generate the diagnostic report</string>
     <string name="diag_generating">Generating diagnostic report…</string>
     <string name="diag_title">Diagnostic report</string>
-    <string name="diag_note">The report is redacted on this device and never sent automatically. Copy and Share use only the preview. The exported file also includes redacted engine logs and process exit records.</string>
+    <string name="diag_note">The report is redacted on this device and never sent automatically. Copy and Share use only the preview. Exports include engine logs and crash, system error and process exit records collected in the last 24 hours.</string>
     <string name="diag_export">Export to file</string>
     <string name="diag_exported">Saved to %s (with the engine log)</string>
     <string name="diag_export_failed">Export failed: %s</string>

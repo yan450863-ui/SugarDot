@@ -35,6 +35,28 @@ class EngineRunJournalTest {
         assertNull(EngineRunJournal.exitCode(context, id))
     }
 
+    @Test fun keepsErrorsAcrossManyRestartsAndPrunesOnlyExpiredEvents() {
+        val context = RuntimeEnvironment.getApplication()
+        val id = EngineRunJournal.newId()
+        EngineRunJournal.record(context, id, EngineRunJournal.Phase.Starting)
+        val start = File(EngineDiagnostics.logsDir(context), "engine-runs/$id/Starting.json")
+        val old = System.currentTimeMillis() - EngineDiagnostics.DAY_MS - 1000
+        start.writeText("""{"phase":"Starting","at":$old,"reason":"expired"}""")
+        start.setLastModified(old)
+        EngineRunJournal.record(context, id, EngineRunJournal.Phase.TransportLost, "recent_disconnect")
+        EngineDiagnostics.currentLog(context).writeText("fatal engine error password=CANARY")
+        repeat(10) {
+            EngineRunJournal.record(context, EngineRunJournal.newId(), EngineRunJournal.Phase.Starting)
+            EngineDiagnostics.rotateLogs(context).writeText("restart $it")
+        }
+        val report = requireNotNull(EngineRunJournal.report(context))
+        assertTrue(report.contains("recent_disconnect"))
+        assertFalse(start.exists() || report.contains("expired"))
+        val logs = EngineDiagnostics.exportLogs(context, 4096)
+        assertTrue(logs.contains("fatal engine error"))
+        assertFalse(logs.contains("CANARY"))
+    }
+
     @Test fun recordsChildExitForItsOwnRunAndMasksLogTail() {
         val context = RuntimeEnvironment.getApplication()
         val id = EngineRunJournal.newId()

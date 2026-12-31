@@ -2,7 +2,6 @@ package io.github.jackwener.dsh.core.diagnostics
 
 import android.content.ContentValues
 import android.content.Context
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import io.github.jackwener.dsh.core.engine.EngineDiagnostics
@@ -34,9 +33,7 @@ object DiagnosticsExport {
 
     /** Writes the export; returns the path to show (e.g. `Download/DSH-Android/dsh-diagnostics-….txt`). */
     fun export(context: Context, report: String): String {
-        val exitReport = if (Build.VERSION.SDK_INT >= 30) {
-            EngineDiagnostics.appExitReport(context) ?: "(system process exits unavailable)"
-        } else "(requires Android 11 or later)"
+        val exitReport = EngineDiagnostics.appExitReport(context)
         val body = text(report, EngineDiagnostics.exportLogs(context, LOG_BYTES_PER_RUN), exitReport, EngineRunJournal.report(context)).toByteArray()
         val name = fileName()
         val values = ContentValues().apply {

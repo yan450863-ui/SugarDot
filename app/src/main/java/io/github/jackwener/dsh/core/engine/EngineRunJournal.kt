@@ -12,7 +12,6 @@ import org.json.JSONObject
 /** Process diagnostics for the embedded engine. Only the session event log can settle a turn. */
 internal object EngineRunJournal {
     const val RUN_ID = "engine_run_id"
-    private const val KEEP = 8
     private const val TAIL_BYTES = 4_096
     private val idFormat = Regex("[0-9]+-[0-9a-f-]{36}")
 
@@ -45,7 +44,7 @@ internal object EngineRunJournal {
                 throw error
             }
             if (phase == Phase.Starting) {
-                runs(context).drop(KEEP).forEach { it.deleteRecursively() }
+                prune(context, System.currentTimeMillis() - EngineDiagnostics.DAY_MS)
             }
         }.onFailure { Log.w("EngineRunJournal", "Could not record engine phase ${phase.name}") }
     }
@@ -63,22 +62,32 @@ internal object EngineRunJournal {
     private fun JSONObject.childExitCode(): Int? =
         if (opt("phase") == Phase.ChildExited.name) opt("exitCode") as? Int else null
 
-    fun report(context: Context): String? = runs(context).take(KEEP).mapNotNull { run ->
-        val events = Phase.entries.mapNotNull { phase -> read(File(run, "${phase.name}.json")) }
-            .sortedBy { it.optLong("at") }
-        if (events.isEmpty()) return@mapNotNull null
-        buildString {
-            append("run ").append(run.name.substringBefore('-')).append('\n')
-            for (event in events) {
-                if (event.has("at")) append(java.time.Instant.ofEpochMilli(event.getLong("at"))).append(' ')
-                append(event.optString("phase"))
-                if (event.has("reason")) append(" · ").append(event.optString("reason"))
-                event.childExitCode()?.let { append(" · exit=").append(it) }
-                append('\n')
-                if (event.has("stderrTail")) append(event.optString("stderrTail")).append('\n')
-            }
-        }.trimEnd()
-    }.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+    fun prune(context: Context, since: Long) {
+        for (run in runs(context)) {
+            run.listFiles().orEmpty().filter { it.name.endsWith(".json") && it.lastModified() < since }.forEach { it.delete() }
+            if (run.list().isNullOrEmpty()) run.delete()
+        }
+    }
+
+    fun report(context: Context): String? {
+        val since = System.currentTimeMillis() - EngineDiagnostics.DAY_MS
+        return runs(context).asSequence().mapNotNull { run ->
+            val events = Phase.entries.mapNotNull { phase -> read(File(run, "${phase.name}.json")) }
+                .filter { it.optLong("at") >= since }.sortedBy { it.optLong("at") }
+            if (events.isEmpty()) return@mapNotNull null
+            buildString {
+                append("run ").append(run.name.substringBefore('-')).append('\n')
+                for (event in events) {
+                    if (event.has("at")) append(java.time.Instant.ofEpochMilli(event.getLong("at"))).append(' ')
+                    append(event.optString("phase"))
+                    if (event.has("reason")) append(" · ").append(event.optString("reason"))
+                    event.childExitCode()?.let { append(" · exit=").append(it) }
+                    append('\n')
+                    if (event.has("stderrTail")) append(event.optString("stderrTail")).append('\n')
+                }
+            }.trimEnd()
+        }.take(256).joinToString("\n\n").take(256_000).ifBlank { null }
+    }
 
     private fun runs(context: Context): List<File> = root(context).listFiles()
         .orEmpty().filter { it.isDirectory && idFormat.matches(it.name) }.sortedByDescending { it.name }
