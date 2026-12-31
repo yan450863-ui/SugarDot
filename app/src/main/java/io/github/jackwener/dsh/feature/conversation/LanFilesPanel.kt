@@ -80,6 +80,13 @@ internal fun LanFilesPanel(vm: HomeViewModel, id: String, preset: PermissionPres
             finally { busy = false }
         }
     }
+    LaunchedEffect(id) {
+        val host = computers.singleOrNull() ?: return@LaunchedEffect
+        if (link == null && !running) runRequest("正在连接电脑…") {
+            vm.lanFiles.select(id, host)
+            ""
+        }
+    }
     fun size(bytes: Long) = Formatter.formatShortFileSize(context,bytes)
     val progress = { done: Long, total: Long ->
         message = "传输中  " + size(done) + if (total > 0) " / " + size(total) else ""

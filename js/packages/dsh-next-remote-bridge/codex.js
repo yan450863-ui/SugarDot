@@ -208,7 +208,7 @@ function history(thread, before, rich = false, files = false, root, wide, offset
   return { messages, more }
 }
 
-export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = [], preview = () => false, allFolders = () => false) {
+export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = [], preview = () => false, allFolders = () => false, allSessions = () => false) {
   const rootPath = path.resolve(root)
   const files = projectFiles(signal, rootPath, allFolders)
   const roots = [rootPath, ...extraRoots].map(p => path.resolve(p)).sort((a,b) => b.length-a.length)
@@ -293,6 +293,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
   async function visibleThread(thread) {
     if (!thread?.id || typeof thread.cwd !== 'string' || !path.isAbsolute(thread.cwd)) return false
     try {
+      if (allSessions()) return true
       const selected = projectRoot(thread.cwd)
       return !!selected && inside(selected, await realpath(thread.cwd))
     } catch { return false }
@@ -631,13 +632,12 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     for (const thread of page?.data ?? []) {
       if (!await visibleThread(thread)) continue
       const state = remember(thread)
-      const directory = await realpath(thread.cwd)
+      const directory = allSessions() ? thread.cwd : await realpath(thread.cwd)
       const selected = projectRoot(directory)
-      if (!selected) continue
-      const relative = path.relative(selected, directory)
+      const relative = selected ? path.relative(selected, directory) : path.basename(directory)
       sessions.push({
         id: thread.id,
-        project: roots.length > 1 ? 'Codex · ' + path.join(path.basename(selected),relative) : relative ? 'Codex · ' + relative : project,
+        project: !selected ? 'Codex · ' + relative : roots.length > 1 ? 'Codex · ' + path.join(path.basename(selected),relative) : relative ? 'Codex · ' + relative : project,
         title: label(thread),
         updated: Number(thread.updatedAt) * 1000 || 0,
         running: state.running || active(thread),
@@ -798,7 +798,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
       if (!preview()) return {error:'files-locked'}
       const session = state.fresh ? { cwd:rootPath } : await readThread(id,false)
       const cwd = await realpath(session.cwd)
-      if (!projectRoot(cwd)) throw new CodexError('hidden')
+      if (!projectRoot(cwd) && !allFolders()) throw new CodexError('hidden')
       return files(cwd,action,params,()=>authorized() && preview() && known.get(id) === state)
     }
     if (['uploadStart','uploadChunk','uploadFinish','uploadCancel'].includes(action)) {
@@ -808,7 +808,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
         thread = await readThread(id,false)
         if (active(thread) || state.turn || writing.has(id)) return {error:'busy'}
         cwd = await realpath(thread.cwd)
-        if (!projectRoot(cwd)) throw new CodexError('hidden')
+        if (!projectRoot(cwd) && !allFolders()) throw new CodexError('hidden')
       }
       try { return await inbox.transfer(action,params,cwd) }
       catch { return { error: uploads() ? 'upload_failed' : 'inbox_denied' } }
@@ -847,7 +847,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
       writing.add(id)
       try {
         const cwd = await realpath(thread.cwd)
-        if (!projectRoot(cwd)) throw new CodexError('hidden')
+        if (!allSessions() && !projectRoot(cwd)) throw new CodexError('hidden')
         await acquire(id, cwd, state)
         if (state.write === undefined && !state.full && canEdit() && state.applied === 'workspace-write') state.write = true
         state.attached = true
@@ -868,7 +868,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
           writing.add(id)
           try {
             const cwd = await realpath(thread.cwd)
-            if (!projectRoot(cwd)) throw new CodexError('hidden')
+            if (!allSessions() && !projectRoot(cwd)) throw new CodexError('hidden')
             await acquire(id, cwd, state)
             if (!canEdit() || params.expected !== permissions(state).current) throw new CodexError('permission')
             if (state.running || state.turn) throw new CodexError('busy')
@@ -938,7 +938,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     state.running = Boolean(state.turn || state.echo || writing.has(id) || active(thread))
     if (state.running || writing.has(id)) throw new CodexError('busy')
     const cwd = await realpath(thread.cwd)
-    if (!projectRoot(cwd)) throw new CodexError('hidden')
+    if (!allSessions() && !projectRoot(cwd)) throw new CodexError('hidden')
     if (state.running || writing.has(id)) throw new CodexError('busy')
     writing.add(id)
     const operation = (async () => {

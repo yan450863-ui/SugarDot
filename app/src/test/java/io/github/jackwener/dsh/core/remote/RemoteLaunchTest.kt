@@ -26,6 +26,11 @@ class RemoteLaunchTest {
             kotlinx.serialization.json.JsonArray(listOf(codex, other).map { kotlinx.serialization.json.JsonPrimitive(it) }))
         assertEquals(listOf("Codex", "DSH NEXT"), scan(dsh).map { it.label })
         assertEquals("Codex", RemotePairing.parseScan(codex).single().label)
+        val tools = codex.replace("2223", "2224").replace("-codex", "-work").replace("AAA", "CCC").replace("TTT", "VVV")
+        assertTrue(scan(tools).last().workspaceTools)
+        val combined = RemotePairing.parseScan("SugarDotPair/1 " +
+            kotlinx.serialization.json.JsonArray(listOf(codex, dsh, tools).map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        assertEquals(listOf("Codex", "DSH NEXT"), combined.filterNot { it.workspaceTools }.map { it.label })
         for (bad in listOf(codex, dsh.replace("2.9", "2.8"), dsh.replace("2222", "2224"), dsh.replace("sugardot", "sugardot-files"))) {
             assertTrue(runCatching { scan(bad) }.isFailure)
         }

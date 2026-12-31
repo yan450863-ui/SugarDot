@@ -5,6 +5,8 @@
     <string name="remote_intro">Scan, paste a link or use SSH</string>
     <string name="remote_scope_note">Tap a saved host to connect. Files and desktop tools are in the right panel of local chats.</string>
     <string name="remote_scan_picture">Scan a pairing code from an image</string>
+    <string name="remote_choose_agent">Choose an assistant</string>
+    <string name="remote_tools_retry">Assistant connected. Refresh the code and scan again to connect sharing.</string>
     <string name="remote_scan">Scan a code</string>
     <string name="remote_scan_prompt">Scan a SugarDot pairing code or a DSH Web login code</string>
     <string name="remote_scan_camera">Allow camera access and scan again</string>

@@ -28,10 +28,25 @@ try{
 }finally{Pop-Location}
 Add-Type -AssemblyName System.Drawing,System.IO.Compression.FileSystem
 $img=[Drawing.Bitmap]::new("$plugin/icon.png")
-$thumb=[Drawing.Bitmap]::new($img,64,64)
-$icon=[Drawing.Icon]::FromHandle($thumb.GetHicon())
-$file=[IO.File]::Create("$Cache/bridge.ico")
-try{$icon.Save($file)}finally{$file.Dispose();$thumb.Dispose();$img.Dispose()}
+$sizes=16,20,24,32,40,48,64,96,128,256
+$writer=[IO.BinaryWriter]::new([IO.File]::Create("$Cache/bridge.ico"))
+try {
+  # Embed the original artwork as full-color PNG frames for Windows shell and tray sizes.
+  $writer.Write([uint16]0);$writer.Write([uint16]1);$writer.Write([uint16]$sizes.Count)
+  $offset=6+16*$sizes.Count
+  foreach($size in $sizes){
+    $thumb=[Drawing.Bitmap]::new($img,$size,$size)
+    $data=[IO.MemoryStream]::new()
+    try {
+      $thumb.Save($data,[Drawing.Imaging.ImageFormat]::Png)
+      $writer.Write([byte]($size % 256));$writer.Write([byte]($size % 256));$writer.Write([uint16]0)
+      $writer.Write([uint16]1);$writer.Write([uint16]32);$writer.Write([int]$data.Length);$writer.Write([int]$offset)
+      $entry=$writer.BaseStream.Position
+      $writer.BaseStream.Position=$offset;$data.WriteTo($writer.BaseStream);$offset+=$data.Length
+      $writer.BaseStream.Position=$entry
+    } finally {$data.Dispose();$thumb.Dispose()}
+  }
+} finally {$writer.Dispose();$img.Dispose()}
 $csc="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 & $csc /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 "/out:$stage/SugarDotDesktopTransport.exe" (Join-Path $PSScriptRoot 'DesktopTransport.cs')
 if($LASTEXITCODE){throw 'Desktop transport compile failed'}
