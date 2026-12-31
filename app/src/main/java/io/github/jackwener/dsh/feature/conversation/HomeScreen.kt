@@ -888,7 +888,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
     // Queued messages the run never sent (stopped / failed) come back into the composer.
     LaunchedEffect(live.sessionId, live.restoredDraft) {
         val draft = live.restoredDraft ?: return@LaunchedEffect
-        composer.restoreMessage(draft)
+        composer.restoreMessage(draft, queued = true)
         vm.consumeRestoredDraft()
     }
     val modelNotice = if (needsModel) stringResource(R.string.sugar_select_model)

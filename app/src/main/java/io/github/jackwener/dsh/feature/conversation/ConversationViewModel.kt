@@ -303,7 +303,7 @@ open class ConversationController(
         if (!accepted) {
             if (draft.outgoing === outgoing) draft.outgoing = outgoing?.copy(failed = true)
             draft.images.addAll(0, picked)
-            draft.text = listOf(text, draft.text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+            draft.restoreMessage(text)
         }
     }
 
