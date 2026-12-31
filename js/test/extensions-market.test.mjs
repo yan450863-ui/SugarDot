@@ -50,7 +50,7 @@ function temporaryHome(context) {
   return paths({ DSH_HOME: join(root, 'home'), DSH_ANDROID_CACHE_DIR: join(root, 'cache') })
 }
 
-async function fixture(context, { setup } = {}) {
+async function fixture(context, { setup, startedBundles } = {}) {
   const dirs = temporaryHome(context)
   const oldEnv = { DSH_HOME: process.env.DSH_HOME, DSH_ANDROID_CACHE_DIR: process.env.DSH_ANDROID_CACHE_DIR }
   Object.assign(process.env, { DSH_HOME: dirs.home, DSH_ANDROID_CACHE_DIR: dirs.cache })
@@ -128,7 +128,7 @@ async function fixture(context, { setup } = {}) {
   let market
   const ready = Promise.withResolvers()
   apply({
-    profileContext: { dir: dirs.profile, installAnchor: anchor },
+    profileContext: { dir: dirs.profile, installAnchor: anchor, startedBundles },
     loader: { entries: () => [] },
     get: key => ({ pluginManager: manager, pluginMarket: market, workingDirectory: { get: session => session.cwd },
       skills: { list: () => [...skills.values()] } })[key],
@@ -178,7 +178,9 @@ test('conversation tools install and update local bundles and skills', async con
   const first = await manage('install', { input: './local', version: '1.0.0' })
   assert.ok(!first.error, JSON.stringify(first))
   const query = (kind, name) => invoke('extension_query', { action: 'list', kind, name })
-  assert.equal((await query('skill', 'extension-manager')).entries[0].name, 'extension-manager')
+  const [managerSkill] = (await query('skill', 'extension-manager')).entries
+  assert.equal(managerSkill.name, 'extension-manager')
+  assert.equal(managerSkill.description, skills.get('extension-manager').description)
   assert.deepEqual((await query('skill', 'opt5-check-731')).entries, [])
   assert.equal((await query('plugin')).entries.find(item => item.name === name).version, '1.0.0')
   assert.equal((await query('skill')).entries.length, 3)
@@ -205,6 +207,18 @@ test('conversation tools install and update local bundles and skills', async con
   }
   for (const action of ['disable', 'enable', 'remove']) assert.ok(!(await manage(action, skill)).error)
   assert.equal(existsSync(join(dirs.skills, skill.name)), false)
+})
+
+test('conversation queries distinguish deferred removal from an ordinary disabled plugin', async context => {
+  const startedBundles = []
+  const { tools, inspect, install, call } = await fixture(context, { startedBundles })
+  await install(await inspect(oldSpec))
+  const query = async () => JSON.parse(await tools.get('extension_query').execute({ action: 'list', kind: 'plugin', name })).entries[0]
+  startedBundles.push(name)
+  await call('setEnabled', { name, enabled: false })
+  assert.equal((await query()).pendingRemoval, undefined)
+  assert.equal((await call('remove', { name })).deferred, true)
+  assert.equal((await query()).pendingRemoval, true)
 })
 
 test('only DSH can be listed, fetched, searched or selected, and legacy settings survive', async context => {

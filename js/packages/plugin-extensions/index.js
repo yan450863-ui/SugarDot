@@ -386,6 +386,7 @@ export function apply(ctx) {
         ...pkg.author ? { publisher: typeof pkg.author === 'string' ? pkg.author : pkg.author.name } : {},
         enabled,
         status,
+        ...state.pendingRemoval.includes(nm) ? { pendingRemoval: true } : {},
         ...statusDetail ? { statusDetail } : {},
         rows,
         tools: tools.get(nm) ?? [],

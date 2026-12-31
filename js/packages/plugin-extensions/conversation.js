@@ -55,7 +55,8 @@ export function registerConversationExtensions(ctx, call) {
         return { restartPending: data.restartPending, entries: entries.map(item => ({
           name: item.name, version: item.version, enabled: item.enabled, status: item.status,
           source: item.source?.kind ?? item.source, removable: item.removable,
-          ...(name ? { path: item.path, input: item.source?.input, tools: item.tools, detail: item.statusDetail } : {}),
+          pendingRemoval: item.pendingRemoval,
+          ...(name ? { description: item.description, path: item.path, input: item.source?.input, tools: item.tools, detail: item.statusDetail } : {}),
         })) }
       })
     register('extension_manage', 'Install, update, enable, disable or remove one SugarDot plugin or skill. Use extension-manager. Supply input for installs and non-npm updates, version for plugins and previousVersion for archive updates.',
