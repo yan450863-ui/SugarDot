@@ -25,7 +25,8 @@ internal fun DesktopMessage.desktopPrompt(): DesktopPrompt? {
         return if (replies.isEmpty()) null else DesktopPrompt(emptyList(), replies.joinToString("\n\n"))
     }
     if (!raw.startsWith("# Files mentioned by the user:")) return null
-    val source = text.trimStart().replace("\r\n", "\n")
+    // The bridge trims the last newline for file-only messages.
+    val source = raw.replace("\r\n", "\n") + "\n"
     val header = "# Files mentioned by the user:\n"
     val marker = "\n## My request:\n"
     val end = source.indexOf(marker, header.length)

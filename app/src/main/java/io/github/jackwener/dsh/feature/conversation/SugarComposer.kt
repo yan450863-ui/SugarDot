@@ -223,18 +223,11 @@ internal fun SugarComposer(
         modelPicker?.show(keyboardHeight, with(density) { 320.dp.roundToPx() })
         closeEditor()
     }
-    val attachmentPreview = when {
-        state.pending > 0 -> "正在准备附件…"
-        state.components.isNotEmpty() -> state.components.first().label
-        state.files.isNotEmpty() -> state.files.first().name
-        state.images.isNotEmpty() -> "${state.images.size} 张图片"
-        else -> null
-    }
     val images = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
         scope.launch { addImages(context, state, uris); if (uris.isNotEmpty()) state.focusRequest++ }
     }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch { addFile(context, state, uri) }
+        if (uri != null) scope.launch { addFile(context, state, uri); state.focusRequest++ }
     }
     val openImages = { images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     if (stickersOpen) StickerSheet(state) { stickersOpen = false }
@@ -260,7 +253,8 @@ internal fun SugarComposer(
     val stop = running && state.isEmpty && !editingMessage && state.pending == 0
     SugarComposerFrame(
         value = state.editorValue, onChange = { state.editorValue = it }, focusRequest = state.focusRequest,
-        placeholder = placeholder, attachmentPreview = attachmentPreview, menuOpen = attachmentsOpen,
+        placeholder = placeholder, menuOpen = attachmentsOpen,
+        hasAttachments = state.files.isNotEmpty() || state.images.isNotEmpty() || state.components.isNotEmpty(),
         editingMessage = editingMessage, stop = stop, pending = state.pending > 0,
         canSend = !state.isEmpty && !(running && editingMessage) && (remoteLabel != null || !model.retiredRoute),
         onSend = {
@@ -274,7 +268,7 @@ internal fun SugarComposer(
         },
         attachments = {
             state.editing?.let { target ->
-                EditStrip(target, onCancel = { state.editing = null; state.text = "" },
+                EditStrip(target, onCancel = state::cancelEdit,
                     onDropAttachments = { state.editing = target.copy(attachments = emptyList()) })
             }
             if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty()) Row(
@@ -296,7 +290,7 @@ internal fun SugarComposer(
                     DraftComponentTile(part) { state.removeComponent(part) }
                 }
                 state.files.forEach { attachment ->
-                    SugarAttachment(attachment.name, R.drawable.sugar_doc_outline) { state.files.remove(attachment) }
+                    DraftFileTile(attachment.name) { state.files.remove(attachment) }
                 }
             }
             if (!model.retiredRoute && (state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
@@ -363,7 +357,7 @@ internal fun SugarComposerFrame(
     placeholder: String, canSend: Boolean, onSend: () -> Unit,
     leading: @Composable () -> Unit, controls: @Composable () -> Unit,
     readOnly: Boolean = false, menuOpen: Boolean = false,
-    attachmentPreview: String? = null, editingMessage: Boolean = false, stop: Boolean = false,
+    hasAttachments: Boolean = false, editingMessage: Boolean = false, stop: Boolean = false,
     pending: Boolean = false, onStop: () -> Unit = {},
     header: @Composable () -> Unit = {}, attachments: @Composable () -> Unit = {},
     imagesReady: @Composable (Boolean) -> Boolean = { true },
@@ -401,7 +395,8 @@ internal fun SugarComposerFrame(
     }
     // Settle the editor panel against the action row while the IME opens.
     val progress = animateFloatAsState(
-        if (editing || focused || modelPicker?.open == true || modelPicker?.returningToEditor == true) 1f else 0f,
+        if (editing || focused || hasAttachments || pending || editingMessage ||
+            modelPicker?.open == true || modelPicker?.returningToEditor == true) 1f else 0f,
         animationSpec = if (motion) spring(dampingRatio = .9f, stiffness = 440f) else snap(),
         label = "composer-height",
     )
@@ -409,9 +404,7 @@ internal fun SugarComposerFrame(
     // place. Switching at the midpoint made the placeholder visibly jump.
     val compact by remember(progress) { derivedStateOf { progress.value < 0.88f } }
 
-    val preview = remember(value.text, attachmentPreview) {
-        value.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: attachmentPreview
-    }
+    val preview = remember(value.text) { value.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() }
     LaunchedEffect(focusRequest) {
         if (focusRequest != handledFocusRequest) {
             handledFocusRequest = focusRequest
@@ -495,8 +488,7 @@ internal fun SugarComposerFrame(
                             contentAlignment = Alignment.CenterStart) {
                             Text(preview ?: placeholder, style = LocalSkin.current.chatStyle(DshType.chatInput),
                                 color = if (preview == null) colors.labelSecondary else colors.labelPrimary,
-                                maxLines = 1, overflow = if (attachmentPreview != null && value.text.isBlank())
-                                    TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (!compact) trailing()
@@ -733,19 +725,6 @@ private fun SugarPermissionHeader(showPrivacy: Boolean, codex: Boolean, onHelp: 
         TextButton(onClick = onHelp) {
             Text(stringResource(R.string.sugar_learn_more), style = DshType.xxs12m,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun SugarAttachment(label: String, icon: Int, onRemove: () -> Unit) {
-    val colors = Dsh.colors
-    Row(Modifier.widthIn(max = 180.dp).clip(CircleShape).background(colors.floating).padding(start = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        DIcon(icon, size = 16.dp, tint = colors.labelSecondary)
-        Text(label, Modifier.weight(1f, fill = false), style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        IconButton(onRemove, Modifier.size(44.dp)) {
-            DIcon(R.drawable.dsw_close_outline, size = 14.dp, contentDescription = stringResource(R.string.remove_attachment))
         }
     }
 }

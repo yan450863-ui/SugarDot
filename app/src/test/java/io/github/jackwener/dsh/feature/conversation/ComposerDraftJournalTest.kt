@@ -15,6 +15,26 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ComposerDraftJournalTest {
+    @Test fun editingAndRestoringKeepFileReferencesOutOfTheEditor() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val state = ComposerState("sample").apply { text = "请查看" }
+        val file = FileAttachment("报告.pdf", "/storage/emulated/0/项目/attachments/报告.pdf", 123)
+        state.files.add(file)
+        val sent = state.outgoingText(context)
+        assertTrue(sent.contains(file.path))
+        state.clear()
+        state.edit(EditTarget("message", emptyList()), sent)
+        assertEquals("请查看", state.text)
+        assertEquals(file.path, state.files.single().path)
+        assertEquals(sent, state.outgoingText(context))
+        state.cancelEdit()
+        assertTrue(state.isEmpty)
+        state.restoreMessage(sent)
+        assertEquals(sent, state.outgoingText(context))
+        state.files.clear()
+        assertEquals("请查看", state.outgoingText(context))
+    }
+
     @Test fun quoteIsSeparateFromQuestion() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val state = ComposerState("sample").apply { text = "解释一下" }

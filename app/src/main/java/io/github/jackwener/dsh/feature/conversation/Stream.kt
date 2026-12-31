@@ -597,6 +597,7 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
     var menu by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val longPress = actions?.let { { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true } }
+    val prompt = remember(u.text) { messageFiles(u.text) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Box {
             Column(horizontalAlignment = Alignment.End) {
@@ -611,9 +612,13 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                         if (u.files > 0) Tag(stringResource(R.string.files_n, u.files))
                     }
                 }
-                if (u.text.isNotBlank()) {
-                    val shown = if (u.text.startsWith("Explain the selected answer visually in its language. Use the original question and answer below as quoted source material.\n"))
-                        stringResource(R.string.canvas_visualize_request) else u.text
+                prompt.files.forEach { file ->
+                    SentFileCard(file.name, Modifier.widthIn(max = maxW).padding(bottom = 8.dp)
+                        .then(longPress?.let { Modifier.longPress(it) } ?: Modifier))
+                }
+                if (prompt.body.isNotBlank()) {
+                    val shown = if (prompt.body.startsWith("Explain the selected answer visually in its language. Use the original question and answer below as quoted source material.\n"))
+                        stringResource(R.string.canvas_visualize_request) else prompt.body
                     UserBubble(shown, Modifier.widthIn(max = maxW), onLongPress = longPress, onDisclosure = onDisclosure)
                 }
             }
@@ -627,13 +632,13 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                 MenuItem(stringResource(R.string.msg_fork), { menu = false; actions.fork() }, R.drawable.dsw_branch_outline,
                     stringResource(R.string.msg_fork_desc), enabled = actions.enabled)
                 MenuDivider()
-                MenuItem(stringResource(R.string.copy_message), { menu = false; copyText(context, u.text) }, R.drawable.dsw_copy_outline)
+                MenuItem(stringResource(R.string.copy_message), { menu = false; copyText(context, prompt.summary) }, R.drawable.dsw_copy_outline)
             }
         }
         if (!compact) Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(remember(context, u.time) { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(u.time)) },
                 Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = ChatPalette.mutedInk)
-            if (u.text.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, u.text) }, size = 34.dp, iconSize = 15.dp,
+            if (u.text.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, prompt.summary) }, size = 34.dp, iconSize = 15.dp,
                 tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
             if (actions != null) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, size = 34.dp, iconSize = 15.dp,
                 tint = c.labelTertiary, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))
@@ -696,7 +701,8 @@ internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress
 private const val USER_FOLD_LINES = 5
 
 @Composable
-internal fun OutgoingBubble(text: String, failed: Boolean, onDisclosure: () -> Unit = {}, images: Int = 0) {
+internal fun OutgoingBubble(text: String, failed: Boolean, onDisclosure: () -> Unit = {}, images: Int = 0,
+    desktopFiles: List<String>? = null) {
     val label = stringResource(if (failed) R.string.outgoing_failed else R.string.outgoing_sending)
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically) {
@@ -707,9 +713,19 @@ internal fun OutgoingBubble(text: String, failed: Boolean, onDisclosure: () -> U
         Spacer(Modifier.width(8.dp))
         Column(Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.82f).dp), horizontalAlignment = Alignment.End) {
             if (images > 0) Tag(stringResource(R.string.images_n, images), modifier = Modifier.padding(bottom = 4.dp))
-            if (text.isNotBlank()) UserBubble(text, offline = true, onDisclosure = onDisclosure)
+            if (desktopFiles != null) {
+                desktopFiles.forEach { SentFileCard(it, Modifier.padding(bottom = 4.dp), desktop = true) }
+                if (text.isNotBlank()) UserBubble(text, offline = true, onDisclosure = onDisclosure)
+            } else PendingUserContent(text, onDisclosure, offline = true)
         }
     }
+}
+
+@Composable
+private fun PendingUserContent(text: String, onDisclosure: () -> Unit, offline: Boolean = false) {
+    val prompt = remember(text) { messageFiles(text) }
+    prompt.files.forEach { SentFileCard(it.name, Modifier.padding(bottom = 4.dp)) }
+    if (prompt.body.isNotBlank()) UserBubble(prompt.body, offline = offline, onDisclosure = onDisclosure)
 }
 
 /** A message steered into the running turn that dsh has not logged yet: the user bubble, dimmed, with its state. */
@@ -718,7 +734,9 @@ private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).alpha(0.6f), horizontalAlignment = Alignment.End) {
         if (m.images > 0) Tag(stringResource(R.string.images_n, m.images), modifier = Modifier.padding(bottom = 8.dp))
-        if (m.text.isNotBlank()) UserBubble(m.text, Modifier.widthIn(max = maxW), onDisclosure = onDisclosure)
+        Column(Modifier.widthIn(max = maxW), horizontalAlignment = Alignment.End) {
+            PendingUserContent(m.text, onDisclosure)
+        }
         Spacer(Modifier.height(6.dp))
         Tag(stringResource(if (m.messageId == null) R.string.steer_pending else R.string.steer_received), Tone.Neutral)
     }

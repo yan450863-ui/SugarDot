@@ -50,34 +50,55 @@ internal fun DesktopUserBubble(prompt: DesktopPrompt, failed: Boolean? = null) {
     val width = (LocalConfiguration.current.screenWidthDp * .82f).dp
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (failed != null && prompt.body.isBlank()) {
-            OutgoingBubble(prompt.summary, failed)
-        } else {
-            prompt.files.forEach { name -> DesktopAttachmentCard(name, Modifier.widthIn(max = width)) }
-            if (failed != null) OutgoingBubble(prompt.body, failed)
-            else if (prompt.body.isNotBlank()) UserBubble(prompt.body, Modifier.widthIn(max = width), offline = true, onDisclosure = {})
+        if (failed != null) OutgoingBubble(prompt.body, failed, desktopFiles = prompt.files)
+        else {
+            prompt.files.forEach { name -> SentFileCard(name, Modifier.widthIn(max = width), desktop = true) }
+            if (prompt.body.isNotBlank()) UserBubble(prompt.body, Modifier.widthIn(max = width), offline = true, onDisclosure = {})
+        }
+    }
+}
+
+internal fun fileExtensionLabel(name: String) = name.substringAfterLast('.', "").uppercase()
+    .takeIf { it.length in 1..10 && it.all(Char::isLetterOrDigit) }
+
+private fun attachmentIcon(ext: String?) = when (ext) {
+    "ZIP", "TAR", "GZ", "7Z", "RAR" -> R.drawable.dsw_archive_outline
+    "KT", "PY", "JS", "TS", "JSON", "CSS", "HTML", "XML", "SH" -> R.drawable.dsw_code_outline
+    "PNG", "JPG", "JPEG", "GIF", "WEBP", "HEIC" -> R.drawable.sugar_gallery
+    else -> R.drawable.sugar_doc_outline
+}
+
+@Composable
+internal fun DraftFileTile(name: String, enabled: Boolean = true, remove: () -> Unit) {
+    val colors = Dsh.colors
+    val ext = fileExtensionLabel(name)
+    Box(Modifier.size(98.dp).background(colors.bgModule, Radius.lg).border(1.dp, colors.borderL2, Radius.lg)) {
+        Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            DIcon(attachmentIcon(ext), size = 23.dp, tint = colors.link)
+            Text(name, style = DshType.xxs12m, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(ext ?: stringResource(R.string.menu_file), style = DshType.tiny10, color = colors.labelSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.align(Alignment.TopEnd)) {
+            IconBtn(R.drawable.dsw_close_outline, remove, enabled = enabled, size = 38.dp, iconSize = 15.dp,
+                contentDescription = stringResource(R.string.remove_attachment))
         }
     }
 }
 
 @Composable
-private fun DesktopAttachmentCard(name: String, modifier: Modifier) {
+internal fun SentFileCard(name: String, modifier: Modifier, desktop: Boolean = false) {
     val colors = Dsh.colors
-    val ext = name.substringAfterLast('.', "").uppercase().takeIf { it.length in 1..10 && it.all(Char::isLetterOrDigit) }
-    val icon = when (ext) {
-        "ZIP", "TAR", "GZ", "7Z", "RAR" -> R.drawable.dsw_archive_outline
-        "KT", "PY", "JS", "TS", "JSON", "CSS", "HTML", "XML", "SH" -> R.drawable.dsw_code_outline
-        else -> R.drawable.sugar_doc_outline
-    }
+    val ext = fileExtensionLabel(name)
     Row(modifier.widthIn(min = 184.dp).background(colors.bgModule, Radius.lg)
         .border(1.dp, colors.borderL2, Radius.lg).padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).background(colors.link.copy(alpha = .09f), Radius.sm), contentAlignment = Alignment.Center) {
-            DIcon(icon, size = 21.dp, tint = colors.link)
+            DIcon(attachmentIcon(ext), size = 21.dp, tint = colors.link)
         }
         Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = DshType.s14m, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            val label = stringResource(R.string.desktop_referenced_file)
+            val label = stringResource(if (desktop) R.string.desktop_referenced_file else R.string.menu_file)
             Text(if (ext == null) label else "$ext · $label", style = DshType.xxs12, color = colors.labelSecondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -113,7 +134,7 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
                     if (next.text != draft) edit(next.text)
                 }
             }, focusRequest = focusRequest, readOnly = busy, menuOpen = adding || commands.isNotEmpty(),
-            attachmentPreview = fileName, attachments = attachment,
+            hasAttachments = hasFile, attachments = attachment,
             popup = { top -> if (adding) ComposerActionMenu(top, actions) { adding = false } },
             placeholder = stringResource(if (web) R.string.remote_web_send else if (codex) R.string.desktop_codex_hint else R.string.desktop_placeholder),
             canSend = enabled && (draft.isNotBlank() || hasFile) && !((codex || hasFile) && draft.trimStart().startsWith('/')),
