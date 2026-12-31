@@ -263,19 +263,19 @@ class ScreenTools @Inject constructor(
         // Request one real focus transition on this display without changing the draft.
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
             val display = service.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(d) ?: return@withContext false
-            val ctx = service.createDisplayContext(display)
+            val ctx = service.createWindowContext(display, android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
             val wm = ctx.getSystemService(android.view.WindowManager::class.java)
             val anchor = android.view.View(ctx)
             val params = android.view.WindowManager.LayoutParams(1, 1,
                 android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 android.graphics.PixelFormat.TRANSLUCENT)
-            try { wm.addView(anchor, params) } catch (_: android.view.WindowManager.BadTokenException) { return@withContext false }
+            try { wm.addView(anchor, params) } catch (e: android.view.WindowManager.BadTokenException) { android.util.Log.w("DiveEditor", "overlay", e); return@withContext false }
             try {
                 kotlinx.coroutines.withTimeoutOrNull(350) {
                     while (!anchor.hasWindowFocus()) kotlinx.coroutines.delay(20)
                 }
-            } finally { wm.removeViewImmediate(anchor) }
+            } finally { android.util.Log.i("DiveEditor", "anchor focused=${anchor.hasWindowFocus()}"); wm.removeViewImmediate(anchor) }
             true
         }
     }
