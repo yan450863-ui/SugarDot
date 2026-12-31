@@ -9,4 +9,14 @@
     <string name="data_chart_partial">显示 %1$s / %2$s 项</string>
     <string name="data_chart_skipped">跳过 %1$s 行空白或无效数据</string>
     <string name="data_chart_unavailable">图表暂时无法显示</string>
+    <string name="data_table_find">搜索表格</string>
+    <string name="data_table_all">全部列</string>
+    <string name="data_table_sort">排序</string>
+    <string name="data_table_unsorted">未排序</string>
+    <string name="data_table_desc">降序</string>
+    <string name="data_table_asc">升序</string>
+    <string name="data_table_empty">没有匹配的记录</string>
+    <string name="data_table_rows">%1$s 行</string>
+    <string name="data_table_filter">搜索和筛选</string>
+    <string name="data_table_copy">复制表格</string>
 </resources>

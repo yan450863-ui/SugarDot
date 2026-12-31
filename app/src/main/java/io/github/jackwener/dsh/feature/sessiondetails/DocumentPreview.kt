@@ -229,7 +229,7 @@ private fun SheetViewer(sheet: SheetPreview) {
     val c = Dsh.colors
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp)) {
         if (sheet.partial) PreviewWarning("仅预览部分数据，复制和筛选范围限于已加载内容")
-        InteractiveTable(table) { row, column, _ ->
+        InteractiveTable(table, alwaysShowActions = true) { row, column, _ ->
             Text(if (row == 0) table.headings[column] else table.rows[row - 1][column],
                 style = if (row == 0) DshType.xs13m else DshType.xs13, color = c.labelPrimary,
                 maxLines = 4, overflow = TextOverflow.Ellipsis)
