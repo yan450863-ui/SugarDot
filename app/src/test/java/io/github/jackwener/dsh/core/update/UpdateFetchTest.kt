@@ -120,6 +120,44 @@ class UpdateFetchTest {
         }
     }
 
+    private val mirrors = listOf("https://a/x", "https://b/x")
+    private val large = ByteArray(1 shl 20) { (it % 251).toByte() }
+    private val component = ReleaseAsset(large.size.toLong(), Sha256.of(large.inputStream()), mirrors, "bin")
+
+    @Test fun batchUsesFirstCompleteSampleAndReusesHostAcrossFiles() = runBlocking {
+        val next = mirrors.map { "$it.deb" }
+        val files = FakeNet((mirrors + next).associateWith { large })
+        val samples = Collections.synchronizedList(mutableListOf<String>())
+        val net = object : UpdateNet by files {
+            override fun openSample(url: String): RangeBody {
+                samples += url
+                val count = if (url == mirrors.first()) 20 else 65536
+                return RangeBody(0, component.size, ByteArrayInputStream(large, 0, count))
+            }
+        }
+        val downloader = ReleaseDownloader(net, retries = 0)
+        downloader.download(component, tmp.newFolder()) { _, _ -> }
+        downloader.download(component.copy(urls = next), tmp.newFolder()) { _, _ -> }
+        assertTrue(samples.all { it in mirrors })
+        assertEquals(listOf(mirrors.last() to 0L, next.last() to 0L), files.requests)
+    }
+
+    @Test fun slowTransferResumesOnAlternateAndCanReturnIfItFails() = runBlocking {
+        for (offline in listOf(false, true)) {
+            val files = FakeNet(mirrors.associateWith { large }, failing = if (offline) setOf(mirrors.last()) else emptySet())
+            val net = object : UpdateNet by files {
+                override fun openSample(url: String): RangeBody = throw IOException("Range probe unavailable")
+            }
+            var clock = 0L
+            val downloader = ReleaseDownloader(net, retries = 0).apply { nowMs = { clock } }
+            val file = downloader.download(component, tmp.newFolder()) { done, _ -> if (done > 0) clock += 8100 }
+            val expected = mutableListOf(mirrors.first() to 0L, mirrors.last() to 65536L)
+            if (offline) expected += mirrors.first() to 65536L
+            assertEquals(expected, files.requests)
+            assertArrayEquals(large, file.readBytes())
+        }
+    }
+
     private fun downloader(net: UpdateNet) = ApkDownloader(net, retries = 2, backoffMs = { 1 })
 
     @Test fun downloadsAndVerifies() = runBlocking {

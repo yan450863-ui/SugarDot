@@ -237,6 +237,16 @@ class LinuxV2Test {
         }
     }
 
+    @Test fun linuxMirrorOnlyForThePublishedArchive() {
+        val asset = LinuxDependencyDownload.artifactFor(LinuxV2Manifest.ABI)!!
+        val urls = LinuxDependencyDownload.withMirror(asset).urls
+        assertEquals(LinuxV2Manifest.URL, urls.first())
+        assertTrue(urls.last().startsWith("https://atomgit.com/"))
+        assertTrue(urls.last().endsWith("/v4.1.11/" + urls.first().substringAfterLast('/')))
+        val future = asset.copy(sha256 = "a".repeat(64))
+        assertEquals(future, LinuxDependencyDownload.withMirror(future))
+    }
+
     @Test fun arm64OnlyAndSmokeUsesPreExpandedTools() {
         assertNull(LinuxDependencyDownload.artifactFor("x86_64"))
         assertTrue(LinuxDependencyDownload.artifactFor(LinuxV2Manifest.ABI)!!.urls.single().contains("/v4.0.0/DSH-Linux-Dependencies-v2-"))
