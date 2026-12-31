@@ -99,6 +99,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ui.feice.mochi.basic.MochiSlider
+import ui.feice.mochi.basic.MochiSliderDefaults
 import io.github.jackwener.dsh.R
 
 // A small component kit mirroring dsh ui-primitives (Button, Switch, StateDot, DisclosureRow,
@@ -229,6 +231,16 @@ fun DCheckbox(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifi
     val c = Dsh.colors
     Checkbox(checked, onChange, modifier, colors = CheckboxDefaults.colors(
         checkedColor = c.selectionAccent, uncheckedColor = c.labelTertiary, checkmarkColor = c.onSelectionAccent))
+}
+
+@Composable
+internal fun DSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f, enabled: Boolean = true, steps: Int = 0,
+    accent: Color = Dsh.colors.selectionAccent, onValueChangeFinished: (() -> Unit)? = null) {
+    val c = Dsh.colors
+    MochiSlider(value, onValueChange, modifier, enabled = enabled, valueRange = valueRange, steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = MochiSliderDefaults.colors(activeTrack = accent, inactiveTrack = c.borderL3, thumb = Color.White))
 }
 
 enum class DotKind { Done, Warn, Error, Idle, Info }
