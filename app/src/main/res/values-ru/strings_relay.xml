@@ -1,0 +1,10 @@
+<resources>
+    <string name="remote_keep_alive">Оставаться на связи</string>
+    <string name="remote_keep_detail">Разрешите работу в фоне и уведомления о завершении задач и запросах подтверждения в текущем чате.</string>
+    <string name="remote_access">Удалённая работа</string>
+    <string name="remote_relayed">Через защищённый ретранслятор</string>
+    <string name="remote_registered">Зарегистрировано. Приоритет у локальной сети.</string>
+    <string name="remote_registration">Включите удалённый доступ на компьютере для этого устройства и повторно подключитесь в локальной сети.</string>
+    <string name="remote_pending">Требуется подтверждение</string>
+    <string name="remote_finished">Задача в текущем чате завершена</string>
+</resources>

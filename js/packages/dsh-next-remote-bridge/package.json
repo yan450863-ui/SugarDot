@@ -38,6 +38,7 @@
     "locale/*.json",
     "docs/DETAIL.md",
     "transport.js",
+    "relay.js",
     "codex-host.js",
     "desktop-server.js",
     "protect.ps1",

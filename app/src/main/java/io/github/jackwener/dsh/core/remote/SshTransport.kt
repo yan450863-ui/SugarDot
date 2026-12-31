@@ -43,6 +43,8 @@ data class SshTarget(
     val trustedHostKey: String? = null,
     val pairingFingerprint: String? = null,
     val phoneName: String? = null,
+    val relayGrant: String? = null,
+    val onGrant: ((String) -> Unit)? = null,
 ) {
     override fun toString() = "SshTarget($user@$host:$port)" // never the secrets
 }
@@ -109,6 +111,8 @@ class SshConnection private constructor(
     val stdout: InputStream,
     private val stderr: StderrTail,
 ) : Closeable {
+    private var tunnel: RelayTunnel? = null
+    internal val relayed get() = tunnel != null
     val isOpen: Boolean get() = session.isOpen && channel.isOpen
 
     // Windows PowerShell fixes its redirected input code page before processing the first line.
@@ -126,6 +130,7 @@ class SshConnection private constructor(
     val exitStatus: Int? get() = channel.exitStatus
 
     override fun close() {
+        tunnel?.close()
         runCatching { channel.close(true) }
         runCatching { session.close(true) }
         runCatching { client.stop() }
@@ -164,6 +169,25 @@ class SshConnection private constructor(
         }
 
         private fun connect(target: SshTarget, command: String, terminal: Boolean): SshConnection {
+            val grant = target.relayGrant
+            if (grant == null || target.trustedHostKey == null) return direct(target, command, terminal)
+            try {
+                return direct(target, command, terminal)
+            } catch (e: RemoteException) {
+                if (!e.kind.transientLinkError() && e.kind != RemoteException.Kind.HostKeyChanged) throw e
+            }
+            val tunnel = RelayTunnel(grant)
+            try {
+                tunnel.awaitHost()
+                val local = target.copy(host = "127.0.0.1", port = tunnel.port, relayGrant = null)
+                return direct(local, command, terminal).also { it.tunnel = tunnel }
+            } catch (e: Throwable) {
+                tunnel.close()
+                throw e
+            }
+        }
+
+        private fun direct(target: SshTarget, command: String, terminal: Boolean): SshConnection {
             var presented: PublicKey? = null
             val client = SshClient.setUpDefaultClient().apply {
                 keyExchangeFactories = NamedFactory.setUpTransformedFactories(false, SshAlgorithms.kex, ClientBuilder.DH2KEX)
@@ -186,7 +210,7 @@ class SshConnection private constructor(
             try {
                 val identities = target.privateKey?.let { loadKey(it, target.passphrase) }
                 session = try {
-                    client.connect(target.user, RemoteAddress.normalize(target.host), target.port).verify(CONNECT_TIMEOUT).session
+                    client.connect(target.user, RemoteAddress.normalize(target.host), target.port).verify(if (target.relayGrant == null) CONNECT_TIMEOUT else Duration.ofSeconds(2)).session
                 } catch (e: Exception) { throw classifyConnect(e) }
                 target.password?.let(session::addPasswordIdentity)
                 identities?.forEach(session::addPublicKeyIdentity)

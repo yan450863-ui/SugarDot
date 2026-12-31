@@ -20,7 +20,7 @@ try{
   if($LASTEXITCODE){throw 'npm pack failed'}
   tar.exe -xf (Join-Path $Output $pack) -C $plugin --strip-components 1
   if($LASTEXITCODE){throw 'Plugin extraction failed'}
-  foreach($file in 'node_modules/ssh2/package.json','node_modules/qrcode-generator/package.json','codex-host.js','official-cloud.js','model-code.cjs','lan-files.js','lan-jobs.js','lan-recipes.js','collaboration.js','peer-channel.js','client-config.js','protect.ps1','.codex-plugin/plugin.json'){
+  foreach($file in 'node_modules/ssh2/package.json','node_modules/qrcode-generator/package.json','codex-host.js','relay.js','official-cloud.js','model-code.cjs','lan-files.js','lan-jobs.js','lan-recipes.js','collaboration.js','peer-channel.js','client-config.js','protect.ps1','.codex-plugin/plugin.json'){
     if(!(Test-Path (Join-Path $plugin $file))){throw "Missing $file"}
   }
   & $node --input-type=module -e "import { pathToFileURL } from 'node:url';await import(pathToFileURL(process.argv[2]))" check "$plugin/codex-host.js"

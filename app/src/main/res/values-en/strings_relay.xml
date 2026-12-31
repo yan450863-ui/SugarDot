@@ -1,0 +1,10 @@
+<resources>
+    <string name="remote_keep_alive">Keep connected in background</string>
+    <string name="remote_keep_detail">Allow background activity and notifications for task and approval alerts in the current chat.</string>
+    <string name="remote_access">Remote access</string>
+    <string name="remote_relayed">Using encrypted relay</string>
+    <string name="remote_registered">Registered. Local network preferred.</string>
+    <string name="remote_registration">Enable remote access for this device on the computer and reconnect once on the same local network.</string>
+    <string name="remote_pending">Approval required</string>
+    <string name="remote_finished">The task in this chat has ended</string>
+</resources>

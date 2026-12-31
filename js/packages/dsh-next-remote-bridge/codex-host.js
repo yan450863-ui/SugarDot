@@ -11,6 +11,7 @@ import { lanJobs } from './lan-jobs.js'
 import { pairingManager, moveGrants } from './pairing.js'
 import { assistants } from './assistants.js'
 import { executable, sharedAppServer } from './codex.js'
+import { relayListener } from './relay.js'
 import { channelRegistry, lanListener } from './connections.js'
 
 // Keep outstanding requests only for the same paired phone and installation.
@@ -36,11 +37,17 @@ export function sessionPool(manager) {
     clearTimeout(entry.timer)
     signal.addEventListener('abort', () => {
       if (sessions.get(key) !== entry) return
-      entry.timer = setTimeout(() => {
+      const expire = () => {
         if (sessions.get(key) !== entry) return
+        if (entry.desktop.busy()) {
+          entry.timer = setTimeout(expire, 60000)
+          entry.timer.unref()
+          return
+        }
         sessions.delete(key)
         entry.life.abort()
-      }, 300000)
+      }
+      entry.timer = setTimeout(expire, 300000)
       entry.timer.unref()
     }, {once:true})
     return entry.desktop
@@ -60,8 +67,9 @@ export async function installCodex(channel, variables, extra, registry, manager,
       if (!valid() || signal.aborted) throw new Error('Disconnected')
       if (method === 'initialize') {
         initialized = true
-        if (files) return {sugarDotFiles:1}
-        return { sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotMetrics: 1 }
+        const sugarDotRelay = manager.remoteGrant?.(username) ?? ''
+        if (files) return {sugarDotFiles:1, ...(sugarDotRelay && {sugarDotRelay})}
+        return { ...(sugarDotRelay && {sugarDotRelay}), sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotMetrics: 1 }
       }
       if (files) {
         if (!initialized || typeof method !== 'string' || !method.startsWith('lan/')) return {error:'unsupported'}
@@ -279,6 +287,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
   manager.extraRoots = extraRoots
   manager.pool = sessionPool(manager)
   if (background) manager.writerStatus = conflict => process.stdout.write('writer:' + (conflict ? '1' : '0') + '\n')
+  const stopRelay = relayListener(manager, record.privateKey, installCodex, clients, registry)
   const listener = lanListener({ addresses: privateAddresses, changed(address, status) {
       manager.endpoint(address, status)
       state = address ? 'ready' : status?.includes('端口') ? 'busy' : 'offline'
@@ -310,6 +319,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
   async function stop() {
     if (stopping) return
     stopping = true
+    stopRelay()
     desktopLife.abort()
     input?.close()
     if (background) process.stdin.pause()

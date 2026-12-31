@@ -92,6 +92,13 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         }
     }
 
+    internal suspend fun setKeepAlive(id: String, enabled: Boolean) {
+        context.remoteStore.edit { prefs ->
+            val updated = decode(prefs[K.hosts]).map { if (it.id == id) it.copy(keepAlive = enabled) else it }
+            prefs[K.hosts] = json.encodeToString(hostList, updated)
+        }
+    }
+
     fun newId(): String = UUID.randomUUID().toString().take(8)
 
     internal suspend fun saveWeb(host: RemoteHost, web: DshWeb) {
@@ -106,6 +113,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
             if (v == null) return
             if (v.isEmpty()) secrets.clear(host.secretName(kind)) else secrets.write(host.secretName(kind), v)
         }
+        if (!s.password.isNullOrEmpty() || !s.privateKey.isNullOrEmpty()) secrets.clear(host.secretName(RemoteHost.Secret.Relay))
         put(RemoteHost.Secret.Password, s.password)
         put(RemoteHost.Secret.Key, s.privateKey)
         put(RemoteHost.Secret.Passphrase, s.passphrase)
@@ -147,14 +155,24 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
     fun secret(host: RemoteHost, kind: RemoteHost.Secret): String? = secrets.read(host.secretName(kind))
 
     /** The SSH target of [host] with its stored credential. */
-    fun target(host: RemoteHost): SshTarget = SshTarget(
-        host.host, host.port, host.user,
+    fun target(host: RemoteHost): SshTarget {
+        val paired = (host.canRestoreDsh() || host.filesOnly) && !host.shareApiKey && host.hostKey != null
+        val key = host.secretName(RemoteHost.Secret.Relay)
+        val grant = if (paired) secrets.read(key) else null
+        return SshTarget(
+        host = host.host, port = host.port, user = host.user,
+        relayGrant = grant,
+        onGrant = if (!paired) null else { value ->
+            if (value.isEmpty() && grant != null) secrets.clear(key)
+            else if (value != grant && value.matches(Regex("[A-Za-z0-9_-]{43}"))) secrets.write(key, value)
+        },
         password = if (host.auth == RemoteAuth.Password) secret(host, RemoteHost.Secret.Password) else null,
         privateKey = if (host.auth == RemoteAuth.Key) secret(host, RemoteHost.Secret.Key) else null,
         passphrase = if (host.auth == RemoteAuth.Key) secret(host, RemoteHost.Secret.Passphrase) else null,
         trustedHostKey = host.hostKey,
         phoneName = if (host.displayKind == RemoteKind.CodexBridge || host.displayKind == RemoteKind.DshNext) RemotePairing.phoneName() else null,
-    )
+        )
+    }
 
     /** The remote dsh's environment: this phone's DeepSeek API key (when shared), then the user's variables. */
     suspend fun launch(host: RemoteHost, draftEnv: String? = null): RemoteRuntime.Launch {

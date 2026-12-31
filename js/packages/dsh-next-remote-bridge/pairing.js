@@ -55,6 +55,16 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   const filesOnly = user === 'sugardot-files' || workspaceTools
   const coopOnly = user === 'sugardot-coop'
   let devices = record.devices ?? []
+  let remoteChanged
+  const remoteGrant = username => !closed && devices.find(d => d.username === username)?.remoteGrant || undefined
+  function syncRemote() {
+    remoteChanged?.(new Map(devices.filter(d => remoteGrant(d.username)).map(d => [d.username,d.remoteGrant])))
+  }
+  function onRemoteChange(callback) {
+    remoteChanged?.(new Map())
+    remoteChanged = callback
+    syncRemote()
+  }
   let initialized = fixedRoot || configuredRoot || !!record.root || devices.length > 0
   let closed = false
   const connections = new Map()
@@ -151,6 +161,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       allFolders: devices.map(device => device.username).filter(allFolders),
       cooperation: devices.map(device => device.username).filter(canCooperate),
       controls: devices.map(device => device.username).filter(canControl),
+      remote: devices.filter(d => remoteGrant(d.username)).map(d => d.username),
       terminals: devices.map(device => device.username).filter(canTerminal),
       full: devices.map(device => device.username).filter(canFull),
 
@@ -230,6 +241,16 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   function handle(action) {
     if (action === 'ready') return onReady?.()
     if (action === 'refresh') return refresh()
+    if (action.startsWith('remote:')) return enqueue(async () => {
+      const {username, enable, directory} = JSON.parse(action.slice(7))
+      if (closed || !paired(username) || directory !== root || typeof enable !== 'boolean') throw Error('Invalid remote grant')
+      const grant = enable ? remoteGrant(username) || randomBytes(32).toString('base64url') : undefined
+      const updated = devices.map(d => d.username === username ? {...d, remoteGrant:grant} : d)
+      await save(updated, root)
+      devices = updated
+      syncRemote()
+      render(enable ? '已允许远程协作，请让手机在局域网连接一次' : '已关闭远程协作，保留局域网连接')
+    })
     if ((coopOnly || filesOnly) && !action.startsWith('remove:')) return
     if (action.startsWith('files:')) return enqueue(async () => {
       const { username, enable, directory } = JSON.parse(action.slice(6))
@@ -333,6 +354,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
         const updated = devices.filter(item => item.username !== username)
         await save(updated, root)
         devices = updated
+        syncRemote()
         disconnect(username)
         render('已解除配对')
       })
@@ -405,9 +427,10 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return opening
     }
   }
-  return { rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodexAll, canUseCodex, canPreview, canControl, canFull, canUpload,
+  return { remoteGrant, onRemoteChange, rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodexAll, canUseCodex, canPreview, canControl, canFull, canUpload,
     filesOnly, lanEnabled, toolsEnabled, paired, endpoint, connected, showIfNew, get online() { return connections.size }, get root() { return root }, async close() {
     closed = true
+    onRemoteChange(null)
     stopTerminal()
     invite = undefined
     window?.stdin.end()
