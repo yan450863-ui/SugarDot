@@ -159,6 +159,34 @@ async function fixtureStart(signal, onEvent) {
   }
 }
 
+test('desktop permission changes expire phone approvals even after switching back', async t => {
+  const ctrl = new AbortController()
+  t.after(() => ctrl.abort())
+  const id = 'root-thread', replies = []
+  let notify
+  const chat = codexChannel(root, () => true, ctrl.signal, async (signal, event) => {
+    notify = event
+    const rpc = await fixtureStart(signal, event)
+    rpc.shared = true
+    return rpc
+  }, () => true, () => true)
+  const read = () => chat('read', {id, workspace:1, syncPolicy:1})
+  const change = type => notify('thread/settings/updated', {threadId:id, threadSettings:{sandboxPolicy:{type}}})
+  await read()
+  change('workspaceWrite')
+  assert.equal((await chat('send', {id, text:'test', requestId, expectedPolicy:'workspace-write'})).accepted, true)
+  notify('item/commandExecution/requestApproval', {threadId:id, turnId:'turn-1', itemId:'item', command:'git status'},
+    {shared:true, id:1, respond:decision => replies.push(decision)})
+  const key = (await read()).approval.key
+  change('workspaceWrite')
+  assert.equal((await read()).approval.key, key)
+  change('readOnly')
+  assert.deepEqual(replies, ['decline'])
+  assert.equal((await read()).approval, undefined)
+  change('workspaceWrite')
+  assert.equal((await chat('approve', {id, key, decision:'accept'})).error, 'expired')
+})
+
 test('Codex bridge follows DSH access, restore, pagination, and idempotency rules', async () => {
   const controller = new AbortController()
   let allowed = true
