@@ -3,6 +3,7 @@
     <string name="svc_third">第三方</string>
     <string name="svc_models">%1$d 个模型</string>
     <string name="svc_untested">未检测</string>
+    <string name="svc_follow_client">跟随客户端</string>
     <string name="svc_profile">请求头标识</string>
     <string name="svc_custom">自定义 User-Agent 优先</string>
     <string name="svc_unchanged">沿用原请求头</string>

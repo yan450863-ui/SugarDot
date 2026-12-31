@@ -3,6 +3,7 @@
     <string name="svc_third">Third party</string>
     <string name="svc_models">Models · %1$d</string>
     <string name="svc_untested">Not tested</string>
+    <string name="svc_follow_client">Follow client</string>
     <string name="svc_profile">User-Agent profile</string>
     <string name="svc_custom">Custom User-Agent takes priority</string>
     <string name="svc_unchanged">Keep current headers</string>

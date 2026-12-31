@@ -50,31 +50,33 @@ type preferences struct {
 }
 
 type vendor struct {
-	ID            string                               `json:"id"`
-	Name          string                               `json:"name"`
-	Icon          *string                              `json:"icon,omitempty"`
-	IconData      string                               `json:"iconData,omitempty"`
-	Headers       map[string]string                    `json:"headers,omitempty"`
-	Chat          string                               `json:"chat"`
-	Responses     string                               `json:"responses"`
-	Anthropic     string                               `json:"anthropic"`
-	Gemini        string                               `json:"gemini"`
-	Decide        string                               `json:"decide"`
-	ModelsURL     string                               `json:"modelsURL"`
-	MediaAPI      string                               `json:"mediaAPI"`
-	BalanceURL    string                               `json:"balanceURL"`
-	BalancePath   string                               `json:"balancePath"`
-	BalanceMethod string                               `json:"balanceMethod"`
-	MediaURL      string                               `json:"mediaURL"`
-	Models        []string                             `json:"models"`
-	EnabledModels *[]string                            `json:"enabledModels,omitempty"`
-	ModelLimits   map[string]provider.MobileModelLimit `json:"modelLimits,omitempty"`
-	Off           bool                                 `json:"off"`
-	HasKey        bool                                 `json:"hasKey"`
-	ImageModels   []string                             `json:"imageModels"`
-	ManualModels  []string                             `json:"manualModels,omitempty"`
-	MissingModels []string                             `json:"missingModels,omitempty"`
-	Routing       string                               `json:"routing"`
+	MagpieUserAgent *bool                                `json:"magpieUserAgent,omitempty"`
+	OwnClient       bool                                 `json:"ownClient,omitempty"`
+	ID              string                               `json:"id"`
+	Name            string                               `json:"name"`
+	Icon            *string                              `json:"icon,omitempty"`
+	IconData        string                               `json:"iconData,omitempty"`
+	Headers         map[string]string                    `json:"headers,omitempty"`
+	Chat            string                               `json:"chat"`
+	Responses       string                               `json:"responses"`
+	Anthropic       string                               `json:"anthropic"`
+	Gemini          string                               `json:"gemini"`
+	Decide          string                               `json:"decide"`
+	ModelsURL       string                               `json:"modelsURL"`
+	MediaAPI        string                               `json:"mediaAPI"`
+	BalanceURL      string                               `json:"balanceURL"`
+	BalancePath     string                               `json:"balancePath"`
+	BalanceMethod   string                               `json:"balanceMethod"`
+	MediaURL        string                               `json:"mediaURL"`
+	Models          []string                             `json:"models"`
+	EnabledModels   *[]string                            `json:"enabledModels,omitempty"`
+	ModelLimits     map[string]provider.MobileModelLimit `json:"modelLimits,omitempty"`
+	Off             bool                                 `json:"off"`
+	HasKey          bool                                 `json:"hasKey"`
+	ImageModels     []string                             `json:"imageModels"`
+	ManualModels    []string                             `json:"manualModels,omitempty"`
+	MissingModels   []string                             `json:"missingModels,omitempty"`
+	Routing         string                               `json:"routing"`
 	// Plugin is set for a provider a plugin signs in to: its models come
 	// from the plugin, so the phone doesn't offer its HTTP fields.
 	Plugin  bool               `json:"plugin,omitempty"`

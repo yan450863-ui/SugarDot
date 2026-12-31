@@ -46,6 +46,7 @@ internal fun RequestPluginDialogs(vm: RequestPlugins) {
             Text(stringResource(R.string.mp_trust), style = DshType.xs13)
             if (importing) {
                 Text(stringResource(R.string.mp_review), style = DshType.s14m)
+                if (item.options != "{}") DInput(item.options, {}, singleLine = false, maxLines = 5, enabled = false)
             } else {
                 Text(stringResource(if (item.enabled) R.string.enabled else R.string.ext_status_disabled) + " · JSON", style = DshType.s14m)
                 DInput(options, { options = it }, singleLine = false, minLines = 2, maxLines = 8,

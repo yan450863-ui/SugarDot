@@ -3,6 +3,7 @@
     <string name="svc_third">Сторонние</string>
     <string name="svc_models">Модели · %1$d</string>
     <string name="svc_untested">Не проверено</string>
+    <string name="svc_follow_client">Как у клиента</string>
     <string name="svc_profile">Профиль User-Agent</string>
     <string name="svc_custom">Свой User-Agent имеет приоритет</string>
     <string name="svc_unchanged">Сохранить заголовки</string>
