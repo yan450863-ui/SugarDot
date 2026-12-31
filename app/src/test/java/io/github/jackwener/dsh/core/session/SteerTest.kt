@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.core.session
 import io.github.jackwener.dsh.core.engine.RpcJson
 import io.github.jackwener.dsh.core.ecosystem.JianSpace
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,6 +25,33 @@ class SteerTest {
     )
 
     private fun SessionLive.log(e: LoggedEvent) = copy(events = events + e).withLogged(e)
+
+    @Test fun onlyUnclaimedAcceptedSteerBridgesAnErrorIdle() {
+        val pending = SessionLive("s", events = running, running = true).withSteer(SteerMessage("x", "continue"))
+        val end = ev(3, "turn/end", """{"turn":1,"reason":{"kind":"error"}}""")
+        val failed = pending.log(end)
+        assertTrue(!failed.awaitingSteerRecovery())
+        val accepted = failed.steerAccepted("x", "m4")
+        assertTrue(accepted.awaitingSteerRecovery())
+        assertTrue(!accepted.log(user(4, "continue")).awaitingSteerRecovery())
+        assertTrue(!accepted.log(ev(4, "turn/start", """{"turn":2}""")).awaitingSteerRecovery())
+    }
+
+    @Test fun lostReceiptNeverReplaysLoggedOrUnconfirmedInput() {
+        val pending = SessionLive("s", events = running + user(3, "continue"), running = true)
+            .withSteer(SteerMessage("l1", "continue"))
+        val flow = MutableStateFlow(pending.log(user(4, "continue")))
+        assertTrue(!flow.retryRefusedSteer("l1", afterSeq = 3, uncertain = true))
+        assertTrue(flow.value.steers.isEmpty() && flow.value.queue.isEmpty())
+        assertNull(flow.value.restoredDraft)
+        flow.value = pending.copy(running = false)
+        assertTrue(!flow.retryRefusedSteer("l1", afterSeq = 3, uncertain = true))
+        assertEquals("continue", flow.value.restoredDraft)
+        flow.value = pending.steerAccepted("l1", "m5")
+        assertTrue(!flow.retryRefusedSteer("l1"))
+        assertEquals("m5", flow.value.steers.single().messageId)
+        assertTrue(flow.value.queue.isEmpty())
+    }
 
     @Test fun `a steer shows at once and is replaced by its logged message, not shown twice`() {
         var live = SessionLive("s", events = running, running = true).withSteer(SteerMessage("l1", "STEERTEST: also tell me the battery level."))

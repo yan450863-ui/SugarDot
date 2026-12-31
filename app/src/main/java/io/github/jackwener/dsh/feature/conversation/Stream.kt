@@ -377,7 +377,7 @@ internal fun ChatStream(
                         }
                     }
                     is ConversationRow.Footer -> {
-                        TurnFooter(turn, rowActions, readAloud)
+                        if (turn.status != TurnStatus.Steered || !live.running) TurnFooter(turn, rowActions, readAloud)
                         if (turn.key == planCardTurn && turn.status != TurnStatus.Running) planCard?.invoke()
                     }
                 }
@@ -558,7 +558,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
     }
     val headline = if (turn.status == TurnStatus.Running && commandCount > 0)
         stringResource(R.string.commands_running, commandCount) else stringResource(label)
-    val duration = turn.endTime?.takeIf { turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
+    val duration = turn.endTime?.takeIf { turn.status != TurnStatus.Steered && turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
     val muted = ChatPalette.processInk
     val details = counts.filterKeys { turn.status != TurnStatus.Running || it != ProcessKind.Command }
         .map { (kind, count) -> stringResource(kind.label) + "\u00a0" + count }.joinToString(" · ")
@@ -712,7 +712,7 @@ private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
         if (m.images > 0) Tag(stringResource(R.string.images_n, m.images), modifier = Modifier.padding(bottom = 8.dp))
         if (m.text.isNotBlank()) UserBubble(m.text, Modifier.widthIn(max = maxW), onDisclosure = onDisclosure)
         Spacer(Modifier.height(6.dp))
-        Tag(stringResource(R.string.steer_pending), Tone.Neutral)
+        Tag(stringResource(if (m.messageId == null) R.string.steer_pending else R.string.steer_received), Tone.Neutral)
     }
 }
 

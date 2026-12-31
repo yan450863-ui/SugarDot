@@ -144,7 +144,10 @@
     <string name="turn_done">Completed</string>
     <string name="turn_failed">This turn failed</string>
     <string name="turn_stopped">Stopped</string>
-    <string name="turn_steered">Before your message</string>
+    <string name="turn_steered">Task progress</string>
+    <string name="steer_received">Update received for the next step</string>
+    <string name="tool_linux_output">Read job output</string>
+    <string name="steer_resumed">Previous request failed. Continuing with your update.</string>
     <string name="stopped">Stopped</string>
     <string name="turn_error_title">This turn failed</string>
     <string name="net_title">Can\'t reach the model service</string>
