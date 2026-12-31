@@ -181,7 +181,7 @@ internal fun ExtensionActions(vm: ExtensionsViewModel = hiltViewModel()) {
             SettingsCard {
                 SettingsRow(stringResource(R.string.ext_skills_import), "SKILL.md · ZIP · .skill", divider = false,
                     leading = { SettingsRowIcon(R.drawable.dsw_skill_outline) }, onClick = { menu = null; pickSkill.launch(arrayOf("*/*")) })
-                SettingsRow("安装本地插件",
+                SettingsRow("安装本地插件", stringResource(R.string.mp_import_hint),
                     leading = { SettingsRowIcon(R.drawable.dsw_folder_open_outline) }, onClick = { menu = null; pickPlugin.launch(arrayOf("*/*")) })
                 SettingsRow("从链接导入技能",
                     leading = { SettingsRowIcon(R.drawable.dsw_link_outline) }, onClick = { menu = ExtMenu.SkillLink })

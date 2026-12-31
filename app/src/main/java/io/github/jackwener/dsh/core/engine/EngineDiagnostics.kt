@@ -1,31 +1,25 @@
 package io.github.jackwener.dsh.core.engine
 
-import io.github.jackwener.dsh.core.diagnostics.Redactor
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import io.github.jackwener.dsh.core.diagnostics.DiagnosticsReport
+import io.github.jackwener.dsh.core.diagnostics.Redactor
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Crash evidence for the `:engine` process (review §12):
- *  - `files/logs/engine.log` is Node's stderr for the current run; each start rotates the previous
- *    runs to `engine.log.1` … `engine.log.3` (oldest dropped), so the log of a crashed run survives.
- *  - On every `:main` start and after each unexpected engine exit, [collectExitInfo] reads
- *    ActivityManager#getHistoricalProcessExitReasons for `:engine` (Android 11+) and stores each new
- *    record as `exit-<time>.txt`; for REASON_CRASH_NATIVE the tombstone (protobuf, Android 12+) is
- *    saved raw as `tombstone-<time>.pb` (decode with `pbtombstone` / ndk-stack) and its readable
- *    strings (cause, abort message, frames) are appended to the text record. The last 3 are kept.
- * Doctor / About shows the latest record and the log tail.
- */
+/** Local crash evidence for the main and engine processes. Only engine failures affect recovery. */
 object EngineDiagnostics {
     private const val TAG = "EngineDiagnostics"
     private const val KEEP_LOGS = 3
-    private const val KEEP_EXITS = 3
+    internal const val DAY_MS = 24 * 60 * 60_000L
+    private const val REPORT_LIMIT = 256_000
+    private val evidence = Regex("""(?:app-)?(exit|logcat|tombstone|errors)-(\d+)\.(?:txt|pb)""")
+    private val logTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).withZone(java.time.ZoneOffset.UTC)
 
     fun logsDir(context: Context) = File(context.filesDir, "logs").apply { mkdirs() }
     fun currentLog(context: Context) = File(logsDir(context), "engine.log")
@@ -33,94 +27,135 @@ object EngineDiagnostics {
     /** Runs in `:engine` before Node starts: engine.log → .1 → .2 → .3. Returns the fresh log file. */
     fun rotateLogs(context: Context): File {
         val dir = logsDir(context)
+        val previous = currentLog(context)
+        if (previous.isFile && previous.lastModified() >= System.currentTimeMillis() - DAY_MS) {
+            val errors = DiagnosticsReport.errorLines(EngineRunJournal.readTail(previous, 20_000))
+            if (errors.isNotEmpty()) runCatching { File(dir, "errors-${previous.lastModified()}.txt").writeText(errors.joinToString("\n")) }
+        }
         File(dir, "engine.log.$KEEP_LOGS").delete()
         for (i in KEEP_LOGS - 1 downTo 1) File(dir, "engine.log.$i").takeIf { it.exists() }?.renameTo(File(dir, "engine.log.${i + 1}"))
-        currentLog(context).takeIf { it.exists() }?.renameTo(File(dir, "engine.log.1"))
-        return currentLog(context)
+        if (previous.exists()) previous.renameTo(File(dir, "engine.log.1"))
+        return previous
     }
 
     /** Tail of the newest non-empty engine log (current run, else the previous one). */
     fun logTail(context: Context, chars: Int): String? = runCatching {
         listOf(currentLog(context), File(logsDir(context), "engine.log.1"))
-            .firstOrNull { it.exists() && it.length() > 0 }?.readText()?.let { Redactor.redactTail(it, chars) }?.trim()?.takeIf { it.isNotBlank() }
+            .firstOrNull { it.lastModified() >= System.currentTimeMillis() - DAY_MS && it.length() > 0 }?.readText()?.let { Redactor.redactTail(it, chars) }?.trim()?.takeIf { it.isNotBlank() }
     }.getOrNull()
+
+    // Rotation on restart moves the log that explains the interruption into engine.log.1.
+    internal fun exportLogs(context: Context, bytesPerRun: Int): String {
+        val dir = logsDir(context)
+        val since = System.currentTimeMillis() - DAY_MS
+        val logs = listOf("engine.log", "engine.log.1").mapNotNull { name ->
+            val file = File(dir, name)
+            if (file.lastModified() < since) return@mapNotNull null
+            val tail = EngineRunJournal.readTail(file, bytesPerRun) ?: return@mapNotNull null
+            "$name (modified ${java.time.Instant.ofEpochMilli(file.lastModified())})\n$tail"
+        }.joinToString("\n\n")
+        val errors = savedFiles(dir, since, "errors").asSequence().map { (file, at) ->
+            "engine errors ${java.time.Instant.ofEpochMilli(at)}\n${file.readText()}"
+        }
+        return listOf(logs, bounded(errors)).filter { it.isNotEmpty() }.joinToString("\n\n")
+    }
 
     data class ExitRecord(val time: Long, val summary: String, val file: File)
 
     /** Newest saved exit records first. */
     fun exitRecords(context: Context): List<ExitRecord> =
-        logsDir(context).listFiles { f -> f.name.startsWith("exit-") && f.name.endsWith(".txt") }.orEmpty()
-            .sortedByDescending { it.name }
-            .map { f -> ExitRecord(f.name.removePrefix("exit-").removeSuffix(".txt").toLongOrNull() ?: f.lastModified(), f.useLines { it.firstOrNull() } ?: "", f) }
+        savedFiles(logsDir(context), System.currentTimeMillis() - DAY_MS, "exit")
+            .filter { (file, _) -> file.name.startsWith("exit-") }
+            .mapNotNull { (file, at) -> runCatching { ExitRecord(at, file.useLines { it.firstOrNull() }.orEmpty(), file) }.getOrNull() }
 
-    /** Read on explicit export only; never add UI exits to the engine's recovery history. */
-    @androidx.annotation.RequiresApi(30)
-    internal fun appExitReport(context: Context): String? = runCatching {
-        val main = context.packageName
-        val engine = "$main:engine"
-        val manager = context.getSystemService(ActivityManager::class.java)
-        val exits = manager.getHistoricalProcessExitReasons(main, 0, 32)
-        val mainExits = exits.filter { it.processName == main }.take(KEEP_EXITS)
-        val engineExits = exits.filter { it.processName == engine }.take(KEEP_EXITS)
-        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US)
-        val crash = mainExits.firstOrNull { it.reason == ApplicationExitInfo.REASON_CRASH }
-        buildString {
-            listOf(main to mainExits, engine to engineExits).forEach { (process, records) ->
-                appendLine(process)
-                if (records.isEmpty()) appendLine("  (no recorded exits)")
-                records.forEach { info ->
-                    appendLine("  ${time.format(Date(info.timestamp))}  ${reasonName(info.reason)} " +
-                        "(reason=${info.reason}, status=${info.status}, pid=${info.pid}, importance=${info.importance})")
-                    info.description?.takeIf { it.isNotBlank() }?.let {
-                        appendLine("    " + Redactor.redact(it).take(300))
-                    }
-                }
+    // An engine-only exit may be unrelated to a stale running flag from the previous app process.
+    internal data class MainExit(val time: Long, val code: String)
+
+    internal fun lastMainExit(context: Context): MainExit? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return runCatching {
+            val main = context.packageName
+            val exit = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(main, 0, 32)
+                .firstOrNull { it.processName == main } ?: return@runCatching null
+            when (exit.reason) {
+                ApplicationExitInfo.REASON_PERMISSION_CHANGE, ApplicationExitInfo.REASON_PACKAGE_UPDATED ->
+                    MainExit(exit.timestamp, reasonName(exit.reason))
+                else -> null
             }
-            if (crash != null) {
-                appendLine("Main process Java crash (pid=${crash.pid}):")
-                val stack = mainCrashLog(crash.pid, main)
-                appendLine(stack.ifEmpty { "  (no matching crash stack available)" })
-            }
+        }.getOrNull()
+    }
+
+    @Synchronized internal fun appExitReport(context: Context): String {
+        collectExitInfo(context)
+        val dir = logsDir(context)
+        val since = System.currentTimeMillis() - DAY_MS
+        val records = savedFiles(dir, since, "exit").asSequence().map { (file, _) ->
+            val process = if (file.name.startsWith("app-")) context.packageName else context.packageName + ":engine"
+            "$process\n" + file.readText()
         }
-    }.onFailure { Log.w(TAG, "app exit report unavailable", it) }.getOrNull()
+        val errors = File(dir, "system-errors.txt")
+        return buildString {
+            appendLine("Last 24 hours · ${java.time.ZoneId.systemDefault()}")
+            appendLine(bounded(records).ifEmpty { if (Build.VERSION.SDK_INT < 30) "(exit history requires Android 11)" else "(no recorded abnormal exits)" })
+            if (errors.isFile) append("\n== App logcat errors (UTC) ==\n").append(errors.readText())
+        }
+    }
 
-    private fun mainCrashLog(pid: Int, processName: String): String = runCatching {
-        val process = ProcessBuilder("logcat", "-b", "crash", "-d", "-t", "400", "-v", "threadtime", "AndroidRuntime:E", "*:S")
-            .redirectErrorStream(true).start()
-        val raw = process.inputStream.bufferedReader().use { it.readText() }
-        process.waitFor()
-        val crash = filterLogcatForPid(raw, pid, 400).substringAfterLast("FATAL EXCEPTION:", "")
-        val processHeader = "Process: $processName, PID: $pid"
-        if (crash.lineSequence().drop(1).firstOrNull()?.substringAfter("AndroidRuntime:")?.trim() != processHeader) ""
-        else Redactor.redact("FATAL EXCEPTION:$crash").lineSequence().take(48).joinToString("\n") { it.take(400) }
+    private fun bounded(entries: Sequence<String>) = buildString {
+        for (entry in entries) {
+            if (length + entry.length > REPORT_LIMIT) {
+                appendLine("[older details omitted]")
+                break
+            }
+            appendLine(entry.trimEnd()).appendLine()
+        }
+    }.trimEnd()
+
+    // Read only this app's error/fatal messages. Android may already have discarded older lines.
+    private fun systemErrors(): String = runCatching {
+        val process = ProcessBuilder("logcat", "-b", "crash", "-b", "main", "-b", "system", "-d", "-t", "800",
+            "--uid=${android.os.Process.myUid()}", "-v", "threadtime,year", "*:E")
+            .apply { environment()["TZ"] = "UTC" }.redirectErrorStream(true).start()
+        process.inputStream.bufferedReader().use { it.readText() }.also { process.waitFor() }
     }.getOrDefault("")
 
-    /**
-     * Imports `:engine` exit reasons recorded by the system since the last call. Safe to call from
-     * any thread. Returns how many of them were native crashes (SIGSEGV / SIGBUS / SIGILL: what a
-     * V8 JIT fault looks like, #66).
-     */
-    @Synchronized fun collectExitInfo(context: Context): Int {
-        if (Build.VERSION.SDK_INT < 30) return 0
-        return runCatching {
-            val am = context.getSystemService(ActivityManager::class.java)
-            val dir = logsDir(context)
-            val marker = File(dir, ".exit-seen")
-            val seen = marker.takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: 0L
-            val engine = context.packageName + ":engine"
-            val fresh = am.getHistoricalProcessExitReasons(context.packageName, 0, 16)
-                .filter { it.processName == engine && it.timestamp > seen }
-                .sortedBy { it.timestamp }
-            val crashes = fresh.filter { save(dir, it) && isNativeCrash(it.reason, it.status) }.map { it.timestamp }
-            if (crashes.isNotEmpty()) {
-                val times = mergeCrashTimes(readCrashTimes(dir), crashes)
-                File(dir, ".native-crashes").writeText(times.joinToString("\n"))
-            }
-            fresh.maxOfOrNull { it.timestamp }?.let { marker.writeText(it.toString()) }
-            prune(dir)
-            crashes.size
-        }.onFailure { Log.w(TAG, "exit info unavailable", it) }.getOrDefault(0)
+    internal fun updateErrors(dir: File, raw: String, since: Long): String {
+        val file = File(dir, "system-errors.txt")
+        val cutoff = logTime.format(java.time.Instant.ofEpochMilli(since))
+        val old = if (file.isFile) file.readLines() else emptyList()
+        val fresh = raw.lineSequence().filter { it.length > 23 && it[4] == '-' && it.take(23) >= cutoff }
+            .map { Redactor.redact(it).take(1200) }.toList()
+        val lines = (old.filter { it.take(23) >= cutoff } + fresh).distinct().sortedBy { it.take(23) }.takeLast(800)
+        if (lines.isEmpty()) file.delete() else if (lines != old) file.writeText(lines.joinToString("\n"))
+        return lines.joinToString("\n")
     }
+
+    @Synchronized fun collectExitInfo(context: Context): Int = runCatching {
+        val dir = logsDir(context)
+        val since = System.currentTimeMillis() - DAY_MS
+        EngineRunJournal.prune(context, since)
+        val errors = updateErrors(dir, systemErrors(), since)
+        if (Build.VERSION.SDK_INT < 30) {
+            prune(dir, since)
+            return@runCatching 0
+        }
+        val main = context.packageName
+        val history = runCatching {
+            context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(main, 0, 64)
+        }.getOrDefault(emptyList())
+        val crashes = mutableListOf<Long>()
+        for (info in history) {
+            val engine = info.processName == "$main:engine"
+            if ((!engine && info.processName != main) || info.timestamp < since) continue
+            if (save(dir, info, engine, errors) && engine && isNativeCrash(info.reason, info.status)) crashes += info.timestamp
+        }
+        prune(dir, since)
+        if (crashes.isNotEmpty()) {
+            val times = mergeCrashTimes(readCrashTimes(dir), crashes)
+            File(dir, ".native-crashes").writeText(times.joinToString("\n"))
+        }
+        crashes.size
+    }.onFailure { Log.w(TAG, "exit info unavailable", it) }.getOrDefault(0)
 
     // A doctor or application startup can import exits before the engine death callback (#66).
     private fun readCrashTimes(dir: File) = runCatching {
@@ -138,77 +173,80 @@ object EngineDiagnostics {
     internal fun isNativeCrash(reason: Int, status: Int) =
         reason == ApplicationExitInfo.REASON_SIGNALED && status in setOf(4, 7, 11) || reason == ApplicationExitInfo.REASON_CRASH_NATIVE
 
-    /** Writes the record of one exit; false for exits that are not crashes (nothing written). */
+    /** Keep system exits for diagnosis. Only native crashes count toward compatibility mode. */
     @androidx.annotation.RequiresApi(30)
-    private fun save(dir: File, info: ApplicationExitInfo): Boolean {
+    private fun save(dir: File, info: ApplicationExitInfo, engine: Boolean, errors: String): Boolean {
         val ts = info.timestamp
+        val prefix = if (engine) "" else "app-"
+        val record = File(dir, "${prefix}exit-$ts.txt")
+        if (record.exists()) return false
         val reason = reasonName(info.reason)
         // User/app-initiated exits (our own idle shutdown kills the process) are not crashes.
         if (info.reason == ApplicationExitInfo.REASON_EXIT_SELF && info.status == 0) return false
         if (info.reason == ApplicationExitInfo.REASON_USER_REQUESTED) return false
         // EngineService kills its own process after Node exits normally; it leaves this marker first.
-        File(dir, ".clean-${info.pid}").let { if (it.exists()) { it.delete(); return false } }
-        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(ts))
+        if (engine && kotlin.math.abs(File(dir, ".clean-${info.pid}").lastModified() - ts) < 60_000L) return false
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date(ts))
         val text = StringBuilder()
         text.append("$time  $reason").append(if (info.reason == ApplicationExitInfo.REASON_SIGNALED || info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) " (signal ${info.status})" else " (status ${info.status})")
         info.description?.let { text.append(" — ").append(it) }
         text.append('\n')
-        text.append("pid=${info.pid} importance=${info.importance} pss=${info.pss}kB rss=${info.rss}kB\n")
+        text.append("reason=${info.reason} pid=${info.pid} importance=${info.importance} pss=${info.pss}kB rss=${info.rss}kB\n")
         val trace = runCatching { info.traceInputStream?.use { it.readBytes() } }.getOrNull()
         if (trace != null && trace.isNotEmpty()) {
             if (info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
-                File(dir, "tombstone-$ts.pb").writeBytes(trace)
-                text.append("\ntombstone-$ts.pb (protobuf; decode with pbtombstone or ndk-stack). Readable strings:\n")
+                if (engine && trace.size <= 2_000_000) File(dir, "tombstone-$ts.pb").writeBytes(trace)
+                text.append("\nNative trace (readable strings):\n")
                 printableStrings(trace).take(120).forEach { text.append(it).append('\n') }
             } else {
                 text.append('\n').append(Redactor.redact(String(trace, Charsets.UTF_8)).take(64_000))
             }
         }
-        if (trace == null || trace.isEmpty()) {
-            // A SIGSEGV that never reached the tombstone writer leaves nothing to decode (#66):
-            // the threadtime crash/main buffers are then the only evidence of where it died.
-            val crashLog = Redactor.redact(crashSlice(info.pid))
-            if (crashLog.isEmpty()) {
-                text.append("\nno system trace and no logcat lines for pid ").append(info.pid).append('\n')
-            } else {
-                File(dir, "logcat-$ts.txt").writeText(crashLog)
-                text.append("\nno system trace; logcat-$ts.txt:")
-                crashLog.lineSequence().take(20).forEach { text.append("\n  ").append(it) }
-                text.append('\n')
-            }
-        }
-        val safeText = Redactor.redact(text.toString())
-        File(dir, "exit-$ts.txt").writeText(safeText)
-        Log.w(TAG, "engine exit recorded: " + safeText.lineSequence().first())
+        val start = logTime.format(java.time.Instant.ofEpochMilli(ts - 60_000))
+        val end = logTime.format(java.time.Instant.ofEpochMilli(ts + 1000))
+        val slice = filterLogcatForPid(errors, info.pid, 48).lineSequence()
+            .filter { it.take(23) in start..end }.joinToString("\n")
+        if (slice.isNotEmpty()) text.append("\nlogcat (E/F, UTC):\n").append(slice)
+        val safeText = Redactor.redact(text.toString()).take(80_000)
+        record.writeText(safeText)
         return true
     }
-
-
-    /** `logcat -d` crash + main buffers, filtered to one (already dead) pid. Best effort, bounded. */
-    private fun crashSlice(pid: Int): String = runCatching {
-        val process = ProcessBuilder("logcat", "-b", "crash", "-b", "main", "-d", "-v", "threadtime")
-            .redirectErrorStream(true).start()
-        val raw = process.inputStream.bufferedReader().use { it.readText() }
-        process.waitFor()
-        filterLogcatForPid(raw, pid)
-    }.onFailure { Log.w(TAG, "logcat slice unavailable", it) }.getOrDefault("")
 
     /**
      * The lines `logcat -v threadtime` logged for [pid], last [maxLines] kept. threadtime is
      * `MM-DD HH:MM:SS.mmm PID TID LEVEL TAG: message`, so the third whitespace-separated column is
-     * the pid; `--pid` cannot be used because the process is already gone by the time we read.
+     * the pid unless a timezone offset is present.
      */
     internal fun filterLogcatForPid(raw: String, pid: Int, maxLines: Int = 200): String =
         raw.lineSequence()
-            .filter { line -> line.trim().split(WHITESPACE).getOrNull(2) == pid.toString() }
+            .filter { line ->
+                val columns = line.trim().split(WHITESPACE, limit = 5)
+                val third = columns.getOrNull(2)
+                val hasZone = third?.startsWith('+') == true || third?.startsWith('-') == true
+                columns.getOrNull(if (hasZone) 3 else 2) == pid.toString()
+            }
             .toList().takeLast(maxLines).joinToString("\n")
 
     private val WHITESPACE = Regex("\\s+")
 
-    private fun prune(dir: File) {
-        listOf("exit-" to ".txt", "tombstone-" to ".pb", "logcat-" to ".txt").forEach { (prefix, suffix) ->
-            dir.listFiles { f -> f.name.startsWith(prefix) && f.name.endsWith(suffix) }.orEmpty()
-                .sortedByDescending { it.name }.drop(KEEP_EXITS).forEach { it.delete() }
+    private fun savedFiles(dir: File, since: Long, kind: String) = dir.listFiles().orEmpty().mapNotNull { file ->
+        val match = evidence.matchEntire(file.name) ?: return@mapNotNull null
+        val at = match.groupValues[2].toLongOrNull() ?: return@mapNotNull null
+        if (match.groupValues[1] == kind && at >= since) file to at else null
+    }.sortedByDescending { it.second }
+
+    internal fun prune(dir: File, since: Long) {
+        val files = dir.listFiles().orEmpty()
+        for (file in files) {
+            val at = evidence.matchEntire(file.name)?.groupValues?.get(2)?.toLongOrNull()
+                ?: if (file.name.startsWith("engine.log.") || file.name.startsWith(".clean-")) file.lastModified() else continue
+            if (at < since) file.delete()
+        }
+        // Binary traces are optional and can dwarf all text evidence in a crash loop.
+        var bytes = 0L
+        for (file in files.filter { it.name.startsWith("tombstone-") && it.extension == "pb" }.sortedByDescending { it.name }) {
+            bytes += file.length()
+            if (bytes > 16L * 1024 * 1024) file.delete()
         }
     }
 
@@ -236,6 +274,7 @@ object EngineDiagnostics {
         ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
         ApplicationExitInfo.REASON_OTHER -> "OTHER"
         ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "PACKAGE_UPDATED"
         ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
         ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
         ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"

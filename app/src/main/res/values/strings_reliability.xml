@@ -4,7 +4,10 @@
     <string name="allow_external_apps_desc">其他 App 可以通过 RUN_TASK 让 SugarDot 执行任务（不附带屏幕内容）。默认关闭。</string>
     <string name="external_refused">%1$s 请求 SugarDot 执行任务，已拒绝。可在 设置 → 通用 → 允许其他 App 调用 中开启。</string>
     <string name="external_unknown_app">其他 App</string>
-    <string name="err_interrupted_previous">上次运行时 App 被系统结束，本轮已中断。点“继续”接着做。</string>
+    <string name="err_interrupted_previous">上次运行中断，原因尚未确认。请核对已执行的操作，再点“重试”。</string>
+    <string name="err_interrupted_update">应用更新中断了本轮任务。请核对已执行的操作，再点“重试”。</string>
+    <string name="turn_view_details">查看详情</string>
+    <string name="diag_download_error">无法写入下载目录，请检查剩余空间后重试。</string>
     <string name="err_engine_crash_loop">智能体引擎连续崩溃，已暂停自动恢复。点「继续」重试，或在「设置 → 关于 → 生成诊断报告」查看崩溃记录。</string>
     <string name="engine_recovering">引擎意外退出，正在自动重启并继续……</string>
     <string name="err_bg_start">系统不允许在后台启动引擎（通常是电池优化被重新开启）。已发通知，点它即可执行。</string>
@@ -12,6 +15,7 @@
     <string name="deferred_text">系统阻止了后台启动，点一下由你来启动这次自动化。授予“不受电池优化限制”可避免这种情况。</string>
     <string name="ime_label">SugarDot 输入法</string>
     <string name="ime_bar">SugarDot 输入法（供智能体输入文字）· 点此切回你的键盘</string>
-    <string name="engine_last_exit">上次引擎异常退出</string>
+    <string name="engine_last_exit">最近一次引擎退出记录</string>
+    <string name="err_interrupted_permission">Android 因权限变更结束了应用进程。请核对已执行的操作，再点“重试”。</string>
     <string name="err_open_doctor">前往「关于」</string>
 </resources>

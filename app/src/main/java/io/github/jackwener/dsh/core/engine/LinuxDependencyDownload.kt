@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.core.engine
 
 import android.content.Context
 import io.github.jackwener.dsh.BuildConfig
+import io.github.jackwener.dsh.core.update.ATOM_ASSETS
 import io.github.jackwener.dsh.core.update.AllSourcesFailed
 import io.github.jackwener.dsh.core.update.DigestMismatch
 import io.github.jackwener.dsh.core.update.HttpUpdateNet
@@ -12,7 +13,7 @@ import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.IOException
 
-/** The optional extension has its own release cadence. Never follow the latest APK release. */
+/** The independent Linux channel takes precedence over the signed snapshot in an app release. */
 internal object LinuxDependencyDownload {
     private const val RESERVE = 128L * 1024 * 1024
 
@@ -22,19 +23,34 @@ internal object LinuxDependencyDownload {
             listOf(LinuxV2Manifest.URL), "zip",
         ) else null
 
+    // The official v4.1.11 mirror carries this exact ZIP. A new Linux release needs its own verified mirror.
+    internal fun withMirror(asset: ReleaseAsset): ReleaseAsset {
+        if (asset != artifactFor(LinuxV2Manifest.ABI)) return asset
+        val mirror = "$ATOM_ASSETS/v4.1.11/" + LinuxV2Manifest.URL.substringAfterLast('/')
+        return asset.copy(urls = asset.urls + mirror)
+    }
+
     private fun compatibleAsset(context: Context): ReleaseAsset? = runCatching {
         if (LinuxRuntimeInstaller.runtimeAbi(context) != LinuxV2Manifest.ABI) return null
         LinuxV2Manifest.forMaintenance(context).download
     }.getOrNull()
 
+    internal fun fetchIndex(request: (String, String) -> String): String = try {
+        request(LinuxV2Manifest.INDEX_URL, "application/json")
+    } catch (_: IOException) {
+        try {
+            atomModuleIndex("linux-v2.json", request)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw LinuxV2Exception("无法获取 Linux v2 更新清单，请检查网络后重试。当前环境未更改。", error)
+        }
+    }
+
     fun checkUpdate(context: Context): LinuxV2Manifest? {
         val current = LinuxV2Manifest.active(context)
         val net = HttpUpdateNet("SugarDot/${BuildConfig.VERSION_NAME}", 8_000, 12_000)
-        val raw = try {
-            net.text(LinuxV2Manifest.INDEX_URL)
-        } catch (error: IOException) {
-            throw LinuxV2Exception("无法从 GitHub 获取 Linux v2 更新清单，请检查网络后重试。当前环境未更改。", error)
-        }
+        val raw = fetchIndex(net::text)
         val candidate = try {
             LinuxV2Manifest.parseIndex(raw, updateSigningKeys(context))
         } catch (error: Exception) {
@@ -58,12 +74,12 @@ internal object LinuxDependencyDownload {
             throw IOException("下载 Linux 依赖所需的存储空间不足")
         }
         return try {
-            downloader.download(asset, dir, onProgress)
+            downloader.download(withMirror(asset), dir, onProgress)
         } catch (e: AllSourcesFailed) {
             if (e.failures.any { it.second is DigestMismatch }) {
                 throw IOException("下载的 Linux 依赖包校验失败，请重试或从本地导入")
             }
-            throw IOException("无法从 GitHub 下载 Linux v2 依赖包，请检查网络后重试或从本地导入")
+            throw IOException("无法下载 Linux v2 依赖包，请检查网络后重试或从本地导入")
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {

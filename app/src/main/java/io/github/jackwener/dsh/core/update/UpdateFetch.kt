@@ -2,7 +2,9 @@ package io.github.jackwener.dsh.core.update
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -11,6 +13,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
@@ -70,7 +74,12 @@ interface UpdateNet {
      * starts ([rangeStart]); throws [RangeNotSatisfiable] for 416, IOException otherwise.
      */
     fun open(url: String, from: Long): RangeBody
+    fun openWithFallback(url: String, from: Long): RangeBody = open(url, from)
+    fun openSample(url: String): RangeBody = open(url, 0)
 }
+
+private const val SAMPLE_BYTES = 64 * 1024
+private const val MIN_MIRROR_BYTES = 512 * 1024L
 
 class RangeNotSatisfiable : IOException("HTTP 416")
 internal class UpdateHttpException(val code: Int, val direct: Boolean) : IOException("HTTP $code")
@@ -121,12 +130,24 @@ class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 
 
     override fun open(url: String, from: Long): RangeBody = open(url, from, url, 0)
 
-    private fun open(url: String, from: Long, origin: String, redirects: Int): RangeBody {
+    // A stalled read never reaches the throughput check. Bound it while another source is queued.
+    override fun openWithFallback(url: String, from: Long) =
+        open(url, from, url, 0, readTimeoutMs = minOf(readMs, 10_000))
+
+    override fun openSample(url: String) = open(url, 0, url, 0, sample = true)
+
+    private fun open(url: String, from: Long, origin: String, redirects: Int, sample: Boolean = false,
+                     readTimeoutMs: Int = readMs): RangeBody {
         if (releaseOnly && (redirects > 5 || !allowedReleaseLocation(origin, url))) throw IOException("Unexpected update location")
         val c = connect(url) {
             if (releaseOnly) instanceFollowRedirects = false
+            readTimeout = readTimeoutMs
             setRequestProperty("Accept-Encoding", "identity")
-            if (from > 0) setRequestProperty("Range", "bytes=$from-")
+            if (sample) {
+                connectTimeout = 2_500
+                readTimeout = 2_500
+                setRequestProperty("Range", "bytes=0-" + (SAMPLE_BYTES - 1))
+            } else if (from > 0) setRequestProperty("Range", "bytes=$from-")
         }
         try {
             val code = c.responseCode
@@ -134,7 +155,7 @@ class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 
                 val location = c.getHeaderField("Location") ?: throw IOException("Missing release location")
                 val target = URL(c.url, location).toExternalForm()
                 c.disconnect()
-                return open(target, from, origin, redirects + 1)
+                return open(target, from, origin, redirects + 1, sample, readTimeoutMs)
             }
             if (code == 416) throw RangeNotSatisfiable()
             if (code !in 200..299) throw UpdateHttpException(code, direct = redirects == 0)
@@ -218,7 +239,7 @@ class ApkDownloader(
 /**
  * Resumable release-asset download into [dir]: bytes go to `<sha256>.part` (so a different release never
  * resumes this one), each attempt continues from the part's length with an HTTP Range request,
- * a URL is retried [retries] times with backoff before the next one is tried, and a complete file
+ * mirrors are tried before backing off for another round, and a complete file
  * is accepted only when its SHA-256 matches; it is then renamed to `<sha256>.<extension>`. Cancelling the
  * coroutine stops at the next buffer and keeps the part for later.
  */
@@ -227,6 +248,52 @@ internal class ReleaseDownloader(
     private val retries: Int = 3,
     private val backoffMs: (Int) -> Long = { attempt -> 2_000L * (1 shl attempt) },
 ) {
+    internal var nowMs: () -> Long = { System.nanoTime() / 1_000_000 }
+    private val selection = Mutex()
+    private val preferred = mutableMapOf<List<String>, String>()
+
+    private suspend fun sample(url: String, size: Long): Boolean = net.openSample(url).use { body ->
+        if (body.total != null && body.total != size) return@use false
+        val buf = ByteArray(SAMPLE_BYTES)
+        var read = 0
+        while (read < buf.size) {
+            currentCoroutineContext().ensureActive()
+            val n = body.stream.read(buf, read, buf.size - read)
+            if (n <= 0) return@use false
+            read += n
+        }
+        true
+    }
+
+    // Keep probes inside the download lifetime, but start transferring as soon as a sample wins.
+    private suspend fun CoroutineScope.order(asset: ReleaseAsset, remaining: Long): List<String> {
+        val urls = asset.urls.distinct()
+        if (urls.size < 2 || remaining <= 0) return urls
+        val hosts = urls.map(::hostOf)
+        val first = selection.withLock {
+            if (asset.extension == "bin") preferred[hosts]?.let { return@withLock it }
+            if (remaining < MIN_MIRROR_BYTES) return@withLock null
+            val results = Channel<String?>(urls.size)
+            val probes = urls.map { url ->
+                launch(Dispatchers.IO) {
+                    val ok = try { sample(url, asset.size) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { false }
+                    results.trySend(url.takeIf { ok })
+                }
+            }
+            val winner = try {
+                withTimeoutOrNull(3_000) {
+                    repeat(urls.size) { results.receive()?.let { return@withTimeoutOrNull hostOf(it) } }
+                    null
+                }
+            } finally { probes.forEach { it.cancel() } }
+            if (asset.extension == "bin" && winner != null) preferred[hosts] = winner
+            winner
+        }
+        return if (first == null) urls else urls.sortedBy { if (hostOf(it) == first) 0 else 1 }
+    }
+
     fun finalFile(dir: File, asset: ReleaseAsset) = File(dir, "${asset.sha256}.${asset.extension}")
     fun partFile(dir: File, asset: ReleaseAsset) = File(dir, "${asset.sha256}.part")
 
@@ -245,28 +312,42 @@ internal class ReleaseDownloader(
         // Leftovers of other releases.
         dir.listFiles()?.forEach { if (it.name != partFile(dir, asset).name) it.delete() }
         val part = partFile(dir, asset)
+        return coroutineScope { transfer(asset, done, part, order(asset, asset.size - part.length()), onProgress, onAttempt) }
+    }
+
+    private suspend fun transfer(asset: ReleaseAsset, done: File, part: File, urls: List<String>,
+        onProgress: (Long, Long) -> Unit, onAttempt: (String, Int) -> Unit): File {
         val failures = mutableListOf<Pair<String, Throwable>>()
+        var switched = false
         // Try each repository before backing off. All mirrors are pinned to the same bytes.
         val invalid = mutableSetOf<String>()
         for (attempt in 0..retries) {
             if (attempt > 0) delay(backoffMs(attempt - 1))
-            for (url in asset.urls.distinct()) {
-                if (url in invalid) continue
+            val pending = ArrayDeque(urls.filterNot { it in invalid })
+            while (pending.isNotEmpty()) {
+                val url = pending.removeFirst()
                 currentCoroutineContext().ensureActive()
                 onAttempt(url, attempt)
                 val cached = part.length().takeIf { it in 0..asset.size } ?: 0L
                 onProgress(cached, asset.size)
                 try {
-                    fetchInto(url, asset, part, onProgress)
+                    fetchInto(url, asset, part, onProgress, hasFallback = pending.isNotEmpty(), switched = switched)
                     val actual = Sha256.of(part)
                     if (actual != asset.sha256) {
                         val bytes = part.length()
                         part.delete()
                         throw DigestMismatch(url, asset.sha256, actual, bytes, asset.size)
                     }
+                    if (asset.extension == "bin" && urls.size > 1 && url != urls.first()) {
+                        selection.withLock { preferred[asset.urls.distinct().map(::hostOf)] = hostOf(url) }
+                    }
                     if (!part.renameTo(done)) throw IOException("cannot move the download into place")
                     return done
                 } catch (e: CancellationException) { throw e }
+                catch (_: SlowMirror) {
+                    switched = true
+                    pending.addLast(url) // Keep a working source if the alternate fails.
+                }
                 catch (e: DigestMismatch) { failures += url to e; invalid += url }
                 catch (e: Throwable) {
                     currentCoroutineContext().ensureActive()
@@ -279,25 +360,30 @@ internal class ReleaseDownloader(
         throw AllSourcesFailed(failures)
     }
 
-    private suspend fun fetchInto(url: String, asset: ReleaseAsset, part: File, onProgress: (Long, Long) -> Unit) {
+    private class SlowMirror : IOException()
+
+    private suspend fun fetchInto(url: String, asset: ReleaseAsset, part: File, onProgress: (Long, Long) -> Unit,
+                                  hasFallback: Boolean, switched: Boolean) {
         if (part.length() > asset.size) part.delete()
         var have = part.length()
         if (have == asset.size) return
-        val body = try { net.open(url, have) } catch (e: RangeNotSatisfiable) {
+        fun open(from: Long) = if (hasFallback) net.openWithFallback(url, from) else net.open(url, from)
+        val body = try { open(have) } catch (e: RangeNotSatisfiable) {
             // The part is stale or the server cannot resume it: start over once from zero.
             if (have == 0L) throw e
-            part.delete(); have = 0; onProgress(0, asset.size); net.open(url, 0)
+            part.delete(); have = 0; onProgress(0, asset.size); open(0)
         }
         // A cancel closes the stream, so a read stalled on a dead connection ends now, not at its timeout.
         coroutineScope {
             val closer = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { body.close() } }
-            try { copy(body, asset, part, have, onProgress).also { have = it } } finally { closer.cancel(); body.close() }
+            try { have = copy(body, asset, part, have, onProgress, hasFallback && !switched) }
+            finally { closer.cancel(); body.close() }
         }
         if (have != asset.size) throw IOException("connection closed at $have of ${asset.size} bytes")
     }
 
     /** Writes [body] into [part]; returns the bytes on disk afterwards. */
-    private suspend fun copy(body: RangeBody, asset: ReleaseAsset, part: File, had: Long, onProgress: (Long, Long) -> Unit): Long {
+    private suspend fun copy(body: RangeBody, asset: ReleaseAsset, part: File, had: Long, onProgress: (Long, Long) -> Unit, canSwitch: Boolean): Long {
         var have = had
         body.total?.let { t -> if (t != asset.size) throw IOException("server reports $t bytes, manifest says ${asset.size}") }
         val append = body.start > 0
@@ -305,6 +391,8 @@ internal class ReleaseDownloader(
         FileOutputStream(part, append).use { out ->
             if (had > 0 && !append) onProgress(0, asset.size)
             val buf = ByteArray(1 shl 16)
+            var start = nowMs()
+            var offset = have
             val ctx = currentCoroutineContext()
             while (true) {
                 ctx.ensureActive()
@@ -312,6 +400,15 @@ internal class ReleaseDownloader(
                 if (have + n > asset.size) throw IOException("more data than the manifest's ${asset.size} bytes")
                 out.write(buf, 0, n); have += n
                 onProgress(have, asset.size)
+                if (canSwitch && asset.size - have >= MIN_MIRROR_BYTES) {
+                    val now = nowMs()
+                    val elapsed = now - start
+                    if (elapsed >= 8_000) {
+                        if ((have - offset) * 1000 < 128 * 1024L * elapsed) throw SlowMirror()
+                        start = now
+                        offset = have
+                    }
+                }
             }
             out.fd.sync()
         }

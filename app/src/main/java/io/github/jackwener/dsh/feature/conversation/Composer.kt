@@ -112,7 +112,8 @@ internal const val COMPOSER_IMAGE_MAX_EDGE = 1600
  * 编辑 (#2): the message being edited, by its dsh id; its text is the draft. [attachments]: the original's
  * images and files (dsh's content blocks), sent again unless the user drops them.
  */
-data class EditTarget(val messageId: String, val attachments: List<kotlinx.serialization.json.JsonObject>)
+data class EditTarget(val messageId: String, val attachments: List<kotlinx.serialization.json.JsonObject>,
+    val references: List<FileAttachment> = emptyList())
 
 internal data class OutgoingMessage(val text: String, val images: Int, val previousUser: Long?, val failed: Boolean = false)
 
@@ -162,10 +163,25 @@ class ComposerState(val sessionId: String = "") {
 
     /** 编辑 on a sent message: its text in the editor, its attachments kept. */
     fun edit(target: EditTarget, text: String) {
-        this.text = text
+        cancelEdit()
+        val prompt = messageFiles(text)
+        this.text = prompt.body
+        files.addAll(prompt.files)
         quote = null
-        editing = target
+        editing = target.copy(references = prompt.files)
         focusRequest++
+    }
+
+    internal fun cancelEdit() {
+        editing?.let { target -> files.removeAll { file -> target.references.any { it === file } } }
+        editing = null
+        text = ""
+    }
+
+    internal fun restoreMessage(source: String, queued: Boolean = false) {
+        val prompt = if (queued) restoredMessageFiles(source) else messageFiles(source)
+        files.addAll(0, prompt.files)
+        text = listOf(prompt.body, text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
     }
 
     /** The text to send: the draft plus a reference line per attached file. */
@@ -366,7 +382,7 @@ fun Composer(
         modifier.fillMaxWidth().elevated(Radius.panel, c.borderL2, 8.dp).clip(Radius.panel).background(c.inputMajor).padding(top = 8.dp),
     ) {
         QuoteChip(state)
-        state.editing?.let { e -> EditStrip(e, onCancel = { state.editing = null; state.text = "" }, onDropAttachments = { state.editing = e.copy(attachments = emptyList()) }) }
+        state.editing?.let { EditStrip(it, state::cancelEdit) { updated -> state.editing = updated } }
         if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val removeLabel = stringResource(R.string.remove_attachment)
@@ -383,19 +399,7 @@ fun Composer(
             state.components.forEach { part ->
                 DraftComponentTile(part) { state.removeComponent(part) }
             }
-            // dsh file chip: name + size, removable.
-            state.files.forEach { f ->
-                Row(Modifier.height(40.dp).widthIn(max = 220.dp).clip(Radius.md).background(c.selector).padding(start = 10.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    DIcon(R.drawable.dsw_paperclip_outline, size = 14.dp, tint = c.labelSecondary)
-                    Spacer(Modifier.width(6.dp))
-                    Column(Modifier.weight(1f, fill = false)) {
-                        Text(f.name, style = DshType.xxs12m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                        Text(android.text.format.Formatter.formatShortFileSize(context, f.size), style = DshType.tiny10, color = c.labelTertiary, maxLines = 1)
-                    }
-                    IconBtn(R.drawable.dsw_close_outline, { state.files.remove(f) }, size = 32.dp, iconSize = 12.dp, contentDescription = removeLabel)
-                }
-            }
+            state.files.forEach { file -> DraftFileTile(file.name) { state.files.remove(file) } }
         }
         if (modelNotice != null) Text(modelNotice, Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = DshType.xxs12, color = c.amber)
         if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
@@ -573,7 +577,7 @@ internal fun PrivacyImageControl(refresh: Boolean = true, compact: Boolean = fal
 
 /** The editing label, cancel action and removable attachments. */
 @Composable
-internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onDropAttachments: () -> Unit) {
+internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onChange: (EditTarget) -> Unit) {
     val c = Dsh.colors
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_edit_outline, size = 14.dp, tint = c.labelSecondary)
@@ -582,12 +586,24 @@ internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onDropAttachments: (
             style = DshType.xs13m, color = c.labelPrimary, maxLines = 1)
         IconBtn(R.drawable.dsw_close_outline, onCancel, size = 36.dp, iconSize = 12.dp, contentDescription = stringResource(R.string.edit_cancel))
     }
-    if (e.attachments.isNotEmpty()) Row(Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp).height(32.dp).clip(Radius.md).background(c.selector).padding(start = 10.dp, end = 2.dp),
+    val names = remember(e.attachments) { e.attachments.map(::storedFileName) }
+    val unnamed = names.count { it == null }
+    if (unnamed < names.size) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        names.forEachIndexed { index, name ->
+            if (name != null) DraftFileTile(name) {
+                onChange(e.copy(attachments = e.attachments.filterIndexed { i, _ -> i != index }))
+            }
+        }
+    }
+    if (unnamed > 0) Row(Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp).height(32.dp).clip(Radius.md).background(c.selector).padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_paperclip_outline, size = 14.dp, tint = c.labelSecondary)
         Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.edit_attachments, e.attachments.size), style = DshType.xxs12m, color = c.labelPrimary, maxLines = 1)
-        IconBtn(R.drawable.dsw_close_outline, onDropAttachments, size = 28.dp, iconSize = 10.dp, contentDescription = stringResource(R.string.remove_attachment))
+        Text(stringResource(R.string.edit_attachments, unnamed), style = DshType.xxs12m, color = c.labelPrimary, maxLines = 1)
+        IconBtn(R.drawable.dsw_close_outline, {
+            onChange(e.copy(attachments = e.attachments.filterIndexed { i, _ -> names[i] != null }))
+        }, size = 28.dp, iconSize = 10.dp, contentDescription = stringResource(R.string.remove_attachment))
     }
 }
 
@@ -669,7 +685,7 @@ fun QueueDock(queue: List<QueuedMessage>, onEdit: (QueuedMessage) -> Unit, onDel
         if (open || queue.size == 1) queue.forEach { q ->
             Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (queue.size == 1) { DIcon(R.drawable.dsw_queue_outline, size = 14.dp, tint = c.labelTertiary); Spacer(Modifier.width(6.dp)) }
-                Text(q.text, Modifier.weight(1f), style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(remember(q.text) { messageFiles(q.text).summary }, Modifier.weight(1f), style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconBtn(R.drawable.dsw_edit_outline, { onEdit(q) }, size = 40.dp, iconSize = 14.dp, contentDescription = stringResource(R.string.queue_edit))
                 IconBtn(R.drawable.dsw_trash_outline, { onDelete(q) }, size = 40.dp, iconSize = 14.dp, contentDescription = stringResource(R.string.queue_delete))
                 IconBtn(R.drawable.dsw_paper_plane_outline, { onSendNow(q) }, size = 40.dp, iconSize = 14.dp, contentDescription = stringResource(R.string.queue_steer))

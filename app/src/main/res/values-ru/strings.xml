@@ -141,7 +141,10 @@
     <string name="turn_done">Готово</string>
     <string name="turn_failed">Раунд завершился ошибкой</string>
     <string name="turn_stopped">Остановлено</string>
-    <string name="turn_steered">Обработка до вклинивания</string>
+    <string name="turn_steered">Ход задачи</string>
+    <string name="steer_received">Уточнение принято для следующего шага</string>
+    <string name="tool_linux_output">Чтение вывода задачи</string>
+    <string name="steer_resumed">Ошибка предыдущего запроса. Продолжаю с учётом уточнения.</string>
     <string name="stopped">Остановлено</string>
     <string name="turn_error_title">Раунд завершился ошибкой</string>
     <string name="net_title">Не удаётся подключиться к сервису модели</string>
@@ -769,7 +772,7 @@
     <string name="diag_generation_error">Не удалось создать отчёт диагностики</string>
     <string name="diag_generating">Создаём отчёт диагностики…</string>
     <string name="diag_title">Отчёт диагностики</string>
-    <string name="diag_note">Отчёт обезличен на устройстве и не отправляется автоматически. Копировать и отправлять можно только текст из окна просмотра. При экспорте в файл добавляются обезличенные журналы движка и записи о завершении процессов.</string>
+    <string name="diag_note">Отчёт обезличен на устройстве и не отправляется автоматически. Копирование и отправка доступны только для текста предпросмотра. Экспорт также включает журналы движка и собранные за последние 24 часа сведения о сбоях, системных ошибках и завершении процессов.</string>
     <string name="diag_export">Экспорт в файл</string>
     <string name="diag_exported">Сохранено в %s (с журналом движка)</string>
     <string name="diag_export_failed">Не удалось экспортировать: %s</string>

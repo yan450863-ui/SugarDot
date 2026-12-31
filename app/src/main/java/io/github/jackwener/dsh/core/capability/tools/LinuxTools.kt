@@ -26,7 +26,13 @@ import io.github.jackwener.dsh.core.session.textOf
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
@@ -128,7 +134,9 @@ internal class LinuxTools(
             override suspend fun invoke(args: JsonObject, call: CallContext) = guarded(call) {
                 val entry = jobs.find(call.sessionId, args.text("job_id")) ?: return@guarded unknown()
                 val wait = args.integer("wait_ms", 0, 0..20_000)
-                if (wait > 0) withTimeoutOrNull(wait.toLong()) { entry.worker.join() }
+                if (wait > 0) withTimeoutOrNull(wait.toLong()) {
+                    entry.worker.joinUntilSteer(sessions.get().state(call.sessionId))
+                }
                 entry.receipt(args.integer("offset", 0, 0..Int.MAX_VALUE), args.integer("limit", 8192, 2..32768))
             }
         },
@@ -220,6 +228,16 @@ internal fun LinuxToolJobs.Entry.receipt(offset: Int, limit: Int, execution: Boo
     val text = payload(state, page, offset).toString()
     return if (execution && state.error != null) ToolResult(false, listOf(Content.Text(text)), state.error, state.message)
     else ToolResult.text(text)
+}
+
+/** End only the output poll. The job continues and its receipt remains authoritative. */
+internal suspend fun Job.joinUntilSteer(live: StateFlow<SessionLive>) = coroutineScope {
+    val steer = async { live.first { s -> s.steers.any { it.messageId != null } } }
+    select<Unit> {
+        this@joinUntilSteer.onJoin { }
+        steer.onAwait { }
+    }
+    steer.cancel()
 }
 
 /** Drain at a bounded rate without blocking the child on the bridge. The receipt remains authoritative. */

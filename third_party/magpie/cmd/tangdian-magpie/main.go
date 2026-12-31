@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/masking"
+	"github.com/yetone/magpie/internal/middleware"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/plugin"
@@ -49,31 +50,33 @@ type preferences struct {
 }
 
 type vendor struct {
-	ID            string                               `json:"id"`
-	Name          string                               `json:"name"`
-	Icon          *string                              `json:"icon,omitempty"`
-	IconData      string                               `json:"iconData,omitempty"`
-	Headers       map[string]string                    `json:"headers,omitempty"`
-	Chat          string                               `json:"chat"`
-	Responses     string                               `json:"responses"`
-	Anthropic     string                               `json:"anthropic"`
-	Gemini        string                               `json:"gemini"`
-	Decide        string                               `json:"decide"`
-	ModelsURL     string                               `json:"modelsURL"`
-	MediaAPI      string                               `json:"mediaAPI"`
-	BalanceURL    string                               `json:"balanceURL"`
-	BalancePath   string                               `json:"balancePath"`
-	BalanceMethod string                               `json:"balanceMethod"`
-	MediaURL      string                               `json:"mediaURL"`
-	Models        []string                             `json:"models"`
-	EnabledModels *[]string                            `json:"enabledModels,omitempty"`
-	ModelLimits   map[string]provider.MobileModelLimit `json:"modelLimits,omitempty"`
-	Off           bool                                 `json:"off"`
-	HasKey        bool                                 `json:"hasKey"`
-	ImageModels   []string                             `json:"imageModels"`
-	ManualModels  []string                             `json:"manualModels,omitempty"`
-	MissingModels []string                             `json:"missingModels,omitempty"`
-	Routing       string                               `json:"routing"`
+	MagpieUserAgent *bool                                `json:"magpieUserAgent,omitempty"`
+	OwnClient       bool                                 `json:"ownClient,omitempty"`
+	ID              string                               `json:"id"`
+	Name            string                               `json:"name"`
+	Icon            *string                              `json:"icon,omitempty"`
+	IconData        string                               `json:"iconData,omitempty"`
+	Headers         map[string]string                    `json:"headers,omitempty"`
+	Chat            string                               `json:"chat"`
+	Responses       string                               `json:"responses"`
+	Anthropic       string                               `json:"anthropic"`
+	Gemini          string                               `json:"gemini"`
+	Decide          string                               `json:"decide"`
+	ModelsURL       string                               `json:"modelsURL"`
+	MediaAPI        string                               `json:"mediaAPI"`
+	BalanceURL      string                               `json:"balanceURL"`
+	BalancePath     string                               `json:"balancePath"`
+	BalanceMethod   string                               `json:"balanceMethod"`
+	MediaURL        string                               `json:"mediaURL"`
+	Models          []string                             `json:"models"`
+	EnabledModels   *[]string                            `json:"enabledModels,omitempty"`
+	ModelLimits     map[string]provider.MobileModelLimit `json:"modelLimits,omitempty"`
+	Off             bool                                 `json:"off"`
+	HasKey          bool                                 `json:"hasKey"`
+	ImageModels     []string                             `json:"imageModels"`
+	ManualModels    []string                             `json:"manualModels,omitempty"`
+	MissingModels   []string                             `json:"missingModels,omitempty"`
+	Routing         string                               `json:"routing"`
 	// Plugin is set for a provider a plugin signs in to: its models come
 	// from the plugin, so the phone doesn't offer its HTTP fields.
 	Plugin  bool               `json:"plugin,omitempty"`
@@ -107,6 +110,7 @@ func run() error {
 	// network. Install Magpie's transport before any provider or plugin request.
 	netproxy.Install()
 	plugin.RestrictExternalTo(mobilePluginSpecs()...)
+	plugin.AllowLocalRequests(allowedRequestPackage)
 	plugin.ServePages(false)
 	// The sidecar runs in PRoot, whose --link2symlink breaks Bun's cache
 	// hardlinks: a later install has to copy the package out instead.
@@ -122,6 +126,7 @@ func run() error {
 		return err
 	}
 	defer release()
+	defer gwmw.Use(middleware.Chain{})()
 	if err := settings.Edit(func(s *settings.Settings) error {
 		retireGroupPicks(s)
 		s.NoAccountDiscovery = false
@@ -212,6 +217,10 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	mux.Handle("GET /android/plugins/market", authenticated(cfg.Management, http.HandlerFunc(mobilePluginMarket)))
 	mux.Handle("GET /android/plugins/readme", authenticated(cfg.Management, http.HandlerFunc(mobilePluginReadme)))
 	var plugins sync.Mutex
+	locked("GET /android/plugins/local", &plugins, listLocalPlugins)
+	locked("POST /android/plugins/local/inspect", &plugins, importLocalPlugin(false))
+	locked("POST /android/plugins/local/install", &plugins, importLocalPlugin(true))
+	locked("POST /android/plugins/local/manage", &plugins, manageLocalPlugin)
 	locked("POST /android/plugins/install", &plugins, installMobilePlugin)
 	locked("POST /android/plugins/remove", &plugins, removeMobilePlugin)
 	manage("POST /android/plugins/search-source", saveMobileSearchSource)

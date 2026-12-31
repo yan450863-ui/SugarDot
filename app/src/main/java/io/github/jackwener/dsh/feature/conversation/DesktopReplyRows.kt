@@ -7,6 +7,7 @@ private val DesktopMessage.isProcess get() = tool != null || phase == "commentar
 internal data class DesktopReplyRow(val message: DesktopMessage, val process: List<DesktopMessage> = emptyList()) {
     val key get() = process.firstOrNull()?.seq ?: message.seq
     val processOnly get() = message.isProcess
+    val hasBody get() = !processOnly && message.text.isNotBlank()
     fun contains(seq: Long) = message.seq == seq || process.any { it.seq == seq }
 }
 

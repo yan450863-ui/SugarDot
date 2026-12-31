@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="peer_apk_download">Скачать %1$s</string>
+    <string name="peer_apk_update">Проверить и скачать обновление %1$s</string>
+    <string name="peer_apk_current">Нет более новой стабильной версии</string>
+    <string name="peer_apk_selecting">Проверяем версию и выбираем источник…</string>
+    <string name="peer_apk_progress">%1$s · Загружено %2$d%%</string>
+    <string name="peer_apk_install">Установить %1$s</string>
+    <string name="peer_apk_arm64">Для Jian Browser требуется устройство ARM64.</string>
+    <string name="peer_apk_manifest_error">Не удалось проверить данные о версии. Повторите попытку.</string>
+    <string name="peer_apk_download_error">Не удалось скачать файл. Проверьте сеть и свободное место и повторите попытку.</string>
+    <string name="peer_apk_permission">Разрешите SugarDot устанавливать неизвестные приложения в настройках и снова нажмите «Установить».</string>
+    <string name="peer_apk_install_error">Не удалось открыть системный установщик. Повторите попытку.</string>
+</resources>

@@ -94,6 +94,7 @@ import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -341,7 +342,7 @@ internal fun ChatStream(
                         else if (user.seq < 0 && turn.error?.retryText != null) OutgoingBubble(user.text, true, pauseFollowing)
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
-                    is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step ->
+                    is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step, is ConversationRow.ReplyDivider ->
                         TurnProcessRow(row, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing) { key, open -> expanded[key] = open }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
@@ -377,7 +378,7 @@ internal fun ChatStream(
                         }
                     }
                     is ConversationRow.Footer -> {
-                        TurnFooter(turn, rowActions, readAloud)
+                        if (turn.status != TurnStatus.Steered || !live.running) TurnFooter(turn, rowActions, readAloud)
                         if (turn.key == planCardTurn && turn.status != TurnStatus.Running) planCard?.invoke()
                     }
                 }
@@ -479,7 +480,9 @@ private fun TurnOutcome(
 ) {
     val end = turn.endReason
     if (turn.error == null && end != null && end.continuable) EndCard(turn, end, canContinue = isLast && !sessionRunning, onContinue, onOpenSettings)
-    turn.error?.let { ErrorRow(turn, it, onRetry, onOpenSettings, retryable = isLast && !sessionRunning) }
+    turn.error?.let { error ->
+        ErrorRow(turn, error, onRetry, onOpenSettings, onContinue, retryable = isLast && !sessionRunning)
+    }
 }
 
 @Composable
@@ -508,8 +511,16 @@ internal fun TurnProcessRow(
             }) else null
             TurnHeader(turn, row.process, row.expanded, onToggle, changes)
         }
-        is ConversationRow.Group -> ProcessItem {
-            StepGroupHeader(row.tools, row.expanded) {
+        is ConversationRow.ReplyDivider -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val ink = ChatPalette.processInk
+            val line = Modifier.weight(1f).height(Hairline).background(ink.copy(alpha = .22f))
+            Spacer(line)
+            Text(stringResource(R.string.process_reply_below), style = DshType.xxs12, color = ink)
+            Spacer(line)
+        }
+        is ConversationRow.Group -> ProcessItem(grouped = row.method != null) {
+            StepGroupHeader(row.tools, row.expanded, row.method) {
                 onDisclosure()
                 toggle(row.expansionKey, !row.expanded)
             }
@@ -518,7 +529,7 @@ internal fun TurnProcessRow(
             when (val block = row.block) {
                 is Block.Compaction -> CompactionRow(block, onDisclosure)
                 is Block.Notice -> if (block.kind == LLM_RETRY) ReconnectNotice(block, onDisclosure) else NoticeRow(block)
-                is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure) }
+                is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure, initiallyOpen = true) }
                 is Block.Tool -> ToolRow(block, sessionId, onDisclosure, row.grouped)
                 else -> Unit
             }
@@ -558,7 +569,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
     }
     val headline = if (turn.status == TurnStatus.Running && commandCount > 0)
         stringResource(R.string.commands_running, commandCount) else stringResource(label)
-    val duration = turn.endTime?.takeIf { turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
+    val duration = turn.endTime?.takeIf { turn.status != TurnStatus.Steered && turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
     val muted = ChatPalette.processInk
     val details = counts.filterKeys { turn.status != TurnStatus.Running || it != ProcessKind.Command }
         .map { (kind, count) -> stringResource(kind.label) + "\u00a0" + count }.joinToString(" · ")
@@ -589,6 +600,11 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
     var menu by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val longPress = actions?.let { { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true } }
+    val prompt = remember(u.text) { messageFiles(u.text) }
+    val storedNames = remember(u.attachments) { u.attachments.mapNotNull(::storedFileName) }
+    val copyLabel = remember(prompt, storedNames) {
+        (storedNames + listOfNotNull(prompt.summary.takeIf { it.isNotBlank() })).joinToString(" · ")
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Box {
             Column(horizontalAlignment = Alignment.End) {
@@ -597,15 +613,20 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                     SentImageGroup(imageBlocks, local, Modifier.widthIn(max = maxW).padding(bottom = 8.dp))
                 }
                 val unlistedImages = (u.images - imageBlocks.size).coerceAtLeast(0)
-                if (unlistedImages > 0 || u.files > 0) {
+                val unlistedFiles = u.files - storedNames.size
+                if (unlistedImages > 0 || unlistedFiles > 0) {
                     Row(Modifier.padding(bottom = 8.dp).then(longPress?.let { Modifier.longPress(it) } ?: Modifier), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (unlistedImages > 0) Tag(stringResource(R.string.images_n, unlistedImages))
-                        if (u.files > 0) Tag(stringResource(R.string.files_n, u.files))
+                        if (unlistedFiles > 0) Tag(stringResource(R.string.files_n, unlistedFiles))
                     }
                 }
-                if (u.text.isNotBlank()) {
-                    val shown = if (u.text.startsWith("Explain the selected answer visually in its language. Use the original question and answer below as quoted source material.\n"))
-                        stringResource(R.string.canvas_visualize_request) else u.text
+                (storedNames + prompt.files.map { it.name }).forEach { name ->
+                    SentFileCard(name, Modifier.widthIn(max = maxW).padding(bottom = 8.dp)
+                        .then(longPress?.let { Modifier.longPress(it) } ?: Modifier))
+                }
+                if (prompt.body.isNotBlank()) {
+                    val shown = if (prompt.body.startsWith("Explain the selected answer visually in its language. Use the original question and answer below as quoted source material.\n"))
+                        stringResource(R.string.canvas_visualize_request) else prompt.body
                     UserBubble(shown, Modifier.widthIn(max = maxW), onLongPress = longPress, onDisclosure = onDisclosure)
                 }
             }
@@ -619,13 +640,13 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                 MenuItem(stringResource(R.string.msg_fork), { menu = false; actions.fork() }, R.drawable.dsw_branch_outline,
                     stringResource(R.string.msg_fork_desc), enabled = actions.enabled)
                 MenuDivider()
-                MenuItem(stringResource(R.string.copy_message), { menu = false; copyText(context, u.text) }, R.drawable.dsw_copy_outline)
+                MenuItem(stringResource(R.string.copy_message), { menu = false; copyText(context, copyLabel) }, R.drawable.dsw_copy_outline)
             }
         }
         if (!compact) Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(remember(context, u.time) { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(u.time)) },
                 Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = ChatPalette.mutedInk)
-            if (u.text.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, u.text) }, size = 34.dp, iconSize = 15.dp,
+            if (copyLabel.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, copyLabel) }, size = 34.dp, iconSize = 15.dp,
                 tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
             if (actions != null) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, size = 34.dp, iconSize = 15.dp,
                 tint = c.labelTertiary, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))
@@ -688,7 +709,8 @@ internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress
 private const val USER_FOLD_LINES = 5
 
 @Composable
-internal fun OutgoingBubble(text: String, failed: Boolean, onDisclosure: () -> Unit = {}, images: Int = 0) {
+internal fun OutgoingBubble(text: String, failed: Boolean, onDisclosure: () -> Unit = {}, images: Int = 0,
+    desktopFiles: List<String>? = null) {
     val label = stringResource(if (failed) R.string.outgoing_failed else R.string.outgoing_sending)
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically) {
@@ -699,9 +721,19 @@ internal fun OutgoingBubble(text: String, failed: Boolean, onDisclosure: () -> U
         Spacer(Modifier.width(8.dp))
         Column(Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.82f).dp), horizontalAlignment = Alignment.End) {
             if (images > 0) Tag(stringResource(R.string.images_n, images), modifier = Modifier.padding(bottom = 4.dp))
-            if (text.isNotBlank()) UserBubble(text, offline = true, onDisclosure = onDisclosure)
+            if (desktopFiles != null) {
+                desktopFiles.forEach { SentFileCard(it, Modifier.padding(bottom = 4.dp), desktop = true) }
+                if (text.isNotBlank()) UserBubble(text, offline = true, onDisclosure = onDisclosure)
+            } else PendingUserContent(text, onDisclosure, offline = true)
         }
     }
+}
+
+@Composable
+private fun PendingUserContent(text: String, onDisclosure: () -> Unit, offline: Boolean = false) {
+    val prompt = remember(text) { messageFiles(text) }
+    prompt.files.forEach { SentFileCard(it.name, Modifier.padding(bottom = 4.dp)) }
+    if (prompt.body.isNotBlank()) UserBubble(prompt.body, offline = offline, onDisclosure = onDisclosure)
 }
 
 /** A message steered into the running turn that dsh has not logged yet: the user bubble, dimmed, with its state. */
@@ -710,23 +742,27 @@ private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).alpha(0.6f), horizontalAlignment = Alignment.End) {
         if (m.images > 0) Tag(stringResource(R.string.images_n, m.images), modifier = Modifier.padding(bottom = 8.dp))
-        if (m.text.isNotBlank()) UserBubble(m.text, Modifier.widthIn(max = maxW), onDisclosure = onDisclosure)
+        Column(Modifier.widthIn(max = maxW), horizontalAlignment = Alignment.End) {
+            PendingUserContent(m.text, onDisclosure)
+        }
         Spacer(Modifier.height(6.dp))
-        Tag(stringResource(R.string.steer_pending), Tone.Neutral)
+        Tag(stringResource(if (m.messageId == null) R.string.steer_pending else R.string.steer_received), Tone.Neutral)
     }
 }
 
 /** Only real turn events can offer actions; model-authored cards cannot enter this path. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ErrorRow(turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit, retryable: Boolean) {
+internal fun ErrorRow(
+    turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit,
+    onContinue: () -> Unit, retryable: Boolean,
+) {
     val c = Dsh.colors
-    val context = LocalContext.current
-    val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
-    val openPlatform = io.github.jackwener.dsh.feature.account.rememberPlatformOpener()
     val issue = remember(e) { diagnoseTurn(e) }
     val tools = turn.blocks.filterIsInstance<Block.Tool>()
-    val status = operationStatus(tools.map { it.state })
+    val interrupted = e.kind == "engine_lost"
+    val canRetry = retryable && (interrupted ||
+        (issue.retry && tools.isEmpty() && turn.user != null && turn.blocks.none { it is Block.Notice }))
     val accent = when (issue.source) {
         "SugarDot" -> c.link
         "上游服务" -> if (c.isDark) Color(0xFFC0ABFF) else Color(0xFF6844BE)
@@ -735,36 +771,43 @@ private fun ErrorRow(turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onO
     }
     var details by rememberSaveable(turn.key, issue.code) { mutableStateOf(false) }
     CardSurface(accent, Modifier.padding(top = 10.dp).fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(issue.label, Modifier.weight(1f), style = DshType.xs13, color = accent, fontWeight = FontWeight.SemiBold)
-            Text(issue.code, style = DshType.mono11, color = c.labelSecondary)
-        }
         Text(issue.title, style = DshType.s14, color = c.labelPrimary, fontWeight = FontWeight.Bold)
-        Text(issue.cause, style = DshType.xs13, color = c.labelSecondary)
-        Text(issue.advice, style = DshType.xs13, color = c.labelPrimary)
-        Text(status, style = DshType.xxs12, color = c.labelSecondary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (interrupted) issue.advice else issue.cause, style = DshType.xs13, color = c.labelSecondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DButton(stringResource(R.string.retry), {
+                if (interrupted) onContinue() else onRetry(e)
+            }, size = BtnSize.Sm, enabled = canRetry)
+            DButton(stringResource(R.string.optimization_feedback), { onOpenSettings("About") },
+                size = BtnSize.Sm, variant = BtnVariant.Outline)
+            DButton(stringResource(R.string.turn_view_details), { details = true },
+                size = BtnSize.Sm, variant = BtnVariant.Outline)
+        }
+    }
+    if (details) {
+        val report = diagnosticReport(issue, operationStatus(tools.map { it.state }), turn)
+        val close = { details = false }
+        DDialog(close, stringResource(R.string.diag_title), buttons = {
+            DButton(stringResource(R.string.close), close, size = BtnSize.Sm)
+        }) {
+            SelectionContainer { Text(report, style = DshType.xs13, color = c.labelPrimary) }
+            io.github.jackwener.dsh.feature.DiagnosticActions(report)
             if (retryable) {
                 if (e.code == "ACCOUNT_QUOTA") {
-                    DButton(stringResource(R.string.acct_quota_top_up), { openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up") }, size = BtnSize.Sm)
+                    val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
+                    val openPlatform = io.github.jackwener.dsh.feature.account.rememberPlatformOpener()
+                    DButton(stringResource(R.string.acct_quota_top_up), {
+                        close()
+                        openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up")
+                    }, size = BtnSize.Sm)
                 } else issue.route?.let { route ->
                     val label = when (route) {
                         "About" -> R.string.err_open_doctor
                         "Remote" -> R.string.remote_open_settings
                         else -> R.string.err_open_model_settings
                     }
-                    DButton(stringResource(label), { onOpenSettings(route) }, size = BtnSize.Sm)
-                }
-                if (issue.retry && tools.isEmpty() && turn.user != null && turn.blocks.none { it is Block.Notice }) {
-                    DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+                    DButton(stringResource(label), { close(); onOpenSettings(route) }, size = BtnSize.Sm)
                 }
             }
-            androidx.compose.material3.TextButton({ details = !details }) { Text(if (details) "收起详情" else "查看详情") }
-        }
-        if (details) {
-            val report = diagnosticReport(issue, status, turn)
-            SelectionContainer { Text(report, style = DshType.xxs12, color = c.labelSecondary) }
-            DiagnosticActions(report, onCopy = { copyText(context, report) })
         }
     }
 }

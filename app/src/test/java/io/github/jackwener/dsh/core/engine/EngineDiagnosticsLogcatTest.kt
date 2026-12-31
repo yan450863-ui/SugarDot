@@ -37,6 +37,12 @@ class EngineDiagnosticsLogcatTest {
         assertEquals("11-10 00:52:32.100 31566 31566 I t: line 50", slice.last())
     }
 
+    @Test fun `year and optional UTC offset do not shift the pid`() {
+        val first = "2027-01-01 00:16:23.000  31566 31566 E AndroidRuntime: fatal"
+        val second = "2027-01-01 00:16:23.001 +0000 31566 31566 E AndroidRuntime: stack"
+        assertEquals("$first\n$second", EngineDiagnostics.filterLogcatForPid("$first\n$second", 31566))
+    }
+
     @Test fun `padded columns from threadtime still match`() {
         assertEquals(
             "11-10 00:52:32.100     7     7 I t: tiny",

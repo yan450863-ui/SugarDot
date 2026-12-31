@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.core.view.descendants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -33,6 +34,22 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "zh-rCN")
 class CardRenderTest {
+    @Test fun fileSummariesUseDistinctPathsAndShowOnlyTheSingleFileName() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        fun file(name: String, path: String, field: String = "path"): Block.Tool {
+            val args = buildJsonObject { put(field, path) }
+            return Block.Tool(name, name, name, args.toString(), args, ToolState.Done, null, null, null, 0, 1)
+        }
+        val edits = listOf(file("edit", "D:/docs/协作.md"), file("write", "D:\\docs\\协作.md", "file_path"))
+        check(ToolPresentation.fileTitle(context, edits) == "已编辑 协作.md")
+        val batch = edits + file("file_write", "D:/docs/协作.md\nD:/other/协作.md\nD:/PROJECT.md")
+        check(ToolPresentation.fileTitle(context, batch) == "已编辑 3 个文件")
+        check(processCounts(batch)[ProcessKind.File] == 3)
+        val reads = List(6) { file("read", "./协作.md") }
+        check(ToolPresentation.fileTitle(context, reads) == "已读取 协作.md")
+        check(ToolPresentation.fileTitle(context, reads + file("file_read", "PROJECT.md")) == "已读取 2 个文件")
+    }
+
     @Test fun narrowAndRegularCardsSkipOneQuestionAndNeverApproveAComment() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val accessibility = shadowOf(controller.get().getSystemService(android.view.accessibility.AccessibilityManager::class.java))
@@ -51,6 +68,8 @@ class CardRenderTest {
                 val blocks = listOf(Block.Reasoning("r", "对照下载进度与通知栏", 1200), call.copy(key="c0",name="read",state=ToolState.Done,endTime=700), call)
                 val turn = Turn("turn", 1, null, blocks, 0, null, TurnStatus.Running, null, Usage())
                 var transcript by mutableStateOf("transcript")
+                var about = ""
+                var continued = 0
                 val expanded = mutableStateMapOf<String, Boolean>()
                 var approval by mutableStateOf(false)
                 var showShell by mutableStateOf(false)
@@ -65,6 +84,12 @@ class CardRenderTest {
                             Column(Modifier.fillMaxSize().background(Dsh.colors.bgModule).padding(12.dp)) {
                                 if (transcript.isNotEmpty()) {
                                     val commands = List(6) { call.copy(key = "cmd$it", state = ToolState.Done, endTime = null) }
+                                    if (transcript == "interrupted") {
+                                        val error = TurnError("engine_lost", "", "PACKAGE_UPDATED", null)
+                                        ErrorRow(turn.copy(status = TurnStatus.Failed, error = error), error,
+                                            { error("must not replay") }, { about = it }, { continued++ }, retryable = true)
+                                        return@Column
+                                    }
                                     if (transcript == "delivery") {
                                         RunningIndicator(SessionLive("status", running = true,
                                             assistantPreview = AssistantReplyPreview("a", 1, 1, thinking = true)), null, docked = true)
@@ -121,11 +146,14 @@ class CardRenderTest {
                     }
                 }
                 view.createComposition()
+                val root = view.getChildAt(0) as RootForTest
                 val main=shadowOf(android.os.Looper.getMainLooper())
                 fun layout(ms:Long=50) {
                     main.idleFor(Duration.ofMillis(ms))
                     view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                     view.layout(0, 0, width, height)
+                    // The fixed-size host can skip layout while newly composed rows still need a pass.
+                    root.measureAndLayoutForTest()
                 }
                 fun picture(name:String) {
                     val bitmap = Bitmap.createBitmap(width, when (name) { "folded", "live" -> 800; "delivery" -> 540; "transcript" -> 1060; else -> height }, Bitmap.Config.ARGB_8888)
@@ -134,7 +162,7 @@ class CardRenderTest {
                     File(folder, "$name-$width.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
                 layout(510)
-                val owner = (view.getChildAt(0) as RootForTest).semanticsOwner
+                val owner = root.semanticsOwner
                 fun all() = owner.getAllSemanticsNodes(mergingEnabled = true)
                 fun node(label:String) = all().single { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == label } == true }
                 fun click(label:String) {
@@ -156,12 +184,47 @@ class CardRenderTest {
                     error("Missing text: $label")
                 }
                 waitForBody("文件可以正常打开")
+                check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "以下是正文" } == true })
                 picture("folded")
-                expanded[processExpansionKey(turn)] = true
+                fun processHeader() = all().single { row ->
+                    row.config.contains(SemanticsActions.OnClick) &&
+                        row.config.getOrNull(SemanticsProperties.Text)?.any { it.text.startsWith("已完成") } == true
+                }
+                val header = processHeader()
+                check(header.config[SemanticsActions.OnClick].action!!.invoke())
                 layout(510)
+                check(expanded[processExpansionKey(turn)] == true)
                 waitForBody("文件可以正常打开")
+                node("以下是正文")
+                fun compactRow(title: String): SemanticsNode {
+                    val label = owner.getAllSemanticsNodes(mergingEnabled = false).single { candidate ->
+                        candidate.config.getOrNull(SemanticsProperties.Text)?.any { it.text == title } == true
+                    }
+                    val row = generateSequence(label) { it.parent }.first {
+                        it.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                            it.config.getOrNull(SemanticsActions.OnClick)?.action != null
+                    }
+                    check(row.size.width >= width - 50 && row.size.height in 64..72) {
+                        "$title at width $width measured ${row.size}, bounds=${row.boundsInRoot}"
+                    }
+                    return row
+                }
+                val groupRow = compactRow("已运行 6 条命令")
+                val images = compactRow("已查看 2 张图像")
+                val summary = processHeader()
+                check(groupRow.boundsInRoot.top - summary.boundsInRoot.bottom in 0f..8f) {
+                    "Summary ${summary.boundsInRoot}, commands ${groupRow.boundsInRoot}"
+                }
+                check(images.boundsInRoot.top == groupRow.boundsInRoot.bottom) {
+                    "Commands ${groupRow.boundsInRoot}, images ${images.boundsInRoot}"
+                }
                 picture("transcript")
-                click("已运行 6 条命令")
+                check(groupRow.config[SemanticsActions.OnClick].action!!.invoke())
+                layout()
+                check(expanded["turn/group/cmd0"] == true)
+                check(all().count { row ->
+                    row.config.getOrNull(SemanticsProperties.Text)?.any { "tail -n 100 logs/service.log" in it.text } == true
+                } == 6)
                 picture("group")
                 node("命令已在 23s 内运行完成")
                 node("已查看 2 张图像")
@@ -181,6 +244,24 @@ class CardRenderTest {
                     it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                 })
                 picture("delivery")
+                transcript = "interrupted"
+                layout(510)
+                node("应用更新中断了本轮任务")
+                picture("interrupted")
+                click("重试")
+                click("提出优化")
+                check(continued == 1 && about == "About")
+                click("查看详情")
+                val dialog = checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
+                check(dialog.isShowing)
+                val dialogRoot = (dialog.window!!.decorView as android.view.ViewGroup).descendants
+                    .filterIsInstance<RootForTest>().first()
+                val labels = dialogRoot.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+                check(labels.any { "PACKAGE_UPDATED" in it } && labels.containsAll(listOf("导出到文件", "复制", "分享", "关闭"))) { labels }
+                check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "导出到文件" } == true })
+                dialog.onBackPressed()
+                layout(150)
                 transcript = "live"
                 layout(510)
                 waitForBody("对照下载进度与通知栏")

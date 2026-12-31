@@ -144,7 +144,10 @@
     <string name="turn_done">Completed</string>
     <string name="turn_failed">This turn failed</string>
     <string name="turn_stopped">Stopped</string>
-    <string name="turn_steered">Before your message</string>
+    <string name="turn_steered">Task progress</string>
+    <string name="steer_received">Update received for the next step</string>
+    <string name="tool_linux_output">Read job output</string>
+    <string name="steer_resumed">Previous request failed. Continuing with your update.</string>
     <string name="stopped">Stopped</string>
     <string name="turn_error_title">This turn failed</string>
     <string name="net_title">Can\'t reach the model service</string>
@@ -787,7 +790,7 @@
     <string name="diag_generation_error">Could not generate the diagnostic report</string>
     <string name="diag_generating">Generating diagnostic report…</string>
     <string name="diag_title">Diagnostic report</string>
-    <string name="diag_note">The report is redacted on this device and never sent automatically. Copy and Share use only the preview. The exported file also includes redacted engine logs and process exit records.</string>
+    <string name="diag_note">The report is redacted on this device and never sent automatically. Copy and Share use only the preview. Exports include engine logs and crash, system error and process exit records collected in the last 24 hours.</string>
     <string name="diag_export">Export to file</string>
     <string name="diag_exported">Saved to %s (with the engine log)</string>
     <string name="diag_export_failed">Export failed: %s</string>

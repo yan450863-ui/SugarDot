@@ -19,6 +19,7 @@ import io.github.jackwener.dsh.core.provider.ModelLimits
 import io.github.jackwener.dsh.core.provider.ReasoningControl
 import io.github.jackwener.dsh.core.provider.ReasoningDecl
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
+import io.github.jackwener.dsh.core.provider.appUserAgent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -229,6 +230,12 @@ class MagpieGateway @Inject constructor(
         ).magpieGateway()
     }
 
+    internal suspend fun localPlugins(): JSONObject = request("/plugins/local")
+    internal suspend fun inspectLocalPlugin(zip: ByteArray) = request("/plugins/local/inspect", archive = zip)
+    internal suspend fun installLocalPlugin(zip: ByteArray) = request("/plugins/local/install", archive = zip, timeout = 35_000)
+    internal suspend fun manageLocalPlugin(name: String, action: String, options: JSONObject?) =
+        request("/plugins/local/manage", JSONObject().put("name", name).put("action", action).put("options", options), 35_000)
+
     internal suspend fun plugins(): JSONObject = request("/plugins")
     internal suspend fun accounts(): JSONObject = request("/accounts", timeout = 30_000)
     internal suspend fun startAccountSignIn(agent: String, site: String, user: String = ""): JSONObject =
@@ -342,19 +349,22 @@ class MagpieGateway @Inject constructor(
             ?: throw IOException("Could not decode image")
     }
 
-    private suspend fun request(path: String, body: JSONObject? = null, timeout: Int = 10_000, model: Boolean = false): JSONObject =
+    private suspend fun request(path: String, body: JSONObject? = null, timeout: Int = 10_000, model: Boolean = false, archive: ByteArray? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val active = synchronized(lock) { startLocked() }
             LocalSocket().use { socket ->
                 socket.connect(LocalSocketAddress(active.socket, LocalSocketAddress.Namespace.ABSTRACT))
                 socket.soTimeout = timeout
-                val bytes = body?.toString()?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
-                val method = if (body == null) "GET" else "POST"
+                val bytes = archive ?: body?.toString()?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+                val contentType = if (archive == null) "application/json; charset=utf-8" else "application/zip"
+                val method = if (body == null && archive == null) "GET" else "POST"
                 val requestPath = if (model) path else "/android$path"
                 val token = if (model) active.modelToken else active.managementToken
+                val agent = if (requestPath.startsWith("/v1/")) "User-Agent: ${appUserAgent(BuildConfig.VERSION_NAME)}\r\n" else ""
                 val header = "$method $requestPath HTTP/1.1\r\nHost: dsh-magpie.internal\r\n" +
+                    agent +
                     "Authorization: Bearer $token\r\nConnection: close\r\n" +
-                    "Content-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\n\r\n"
+                    "Content-Type: $contentType\r\nContent-Length: ${bytes.size}\r\n\r\n"
                 socket.outputStream.apply { write(header.toByteArray()); write(bytes); flush() }
                 val input = socket.inputStream.buffered()
                 val status = input.readHeader().split(' ').getOrNull(1)?.toIntOrNull()

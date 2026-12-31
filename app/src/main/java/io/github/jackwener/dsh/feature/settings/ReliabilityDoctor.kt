@@ -65,7 +65,7 @@ object ReliabilityDoctor {
             if (restarts.open) (if (zh) "引擎连续崩溃 ${restarts.recentFailures} 次，已暂停自动重启；点“重启引擎”重试" else "Engine crashed ${restarts.recentFailures} times; automatic restarts paused — use Restart engine")
             else if (zh) "最近崩溃 ${restarts.recentFailures} 次，已自动恢复" else "${restarts.recentFailures} recent crash(es), recovered")
         EngineDiagnostics.exitRecords(context).firstOrNull()?.let { r ->
-            out += DoctorCheck(if (zh) "上次引擎异常退出" else "Last engine exit", null, r.summary)
+            out += DoctorCheck(context.getString(io.github.jackwener.dsh.R.string.engine_last_exit), null, r.summary)
         }
         out += DoctorCheck(if (zh) "DSH 输入法（可选）" else "DSH keyboard (optional)", null,
             when {

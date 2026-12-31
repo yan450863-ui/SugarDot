@@ -103,7 +103,10 @@ internal fun InstalledRows(
     val managed = gateway.filter {
         (showPlugins || category == "可更新" && it.update != null) && it.matches(query, enabledOnly)
     }
-    val total = plugins.size + managed.size + visibleSkills.size
+    val local by vm.requests.entries.collectAsStateWithLifecycle()
+    val requests = local.filter { showPlugins && (!enabledOnly || it.enabled) &&
+        (query.isBlank() || matches("magpie 请求插件 ${it.capabilities} ${it.name}".lowercase())) }
+    val total = plugins.size + managed.size + visibleSkills.size + requests.size
     val bookTitle = stringResource(R.string.software_skill_book_title)
     val showBook = showSkills && !enabledOnly && (query.isBlank() || matches(bookTitle.lowercase()))
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -112,6 +115,13 @@ internal fun InstalledRows(
         }
         if (showPlugins && gatewayBusy && gateway.isEmpty() && !loadingSkills) item("gateway-loading") {
             Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { Spinner() }
+        }
+        items(requests, key = { "request:" + it.name }) { plugin ->
+            val status = stringResource(if (plugin.enabled) R.string.enabled else R.string.ext_status_disabled)
+            InstalledRow(plugin.name, R.drawable.dsw_cordis_plugin_outline, summary = "Magpie · $status · " + plugin.version,
+                onDetails = { vm.requests.select(plugin) }) {
+                Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = Dsh.colors.actionInk)
+            }
         }
         items(plugins, key = { plugin -> "plugin:${plugin.name}" }) { plugin ->
             val entry = updates[plugin.name]

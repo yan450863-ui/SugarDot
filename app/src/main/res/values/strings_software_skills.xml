@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="multi_app_skill_trigger">检查三端联通</string>
-    <string name="multi_app_skill_body">在聊天里说「检查多应用联通并打开检查窗口」。首次安装或强行停止的配套应用可打开一次，再回到 SugarDot 检查。公开 HTTPS 网页在简浏览器新开后台标签。简应用下载授权到期时，在后台任务授权后继续原任务。待核对的下载用原编号查询。</string>
+    <string name="multi_app_skill_trigger">检查多应用联通</string>
+    <string name="multi_app_skill_body">在聊天里说「检查多应用联通并打开检查窗口」。配套应用首次安装或被强行停止后，可先打开一次再检查。糖点内置下载无需联通。仅在选用简应用下载时，才需要两端开启联通并按提示授权。授权过期时，在原任务补授权后继续。</string>
     <string name="software_skill_book_title">SugarDot 软件技能书</string>
     <string name="software_skill_book_count">%1$d 条功能指南和技能</string>
     <string name="software_skill_feature_guides">功能用法</string>
     <string name="software_skill_optional_guides">按需加载的技能</string>
     <string name="software_skill_browser_guide_title">简浏览器后台读页</string>
     <string name="software_skill_browser_guide_body">在对话中请求打开网页、查找或操作页面时加载。网页打开后沿用同一浏览器，操作前重新确认目标，操作后检查结果。 内置浏览器可按一次授权用 A/B 截图询问。选择只定位，不同意下载。受限或页面变化时改用文字。菜单截图仅加入草稿，发送前请核对。</string>
-    <string name="software_skill_download_guide_title">简下载器与后台任务</string>
-    <string name="software_skill_download_guide_body">使用后台任务查看原下载的进度、补授权或打开文件。只有完成状态和保存路径能确认下载成功。结果未知时继续查原任务，避免重复下载。</string>
+    <string name="software_skill_download_guide_title">下载中心与后台任务</string>
+    <string name="software_skill_download_guide_body">糖点可独立下载公开附件。在「设置 → 下载中心」查看全部下载，在右栏「任务」查看本对话下载。完成后可打开文件，结果未知时请核对原任务。</string>
     <string name="software_skill_search_guide_title">联网搜索</string>
     <string name="software_skill_search_guide_body">在「设置 → 增强模块」中开关联网搜索。网页和图片搜索已内置，默认开启，无需搜索密钥。可以让糖点查找公开资料或图片，点图名查看来源。</string>
     <string name="software_skill_switch">启用%1$s</string>
@@ -25,9 +25,9 @@
     <string name="software_skill_reason_unknown">操作结果需要核实</string>
     <string name="software_skill_reason_no_progress">操作未取得进展</string>
     <string name="software_skill_reason_tool_timeout">工具执行超时</string>
-    <string name="software_skill_download_title">浏览器下载与进度</string>
-    <string name="software_skill_download_trigger">浏览器提交下载、查询进度或报告不支持下载</string>
-    <string name="software_skill_download_body">已排队的下载在后台任务中查看。沿用原任务编号，确认已完成并取得保存路径后再报告成功。需要授权时按提示处理，浏览器不支持时提供可用的手动入口。</string>
+    <string name="software_skill_download_title">公开附件下载与进度</string>
+    <string name="software_skill_download_trigger">发现公开附件、提交下载、查询进度或处理下载错误</string>
+    <string name="software_skill_download_body">糖点默认用内置下载器独立下载公开附件，无需安装简应用。「设置 → 下载中心」显示全部下载，可开启「优先使用简应用下载」。右栏「任务」只显示当前对话的下载。用原 downloadId 在发起对话中查询进度。结果未知或超时时只核对原任务，不可重复提交或换下载器重下。明确失败后可重试，只有已完成且取得保存路径才能报告成功。</string>
     <string name="software_skill_network_title">浏览器网络诊断</string>
     <string name="software_skill_network_trigger">浏览器连接失败或导航超时</string>
     <string name="software_skill_network_body">检查一次页面状态，区分仍在加载和连接失败。相同条件再次等待前须有新证据。只有确认连接恢复才重试一次读取。点击或提交结果未知时先核验。</string>
@@ -37,7 +37,7 @@
     <string name="software_skill_handoff_title">需要用户接手</string>
     <string name="software_skill_handoff_trigger">手机工具返回需要登录、验证或权限受限等结果</string>
     <string name="software_skill_handoff_body">需要登录、验证或用户确认时交还控制。根据可信的工具或应用诊断区分系统权限不足、未获用户批准和执行前硬性拦截。原因不明就如实说明。遇到拒绝或硬性拦截时停止。结果不明时先核实，再决定是否重试。</string>
-    <string name="software_skill_reason_download">浏览器下载或状态查询</string>
+    <string name="software_skill_reason_download">附件下载或状态查询</string>
     <string name="software_skill_reason_timeout">浏览器导航超时</string>
     <string name="software_skill_reason_export">导出目录未授权</string>
     <string name="software_skill_reason_before_export">首次完成文件导出或移动</string>

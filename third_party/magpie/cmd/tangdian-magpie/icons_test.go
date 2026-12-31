@@ -32,6 +32,35 @@ func TestAndroidProviderIconAndHeadersSurviveEditing(t *testing.T) {
 	}
 }
 
+func TestAndroidUserAgentChoice(t *testing.T) {
+	useFixtureStore(t)
+	v := vendor{ID: "ua-fixture", Name: "Fixture", Chat: "https://example.test/v1", MagpieUserAgent: new(true)}
+	p, err := draftProvider(vendorEdit{vendor: v, Key: "fixture"})
+	if err != nil || p.PassesUserAgent() || !*vendorOf(*p).MagpieUserAgent {
+		t.Fatal("Magpie not selected", err)
+	}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	v.MagpieUserAgent = nil
+	p, err = draftProvider(vendorEdit{vendor: v})
+	if err != nil || p.PassesUserAgent() {
+		t.Fatal("omitted choice changed setting", err)
+	}
+	v.MagpieUserAgent = new(false)
+	p, err = draftProvider(vendorEdit{vendor: v})
+	if err != nil || !p.PassesUserAgent() {
+		t.Fatal("client not selected", err)
+	}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	p, err = provider.Find(v.ID)
+	if err != nil || !p.PassesUserAgent() {
+		t.Fatal("client choice not saved", err)
+	}
+}
+
 func TestAndroidIconImportAndTraversal(t *testing.T) {
 	useFixtureStore(t)
 	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="

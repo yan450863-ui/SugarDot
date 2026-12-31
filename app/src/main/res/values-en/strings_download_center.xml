@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_center_title">Download center</string>
+    <string name="download_center_prefer_jian">Prefer Jian App for downloads</string>
+    <string name="download_center_builtin">Using the built-in SugarDot downloader</string>
+    <string name="download_center_empty">No downloads yet</string>
+    <string name="download_center_missing_id">No task ID was returned. Check Jian App. This download will not be submitted again.</string>
+    <string name="background_download_builtin_executor">SugarDot built-in · %1$s</string>
+    <string name="background_download_checking">Checking the original task…</string>
+    <string name="background_download_checked_at">Last checked at %1$s</string>
+    <string name="task_details">View task</string>
+    <string name="task_request_id">Task ID %1$s</string>
+</resources>

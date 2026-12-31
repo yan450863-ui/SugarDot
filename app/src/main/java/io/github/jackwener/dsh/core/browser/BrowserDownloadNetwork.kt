@@ -21,8 +21,8 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 
-internal const val BROWSER_DOWNLOAD_MAX_TIME_MS = 60_000L
-internal const val BROWSER_DOWNLOAD_MAX_BYTES = 100L * 1024 * 1024
+internal const val BROWSER_DOWNLOAD_MAX_TIME_MS = 2 * 60 * 60_000L
+internal const val BROWSER_DOWNLOAD_MAX_BYTES = 2L shl 30
 internal const val BROWSER_DOWNLOAD_MAX_REDIRECTS = 5
 
 /** Public attachment URLs cannot contain user info, bearer query parameters, or IP literals. */
@@ -78,33 +78,51 @@ internal fun browserDownloadClient(): OkHttpClient = OkHttpClient.Builder()
     .callTimeout(BROWSER_DOWNLOAD_MAX_TIME_MS, TimeUnit.MILLISECONDS)
     .build()
 
-internal suspend fun OkHttpClient.downloadAttachment(initial: HttpUrl, output: OutputStream): Long =
+// Only public GitHub release links may lead to a signed asset, including the latest-release alias.
+private fun isGithubReleaseLink(url: HttpUrl): Boolean {
+    if (!url.isHttps || url.host != "github.com") return false
+    val path = url.pathSegments
+    return path.size == 6 && path.none { it.isEmpty() } && path[2] == "releases" &&
+        (path[3] == "download" || path[3] == "latest" && path[4] == "download")
+}
+
+// Signed CDN links stay in memory. Direct URLs still cannot carry credentials or queries.
+internal fun attachmentRedirect(from: HttpUrl, location: String): HttpUrl? {
+    val next = from.resolve(location) ?: return null
+    if (from.isHttps && !next.isHttps) return null
+    if (next.query == null) return publicAttachmentUrl(next.toString())
+    if (!isGithubReleaseLink(from)) return null
+    if (next.host !in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com",
+            "github-releases.githubusercontent.com")) return null
+    return next.takeIf { publicAttachmentUrl(it.newBuilder().query(null).build().toString()) != null }
+}
+
+internal suspend fun OkHttpClient.downloadAttachment(initial: HttpUrl, output: OutputStream,
+    onBytes: (Long, Long) -> Unit = { _, _ -> }): Long =
     withTimeoutOrNull(BROWSER_DOWNLOAD_MAX_TIME_MS) {
         var url = initial
         repeat(BROWSER_DOWNLOAD_MAX_REDIRECTS + 1) { hops ->
-            when (val step = attachmentRequest(url, output)) {
+            when (val step = attachmentRequest(url, output, onBytes)) {
                 is DownloadStep.Done -> return@withTimeoutOrNull step.bytes
                 is DownloadStep.Redirect -> {
                     if (hops == BROWSER_DOWNLOAD_MAX_REDIRECTS) {
                         throw BrowserFailure("download_redirect_limit", "The attachment exceeded the redirect limit. No file was saved.")
                     }
-                    val resolved = runCatching { url.toUri().resolve(step.location).toString() }.getOrNull()
-                    val next = publicAttachmentUrl(resolved)
-                        ?.takeUnless { url.isHttps && !it.isHttps }
+                    val next = attachmentRedirect(url, step.location)
                         ?: throw BrowserFailure("download_redirect_blocked", "The attachment redirected to an unsupported address. No file was saved.")
                     url = next
                 }
             }
         }
         error("Unreachable download state")
-    } ?: throw BrowserFailure("download_timeout", "The attachment did not finish within 60 seconds. No file was saved.")
+    } ?: throw BrowserFailure("download_timeout", "The attachment did not finish within 2 hours. No file was saved.")
 
 private sealed interface DownloadStep {
     data class Done(val bytes: Long) : DownloadStep
     data class Redirect(val location: String) : DownloadStep
 }
 
-private suspend fun OkHttpClient.attachmentRequest(url: HttpUrl, output: OutputStream): DownloadStep =
+private suspend fun OkHttpClient.attachmentRequest(url: HttpUrl, output: OutputStream, onBytes: (Long, Long) -> Unit): DownloadStep =
     suspendCancellableCoroutine { continuation ->
         val request = Request.Builder().url(url).header("Accept-Encoding", "identity").get().build()
         val call = newCall(request)
@@ -115,12 +133,12 @@ private suspend fun OkHttpClient.attachmentRequest(url: HttpUrl, output: OutputS
             }
 
             override fun onResponse(call: Call, response: Response) {
-                continuation.resumeWith(runCatching { response.use { readAttachment(it, output) { continuation.isActive } } })
+                continuation.resumeWith(runCatching { response.use { readAttachment(it, output, onBytes) { continuation.isActive } } })
             }
         })
     }
 
-private fun readAttachment(response: Response, output: OutputStream, active: () -> Boolean): DownloadStep {
+private fun readAttachment(response: Response, output: OutputStream, onBytes: (Long, Long) -> Unit, active: () -> Boolean): DownloadStep {
     if (response.code in listOf(301, 302, 303, 307, 308)) {
         val location = response.header("Location")?.takeIf { it.isNotBlank() && it.length <= 4096 }
             ?: throw BrowserFailure("download_redirect_blocked", "The attachment redirect did not contain a valid address.")
@@ -140,6 +158,7 @@ private fun readAttachment(response: Response, output: OutputStream, active: () 
     }
     val expected = body.contentLength()
     if (expected > BROWSER_DOWNLOAD_MAX_BYTES) throw downloadTooLarge()
+    onBytes(0, expected)
     var bytes = 0L
     val buffer = ByteArray(32 * 1024)
     body.byteStream().use { input ->
@@ -153,9 +172,10 @@ private fun readAttachment(response: Response, output: OutputStream, active: () 
             bytes += count
             if (bytes > BROWSER_DOWNLOAD_MAX_BYTES) throw downloadTooLarge()
             output.write(buffer, 0, count)
+            onBytes(bytes, expected)
         }
     }
     throw IOException("Cancelled attachment")
 }
 
-internal fun downloadTooLarge() = BrowserFailure("download_too_large", "The attachment exceeds 100 MiB. No file was saved.")
+internal fun downloadTooLarge() = BrowserFailure("download_too_large", "The attachment exceeds 2 GiB. No file was saved.")

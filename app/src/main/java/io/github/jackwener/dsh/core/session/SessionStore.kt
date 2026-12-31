@@ -23,6 +23,7 @@ import io.github.jackwener.dsh.core.data.SessionDao
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.engine.EngineBackgroundStartException
+import io.github.jackwener.dsh.core.engine.EngineDiagnostics
 import io.github.jackwener.dsh.core.engine.EngineManager
 import io.github.jackwener.dsh.core.engine.EngineMetrics
 import io.github.jackwener.dsh.core.engine.EngineState
@@ -239,12 +240,14 @@ class SessionStore @Inject constructor(
         val byId = ends.associateBy { it.sessionId }
         rows.filter { !it.archived && it.hostId == null }.mapNotNull { row ->
             val end = byId[row.id]
-            val phase = active[row.id] ?: end?.let(::taskPhase) ?: return@mapNotNull null
+            val data = end?.takeIf { it.type != "user/message" }?.taskData()
+            val phase = active[row.id] ?: end?.let { taskPhase(it, data) } ?: return@mapNotNull null
             SessionTask(row, phase, end?.time ?: row.updatedAt, end?.seq,
                 paused = phase == TaskPhase.Interrupted && end?.isPausedTask() == true,
                 queued = queues[row.id] ?: 0,
                 agents = active.count { (id, status) -> id.startsWith(row.id + "/") && status != null },
-                startedAt = states[row.id]?.value?.runStartedAt?.takeIf { active[row.id] != null })
+                startedAt = states[row.id]?.value?.runStartedAt?.takeIf { active[row.id] != null },
+                turn = data?.l("turn"))
         }.sortedWith(compareBy<SessionTask> { it.phase !in setOf(TaskPhase.Running, TaskPhase.Waiting, TaskPhase.Offline) }
             .thenByDescending { it.updatedAt })
     }
@@ -264,10 +267,19 @@ class SessionStore @Inject constructor(
         // turn is gone, so show it as interrupted with 继续 rather than silently idle.
         scope.launch {
             try {
-                dao.running().forEach { row ->
+                val running = dao.running()
+                val mainExit = if (running.isEmpty()) null else EngineDiagnostics.lastMainExit(context)
+                running.forEach { row ->
                     dao.setRunning(row.id, false)
                     if (row.parentId == null) appendLocal(row.id, "app/error", buildJsonObject {
-                        put("kind", "engine_lost"); put("message", context.getString(R.string.err_interrupted_previous))
+                        put("kind", "engine_lost")
+                        val code = mainExit?.takeIf { it.time >= row.updatedAt }?.code
+                        if (code != null) put("code", code)
+                        put("message", context.getString(when (code) {
+                            "PACKAGE_UPDATED" -> R.string.err_interrupted_update
+                            "PERMISSION_CHANGE" -> R.string.err_interrupted_permission
+                            else -> R.string.err_interrupted_previous
+                        }))
                     })
                 }
                 removeSupersededEdits()
@@ -665,7 +677,9 @@ class SessionStore @Inject constructor(
         val epoch = local.stopEpoch.get()
         if (local.cancelling) return false
         val id = UUID.randomUUID().toString()
-        mutate(sessionId) { it.withSteer(SteerMessage(id, text, images.size, space = space)) }
+        val flow = flowOf(sessionId)
+        val afterSeq = flow.value.events.lastOrNull { it.seq >= 0 }?.seq ?: -1L
+        mutate(flow) { it.withSteer(SteerMessage(id, text, images.size, space = space)) }
         // The user spoke: the capability guards start again, as for a prompt (steering stays the same task).
         capabilities.onUserPrompt(sessionId, text)
         try {
@@ -684,10 +698,11 @@ class SessionStore @Inject constructor(
             throw e
         } catch (e: Exception) {
             android.util.Log.w(TAG, "steer into $sessionId refused: ${e.message}")
-            val flow = flowOf(sessionId)
-            val retry = flow.retryRefusedSteer(id)
+            val uncertain = e !is JsonRpcException || e.code == -32000
+            val retry = flow.retryRefusedSteer(id, afterSeq, uncertain)
             states.refresh(flow)
             checkpoints.capture(flow.value); reportQueue(flow.value)
+            if (uncertain && images.isNotEmpty()) return false
             if (retry) return !local.cancelling && local.stopEpoch.get() == epoch &&
                 prompt(sessionId, text, images = images, space = space)
         }
@@ -1776,6 +1791,7 @@ class SessionStore @Inject constructor(
                 }
                 // Hold the flow across the insert. A reload afterwards would see this event as a duplicate.
                 val flow = flowOf(sessionId)
+                val resumingSteer = type == "turn/start" && flow.value.awaitingSteerRecovery()
                 if (dao.get(sessionId) != null) dao.insertEvent(EventEntity(sessionId, seq, type, data.toString(), time))
                 else if (source.androidExtensions) noteBackgroundSession(sessionId)
                 val logged = LoggedEvent(seq, type, time, data)
@@ -1789,6 +1805,9 @@ class SessionStore @Inject constructor(
                         },
                     ).withLogged(logged)
                 }
+                if (appended && resumingSteer) appendLocal(sessionId, "app/notice", buildJsonObject {
+                    put("text", context.getString(R.string.steer_resumed))
+                })
                 if (appended && source === engine && gen > source.retiredGeneration) logMission(sessionId, logged)
                 logged.recordEngineUsage(EngineMetrics.shared, gen, local = source === engine && gen > source.retiredGeneration, appended = appended)
                 if (type == "session/title") data.s("title")?.let { onEngineTitle(sessionId, it) }
@@ -1806,7 +1825,11 @@ class SessionStore @Inject constructor(
                         }
                     } == true) return
                 // A repeated idle while the session waits for the network must not end (or re-arm) the wait.
-                if (!running && flowOf(sessionId).value.waitingForNetwork) return
+                if (!running) {
+                    val live = flowOf(sessionId).value
+                    // Don't dispatch another prompt or announce completion during the SDK idle handoff.
+                    if (live.waitingForNetwork || live.awaitingSteerRecovery()) return
+                }
                 dao.setRunning(sessionId, running)
                 mutate(sessionId) { it.copy(running = running, startingEngine = false, runStartedAt = if (running) (it.runStartedAt ?: System.currentTimeMillis()) else null,
                     assistantPreview = it.assistantPreview.takeIf { running }) }
@@ -1978,6 +2001,7 @@ class SessionStore @Inject constructor(
     internal suspend fun approveBrowserDownload(
         callId: String,
         offer: BrowserAttachmentOffer,
+        builtIn: Boolean,
         allowAutomaticBackground: Boolean,
         missingCompanionGrant: Boolean = false,
         waitForConfirmation: suspend (suspend () -> ApprovalOutcome) -> ApprovalOutcome,
@@ -2018,7 +2042,7 @@ class SessionStore @Inject constructor(
             }
             if (outcome != ApprovalOutcome.AllowOnce || !isCurrent()) return null
         }
-        return BrowserAttachmentApproval(::isCurrent, "t$turnStart", backgroundOnly = automatic) { path ->
+        return BrowserAttachmentApproval(::isCurrent, "t$turnStart", builtIn) { path ->
             if (owner in deletedIds || workspaces.binding(owner) != offer.binding) {
                 throw BrowserFailure("download_workspace_changed", "The private workspace changed. No file was saved.")
             }

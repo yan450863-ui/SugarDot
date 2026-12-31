@@ -177,6 +177,35 @@ that hook run: the request goes on unchanged, its run is closed and gets no
 `onResponse`, and a warning is logged. Any other answer or event too long for
 a line fails only its own call (#7306): a plugin's error text, an RPC result.
 
+## Android local request packages
+
+The private Android management socket accepts a ZIP with one package.json at
+the root or in one enclosing folder. Declare `magpie.hooks`, [middleware](gateway-middleware.md)
+(`magpie.middleware` or `magpie.gateway`), or both. Include the referenced files
+and their local imports. The ZIP limit is 8 MiB, with 512 entries and 32 MiB
+expanded. The manifest and management JSON are each limited to 256 KiB.
+
+Under `/android/plugins/local`, GET lists the packages. POST raw ZIP bytes to
+`/inspect` for a static preview. After the user confirms, POST the same bytes
+to `/install`. Both operations validate the archive without starting a plugin
+or installing dependencies. The gateway rejects links, paths outside the
+package, provider entries (including implicit index files), agent and Pi
+entries. It writes a reduced manifest without page services or scripts.
+The two allowed registry packages still use their separate Android API.
+
+Each install publishes a fresh private path disabled in plugins.json.
+The initial options come from `magpie.options` or an empty object. A same-name
+update keeps the user's options and list position and requires enabling again.
+POST `/manage` with `name` and `action` (`enable`, `disable`, `remove`, or
+`configure` with an `options` object replacing the previous one). Changes
+apply to subsequent requests without restarting the gateway. Enabled means
+the user allowed loading. Actual execution depends on the module and runtime.
+Only enable trusted packages. Bun hooks can read files and make network calls.
+
+See [local_plugins.go](../../cmd/tangdian-magpie/local_plugins.go),
+[local_archive.go](../../cmd/tangdian-magpie/local_archive.go) and
+[the management and ZIP tests](../../cmd/tangdian-magpie/local_plugins_test.go).
+
 ## Sources and verification
 
 - `internal/plugin/gateway.go`: entry discovery, cancellation, completion dispatch.

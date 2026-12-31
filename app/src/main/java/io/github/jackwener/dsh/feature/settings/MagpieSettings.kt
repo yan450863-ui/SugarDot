@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -580,7 +581,16 @@ internal fun MagpieProviderForm(
     val originalHeaders = remember { initial.optJSONObject("headers") ?: JSONObject() }
     val originalAgent = originalHeaders.keys().asSequence().firstOrNull { it.equals("User-Agent", true) }
     val originalIndex = profiles.indexOf(originalHeaders.optString(originalAgent.orEmpty())).takeIf { originalAgent != null } ?: -1
-    var profile by remember { mutableIntStateOf(if (initial.optString("id").isEmpty() && originalAgent == null) 0 else originalIndex) }
+    val ownClient = initial.optBoolean("ownClient")
+    val followClient = profiles.size
+    val asMagpie = followClient + 1
+    var profile by remember { mutableIntStateOf(when {
+        originalIndex >= 0 -> originalIndex
+        ownClient -> -1
+        initial.optBoolean("magpieUserAgent") -> asMagpie
+        initial.optString("id").isEmpty() && originalAgent == null -> 0
+        else -> followClient
+    }) }
     var headers by remember { mutableStateOf(JSONObject(originalHeaders.toString()).apply {
         if (originalIndex >= 0) remove(originalAgent)
     }.toString().takeUnless { it == "{}" }.orEmpty()) }
@@ -675,6 +685,7 @@ internal fun MagpieProviderForm(
         .put("id", initial.optString("id")).put("name", name.trim().ifBlank { serviceNameFromHost(host) }).put("base", base.trim())
         .put("icon", brand ?: icon.takeIf { sameHost }.orEmpty()).put("headers", requestHeaders)
         .apply {
+            if (!ownClient && !agentConflict) put("magpieUserAgent", profile == asMagpie)
             activeAddresses.forEach { (id, url) -> put(id, url) }
             if (keys != original) put("keyDraft", keyDraft(original, keys))
         }
@@ -968,9 +979,21 @@ internal fun MagpieProviderForm(
           SettingsDisclosure(R.string.magpie_advanced, stringResource(R.string.magpie_advanced), page = true) {
            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.svc_profile), style = DshType.s14m, color = Dsh.colors.labelPrimary)
-            io.github.jackwener.dsh.core.designsystem.ChoiceStrip(listOf("SugarDot", "DSH", "Codex"),
-                if (agentConflict) -1 else profile, Modifier.fillMaxWidth(), compact = true,
-                enabled = { canEdit && validHeaders && !agentConflict && profiles[it].isNotBlank() }) { if (profile != it) { resetChecks(); profile = it } }
+            val canChoose = canEdit && validHeaders && !agentConflict
+            fun selectProfile(next: Int) {
+                if (profile != next) {
+                    resetChecks()
+                    profile = next
+                }
+            }
+            ChoiceStrip(listOf("SugarDot", "DSH", "Codex"), if (agentConflict) -1 else profile,
+                Modifier.fillMaxWidth(), compact = true, enabled = { canChoose && profiles[it].isNotBlank() },
+                onSelect = ::selectProfile)
+            if (!ownClient) {
+                ChoiceStrip(listOf(stringResource(R.string.svc_follow_client), "Magpie"),
+                    if (agentConflict) -1 else profile - followClient, Modifier.fillMaxWidth(), compact = true,
+                    enabled = { canChoose }) { selectProfile(followClient + it) }
+            }
             if (agentConflict || profile < 0) Text(stringResource(if (agentConflict) R.string.svc_custom else R.string.svc_unchanged),
                 style = DshType.xxs12, color = Dsh.colors.labelSecondary)
             SettingsField(headers, { resetChecks(); headers = it }, stringResource(R.string.settings_custom_headers),

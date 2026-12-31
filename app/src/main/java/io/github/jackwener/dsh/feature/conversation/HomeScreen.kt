@@ -210,7 +210,9 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val taskMarks by vm.taskDrawerHistory.state.collectAsStateWithLifecycle()
-    val visibleDownloads = downloads.filter { it.drawerKey !in taskMarks.hidden }
+    val visibleDownloads = downloads.filter {
+        temporary == null && it.binding.sessionId == currentId && it.drawerKey !in taskMarks.hidden
+    }
     val visibleTasks = tasks.filter { it.drawerKey !in taskMarks.hidden }
     val readTaskKeys = visibleDownloads.filter { it.clearable && it.drawerKey in taskMarks.read }.map { it.drawerKey } +
         visibleTasks.filter { it.clearable && (!it.session.unread || it.drawerKey in taskMarks.read) }.map { it.drawerKey }
@@ -238,6 +240,14 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val leftActive by remember(menus) { derivedStateOf { menus.offset > 0f || menus.settledValue == HomeMenu.Left } }
     val rightActive by remember(menus) { derivedStateOf { menus.offset < 0f || menus.settledValue == HomeMenu.Right } }
     val detailView by vm.view.collectAsStateWithLifecycle()
+    if (!inDesktop && temporary == null && !leftActive && !rightActive && detailView == SessionView.Chat && panelId == currentId) {
+        val currentTask = visibleTasks.firstOrNull { it.session.id == currentId }
+        val chips = visibleDownloadChips(visibleDownloads, System.currentTimeMillis())
+        LifecycleResumeEffect(currentTask?.visitKey, chips.map { it.drawerKey }) {
+            vm.taskDrawerHistory.markForeground(currentTask, chips)
+            onPauseOrDispose {}
+        }
+    }
     LaunchedEffect(detailView) {
         if (detailView == SessionView.Details) {
             panelPage = HeaderPage.Menu
@@ -249,6 +259,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     var hadRightDrawer by remember { mutableStateOf(false) }
     LaunchedEffect(rightActive) {
         if (hadRightDrawer && !rightActive) {
+            panelPage = HeaderPage.Menu
             focusedDownloadId = null
             recordId = null
             if (vm.view.value == SessionView.Details) vm.closeDetails()
@@ -362,13 +373,13 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                             if (vm.currentId.value == panelComposer.sessionId) panelComposer.focusRequest++
                         }
                     },
-                    taskCount = entries.count { it.group != TaskGroup.Done },
+                    taskCount = vm.taskDrawerHistory.unseenCount(visibleDownloads, visibleTasks, currentId),
                     onPage = { panelPage = it; recordId = null }, onSettings = onSettings,
                     close = { scope.launch { menus.show(HomeMenu.Closed) } }) {
                     val taskProjection by vm.conversationBySession.collectAsStateWithLifecycle()
                     if (menus.settledValue == HomeMenu.Right && menus.targetValue == HomeMenu.Right) {
                         LifecycleResumeEffect(visibleDownloads, visibleTasks) {
-                            vm.taskDrawerHistory.markViewed(visibleDownloads, visibleTasks)
+                            vm.taskDrawerHistory.markViewed(visibleDownloads, visibleTasks, allDownloads = downloads)
                             onPauseOrDispose {}
                         }
                     }
@@ -400,7 +411,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 keyboard?.hide()
                 scope.launch { menus.show(HomeMenu.Left) }
             }, onSettings = onSettings, onAutomation = onAutomation, onSetup = onSetup,
-                downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
+                downloads = visibleDownloads,
                 locateDownload = locateDownload, onDesktop = if (desktop != null) ::openDesktop else null)
         }
     }
@@ -423,21 +434,9 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
             }
         }
     }
-    downloads.firstOrNull { it.id == inspectDownloadId }?.let { task ->
-        DDialog({ inspectDownloadId = null }, task.name, buttons = {
-            DButton(stringResource(R.string.close), { inspectDownloadId = null })
-        }) {
-            Text(stringResource(R.string.task_request_id, task.taskId ?: task.requestId), style = DshType.xs13)
-            task.error?.let { Text(it, style = DshType.xs13) }
-        }
-    }
-    downloads.firstOrNull { it.id == openDownloadId }?.let { task ->
-        task.file?.let { path ->
-            io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
-                vm.workspaceRepository, task.binding.sessionId, task.binding.rootPath, path,
-                ensureReady = { vm.ensureWorkspace(task.binding.sessionId) }, onDismiss = { openDownloadId = null },
-            )
-        }
+    DownloadDialogs(vm, visibleDownloads, openDownloadId, inspectDownloadId) {
+        openDownloadId = null
+        inspectDownloadId = null
     }
 }
 
@@ -734,7 +733,7 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueueDock(live.queue, onEdit = { q ->
             vm.editQueued(q.id)?.let { text ->
-                composer.text = if (composer.text.isEmpty()) text else text + "\n\n" + composer.text
+                composer.restoreMessage(text)
                 composer.focusRequest++
             }
         }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
@@ -888,7 +887,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
     // Queued messages the run never sent (stopped / failed) come back into the composer.
     LaunchedEffect(live.sessionId, live.restoredDraft) {
         val draft = live.restoredDraft ?: return@LaunchedEffect
-        composer.text = listOf(draft, composer.text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        composer.restoreMessage(draft, queued = true)
         vm.consumeRestoredDraft()
     }
     val modelNotice = if (needsModel) stringResource(R.string.sugar_select_model)

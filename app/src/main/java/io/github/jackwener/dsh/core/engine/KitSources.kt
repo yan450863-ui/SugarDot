@@ -71,6 +71,14 @@ internal data class KitSources(val revision: Int, val parts: Map<String, Release
 
 internal class KitAppUpdateRequired : IOException("请先更新 SugarDot，再更新编程工具。")
 
+internal fun atomModuleIndex(file: String, request: (String, String) -> String): String {
+    val release = Json.parseToJsonElement(request(ATOM_INDEX, "application/json")).jsonObject
+    val tag = release.getValue("tag_name").jsonPrimitive.content
+    require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")) && release["prerelease"] == JsonPrimitive(false))
+    require((release["draft"] ?: JsonPrimitive(false)) == JsonPrimitive(false))
+    return request("$ATOM_ASSETS/$tag/$file", "application/octet-stream")
+}
+
 internal object KitDownload {
     private fun directory(context: Context) = File(context.cacheDir, "android-kit-download")
     fun clear(context: Context) = LinuxFsOps.removeTree(directory(context))
@@ -84,11 +92,7 @@ internal object KitDownload {
         } catch (e: KitAppUpdateRequired) { throw e }
         catch (_: Exception) { /* Try the second official repository with the same signature check. */ }
         try {
-            val release = Json.parseToJsonElement(net.text(ATOM_INDEX)).jsonObject
-            val tag = release.getValue("tag_name").jsonPrimitive.content
-            require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")) && release["prerelease"] == JsonPrimitive(false))
-            require((release["draft"] ?: JsonPrimitive(false)) == JsonPrimitive(false))
-            return verify(net.text("$ATOM_ASSETS/$tag/" + KitSources.FILE, "application/octet-stream"))
+            return verify(atomModuleIndex(KitSources.FILE, net::text))
         } catch (e: KitAppUpdateRequired) { throw e }
         catch (e: Exception) { throw IOException("无法获取有效的编程工具更新清单，请稍后重试。", e) }
     }

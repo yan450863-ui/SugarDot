@@ -113,7 +113,7 @@ object DiagnosticsReport {
     const val ENGINE_ERROR_LINES = 12
 
     fun build(input: DiagnosticsInput): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = input.timeZone }
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).apply { timeZone = input.timeZone }
         fun yes(b: Boolean, on: String = "yes", off: String = "no") = if (b) on else off
         val sb = StringBuilder()
         fun section(name: String) = sb.append("\n== ").append(name).append(" ==\n")
@@ -155,7 +155,7 @@ object DiagnosticsReport {
         }
         section("Engine")
         line("state", oneLine(input.engineState, 300))
-        input.lastEngineExit?.let { line("last abnormal exit", oneLine(it, 300)) }
+        input.lastEngineExit?.let { line("last recorded engine exit", oneLine(it, 300)) }
         if (input.engineErrors.isNotEmpty()) {
             sb.append("recent errors:\n")
             input.engineErrors.takeLast(ENGINE_ERROR_LINES).forEach { sb.append("  ").append(oneLine(it, 240)).append('\n') }

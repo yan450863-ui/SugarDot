@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -152,6 +153,8 @@ internal fun reasoningSteps(options: List<Pair<String, String>>) = options.filte
     it.first.isBlank() || it.first.equals("default", ignoreCase = true)
 }.distinctBy { it.first }
 
+internal fun ModelDraft.reasoningLabel(steps: List<Pair<String, String>>) = steps.firstOrNull { it.first == level }?.second
+
 internal data class ModelRoute(
     val id: String, val name: String, val models: List<String>, val mark: String = "",
     val label: (String) -> String = ::modelLabel,
@@ -235,6 +238,11 @@ internal fun SugarPickerContent(
                 horizontalArrangement = Arrangement.spacedBy(if (showFast) 2.dp else 8.dp)) {
                 if (reasoningOptions.isNotEmpty()) {
                     key(draft.provider, draft.model) {
+                        if (reasoningOptions.size > 1) {
+                            val current = draft.reasoningLabel(reasoningOptions) ?: stringResource(R.string.sugar_reasoning_default)
+                            Text(current, Modifier.widthIn(max = 72.dp).padding(start = 4.dp),
+                                style = DshType.xs13m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                         ReasoningRail(reasoningOptions, draft.level, Modifier.weight(1f)) {
                             draft = draft.copy(level = it, effortChanged = true)
                         }
@@ -396,7 +404,9 @@ internal fun ReasoningRail(
         Text(steps.single().second, modifier.clickable { onPick(steps.single().first) }.padding(8.dp), style = DshType.s14m)
         return
     }
-    val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
+    val selected = steps.indexOfFirst { it.first == level }
+    val index = selected.coerceAtLeast(0)
+    val defaultLabel = stringResource(R.string.sugar_reasoning_default)
     val last = steps.lastIndex
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     var drag by remember(steps, index) { mutableStateOf<Float?>(null) }
@@ -425,7 +435,7 @@ internal fun ReasoningRail(
     }.focusable(), contentAlignment = Alignment.Center) {
         DSlider(displayed, { drag = it }, Modifier.fillMaxWidth().semantics {
             contentDescription = label
-            stateDescription = steps[nearest].second
+            stateDescription = if (drag == null && selected < 0) defaultLabel else steps[nearest].second
         }, valueRange = 0f..last.toFloat(), steps = last - 1, accent = tone, onValueChangeFinished = {
             drag?.let { onPick(steps[it.roundToInt()].first) }
             drag = null
