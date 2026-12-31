@@ -13,7 +13,7 @@ import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.IOException
 
-/** The optional extension has its own release cadence. Never follow the latest APK release. */
+/** The independent Linux channel takes precedence over the signed snapshot in an app release. */
 internal object LinuxDependencyDownload {
     private const val RESERVE = 128L * 1024 * 1024
 
@@ -35,14 +35,22 @@ internal object LinuxDependencyDownload {
         LinuxV2Manifest.forMaintenance(context).download
     }.getOrNull()
 
+    internal fun fetchIndex(request: (String, String) -> String): String = try {
+        request(LinuxV2Manifest.INDEX_URL, "application/json")
+    } catch (_: IOException) {
+        try {
+            atomModuleIndex("linux-v2.json", request)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw LinuxV2Exception("无法获取 Linux v2 更新清单，请检查网络后重试。当前环境未更改。", error)
+        }
+    }
+
     fun checkUpdate(context: Context): LinuxV2Manifest? {
         val current = LinuxV2Manifest.active(context)
         val net = HttpUpdateNet("SugarDot/${BuildConfig.VERSION_NAME}", 8_000, 12_000)
-        val raw = try {
-            net.text(LinuxV2Manifest.INDEX_URL)
-        } catch (error: IOException) {
-            throw LinuxV2Exception("无法从 GitHub 获取 Linux v2 更新清单，请检查网络后重试。当前环境未更改。", error)
-        }
+        val raw = fetchIndex(net::text)
         val candidate = try {
             LinuxV2Manifest.parseIndex(raw, updateSigningKeys(context))
         } catch (error: Exception) {

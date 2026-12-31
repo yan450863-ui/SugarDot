@@ -240,6 +240,25 @@ class UpdateFetchTest {
         assertEquals(listOf("https://a/x" to 0L, "https://b/x" to 0L), net.requests)
     }
 
+    @Test fun stalledMirrorUsesShortReadThenResumesWithNormalTimeoutOnLastSource() = runBlocking {
+        val files = FakeNet(mapOf("b" to data))
+        val net = object : UpdateNet by files {
+            override fun openWithFallback(url: String, from: Long): RangeBody {
+                assertEquals("a", url)
+                assertEquals(0L, from)
+                return RangeBody(0, data.size.toLong(), object : ByteArrayInputStream(data, 0, 8192) {
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (available() == 0) throw java.net.SocketTimeoutException()
+                        return super.read(b, off, len)
+                    }
+                })
+            }
+        }
+        val file = ApkDownloader(net, retries = 0).download(apk("a", "b"), tmp.root) { _, _ -> }
+        assertEquals(listOf("b" to 8192L), files.requests)
+        assertArrayEquals(data, file.readBytes())
+    }
+
     @Test fun repositoryChangePreservesVerifiedOffsetAndReportsActualBytes() = runBlocking {
         val net = FakeNet(mapOf("atom" to data, "github" to data), cutAfter = mutableListOf(90_000))
         val events = mutableListOf<Long>()
