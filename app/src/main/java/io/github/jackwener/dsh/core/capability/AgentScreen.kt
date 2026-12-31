@@ -433,9 +433,10 @@ class AgentScreen @Inject constructor(
 
     internal suspend fun canSwitchKeyboard(sessionId: String, displayId: Int): Boolean {
         val slot = slots[key(sessionId)] ?: return false
-        if (!slot.valid() || slot.displayId != displayId || slot.flags?.let(DisplayTiers::ownFocus) != true) return false
+        if (slot.userTookOver || !slot.valid() || slot.displayId != displayId || slot.flags?.let(DisplayTiers::ownFocus) != true) return false
         // Older shell services and ROMs may not support policy readback.
-        return withContext(Dispatchers.IO) { runCatching { slot.service.hasLocalIme(displayId) }.getOrDefault(false) }
+        val local = withContext(Dispatchers.IO) { runCatching { slot.service.hasLocalIme(displayId) }.getOrDefault(false) }
+        return local && !slot.userTookOver && slots[key(sessionId)] === slot && slot.displayId == displayId
     }
 
     /** The user spoke again: agent-screen actions may resume, and an app they took over stays theirs. */

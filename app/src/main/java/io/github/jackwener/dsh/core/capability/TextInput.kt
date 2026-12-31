@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.core.capability
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
@@ -15,7 +16,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Agent displays use only the verified node write. Main display fallbacks require the same
+ * Agent displays use a verified node write or a window-bound IME. Main display fallbacks require the same
  * focused editor and unchanged content:
  *  1. AccessibilityNodeInfo ACTION_SET_TEXT (verified);
  *  2. Android 13+: the accessibility service's own input connection (flagInputMethodEditor);
@@ -35,8 +36,8 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
      * is re-read: if it changed at all, an earlier path did commit something (masked/reformatting
      * fields fail a strict check), so we stop rather than type the text a second time.
      */
-    suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean, displayId: Int = Display.DEFAULT_DISPLAY): Typed? {
-        // Only the main display can use the user's input connection.
+    suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean,
+                     displayId: Int = Display.DEFAULT_DISPLAY, allowIme: suspend () -> Boolean = { false }): Typed? {
         if (target == null || target.isPassword) return null
         val main = displayId == Display.DEFAULT_DISPLAY
         val window = target.windowId
@@ -45,13 +46,14 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         if (append && before == null) return null
         val full = if (append) before.orEmpty() + text else text
         // Only use a focus-based fallback when the original field is still the actual input target.
-        fun valid(focused: Boolean): Boolean {
+        fun valid(focused: Boolean, content: String? = before): Boolean {
             if (DshAccessibilityService.instance !== svc || io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return false
             if (!target.refresh() || target.isPassword || !target.isVisibleToUser || !target.isEnabled || !target.isEditable ||
-                target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != before) return false
+                target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != content) return false
             val snap = svc.snapshot(displayId)
             if (snap.windowId != window || snap.packageName != pkg || target !in snap.nodes) return false
-            return !focused || target.isFocused && svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) == target
+            return !focused || target.isFocused && (if (main) svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                else snap.nodes.singleOrNull { it.isEditable && it.isFocused && it.windowId == window }) == target
         }
         suspend fun result(method: String): Typed? {
             val shown = verify(target, full, before)
@@ -68,8 +70,22 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
             })
         if (accepted) result("set_text")?.let { return it }
-        // Even a focus request can wake the main keyboard on a secondary display.
-        if (!main) return null
+        if (!main) {
+            // Only an explicit rejection with unchanged content may fall back. Never click or send keys.
+            if (Build.VERSION.SDK_INT < 34 || before == null || !ScreenDecision.ordinaryText(text) || !allowIme() || !valid(false)) return null
+            val previous = if (target.isFocused) null else {
+                val old = BackgroundIme.current(svc)
+                if (!target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) return null
+                old
+            }
+            val owner = BackgroundIme.Owner(displayId, window, pkg)
+            val ime = DiveWait(svc.diveSignals).until(350, 100, {
+                BackgroundIme.current(svc)?.takeIf { it !== previous && it.owner == owner }
+            }) { it != null } ?: return null
+            return ime.write(svc, owner, text, append, before, null) { content ->
+                allowIme() && valid(true, content)
+            }
+        }
 
         if (!target.isFocused) {
             if (!valid(false)) return null

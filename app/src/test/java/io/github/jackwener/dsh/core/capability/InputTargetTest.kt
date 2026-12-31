@@ -8,12 +8,16 @@ import android.graphics.Rect
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.SurroundingText
+import android.text.InputType
 import androidx.test.core.app.ApplicationProvider
 import io.github.jackwener.dsh.core.platform.DeviceShell
 import io.github.jackwener.dsh.core.platform.ShellAccess
 import io.github.jackwener.dsh.core.platform.ShizukuShell
 import io.github.jackwener.dsh.core.platform.adb.LocalAdb
 import io.github.jackwener.dsh.service.DshAccessibilityService
+import io.github.jackwener.dsh.service.DshInputMethodService
 import io.github.jackwener.dsh.service.ScreenSnapshot
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -102,12 +106,24 @@ class InputTargetTest {
         val window = AccessibilityWindowInfo.obtain()
         shadowOf(window).apply {
             setId(41)
+            setFocused(true)
             setDisplayId(displayId)
             setType(AccessibilityWindowInfo.TYPE_APPLICATION)
             setRoot(editor)
         }
         shadowOf(editor).setAccessibilityWindowInfo(window)
         shadowOf(service).setWindowsOnDisplay(displayId, listOf(window))
+        if (displayId != 0) {
+            val main = AccessibilityWindowInfo.obtain()
+            shadowOf(main).apply {
+                setId(1)
+                setDisplayId(0)
+                setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+                setFocused(true)
+                setRoot(node("前台").apply { packageName = "main.app" })
+            }
+            shadowOf(service).setWindowsOnDisplay(0, listOf(main))
+        }
         val input = TextInput(app, DeviceShell(ShizukuShell(app, ShellAccess(app)), LocalAdb(app)))
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("test", "前台"))
@@ -121,6 +137,88 @@ class InputTargetTest {
         } finally {
             ReflectionHelpers.setStaticField(DshAccessibilityService::class.java, "instance", null)
         }
+    }
+
+    private val info = EditorInfo().apply { packageName = pkg; inputType = InputType.TYPE_CLASS_TEXT }
+    private val owner = BackgroundIme.Owner(7, 41, pkg)
+
+    private fun bind(service: DshAccessibilityService, read: () -> String, commit: (String) -> Unit): BackgroundIme {
+        val ime = BackgroundIme(owner, info, "a11y_ime", { true }, {
+            val s = read()
+            SurroundingText(s, s.length, s.length, 0)
+        }, { _, _ -> fail("Unexpected selection") }, commit)
+        ReflectionHelpers.setField(service, "backgroundIme", ime)
+        return ime
+    }
+
+    @Test fun rejectedNodeUsesOnlyTheBoundConnection() = withEditor { input, service, editor ->
+        editor.isFocused = true
+        editor.text = "旧"
+        shadowOf(editor).setOnPerformActionListener { _, _ -> false }
+        var writes = 0
+        bind(service, { editor.text.toString() }) { writes++; editor.text = editor.text.toString() + it }
+        assertNull(input.type(service, editor, "草稿", true, 7) { false })
+        assertEquals("旧草稿", input.type(service, editor, "草稿", true, 7) { true }?.fieldText)
+        assertEquals(1, writes)
+        shadowOf(editor).setOnPerformActionListener { _, _ -> editor.text = "部分"; false }
+        assertNull(input.type(service, editor, "更多", true, 7) { true })
+        assertEquals(1, writes)
+    }
+
+    @Test fun focusChangeCannotReusePreviousFieldConnection() = withEditor { input, service, editor ->
+        bind(service, { "" }) { fail("Previous field must never receive the new draft") }
+        shadowOf(editor).setOnPerformActionListener { action, _ ->
+            if (action == AccessibilityNodeInfo.ACTION_FOCUS) editor.isFocused = true
+            action == AccessibilityNodeInfo.ACTION_FOCUS
+        }
+        assertNull(input.type(service, editor, "123", false, 7) { true })
+        assertTrue(editor.isFocused)
+    }
+
+    @Test fun noNodeDraftIsVerifiedOnceAndNeverOverwritten() = withEditor { _, service, editor ->
+        editor.isEditable = false
+        var draft = ""
+        var writes = 0
+        val ime = bind(service, { draft }) { writes++; draft += it }
+        suspend fun write(text: String, append: Boolean = false) = ime.write(service, owner, text, append, null, null) { true }
+        assertEquals("123", write("123")?.fieldText)
+        assertEquals("123", write("123")?.fieldText)
+        assertNull(write("覆盖"))
+        assertEquals("123🌿", write("🌿", true)?.fieldText)
+        assertEquals(2, writes)
+        val partial = bind(service, { draft }) { writes++; draft += it.take(1) }
+        assertNull(requireNotNull(partial.write(service, owner, "文字", true, null, null) { true }).fieldText)
+        assertEquals(3, writes)
+    }
+
+    @Test fun wrongDisplayWindowPackageAndExpiredSessionCannotWrite() = withEditor { _, service, editor ->
+        val ime = bind(service, { "" }) { fail("Must not write") }
+        assertEquals(owner, BackgroundIme.owner(service, info))
+        for (target in listOf(owner.copy(display = 0), owner.copy(window = 2), owner.copy(pkg = "other")))
+            assertNull(ime.write(service, target, "123", false, null, null) { true })
+        var checks = 0
+        assertNull(ime.write(service, owner, "123", false, null, null) { ++checks == 1 })
+        assertNull(ime.write(service, owner, "验证码", false, null, null) { true })
+        info.hintText = "Verification code"
+        assertNull(BackgroundIme.owner(service, info))
+        info.hintText = null
+        info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        assertNull(BackgroundIme.owner(service, info))
+        info.inputType = InputType.TYPE_CLASS_TEXT
+        ReflectionHelpers.setField(service, "backgroundIme", null)
+        assertNull(ime.write(service, owner, "123", false, null, null) { true })
+        editor.packageName = "main.app"
+        info.packageName = "main.app"
+        assertNull(BackgroundIme.owner(service, info))
+    }
+
+    @Test fun finishedDshEditorCannotCommitOrSubmit() {
+        val ime = DshInputMethodService()
+        ReflectionHelpers.setField(ime, "editor", info)
+        ime.onFinishInput()
+        assertNull(ReflectionHelpers.getField<EditorInfo?>(ime, "editor"))
+        assertFalse(ime.commit("123", false))
+        assertFalse(ime.editorAction(false))
     }
 
     @Test fun agentDisplayWritesDraftWithoutFocusPasteOrKeys() = withEditor { input, service, editor ->
