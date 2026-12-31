@@ -38,6 +38,8 @@
     <string name="settings_memory_conflict">记录已变更或重复，请重新打开后核对。</string>
     <string name="settings_delete_failed">删除失败，请重试</string>
     <string name="conn_disconnected">已断开本机连接</string>
+    <string name="release_note_sugar_4_2_1">恢复思考强度滑块和原版模型服务供应商设置。</string>
+    <string name="release_note_sugar_4_2_0">新增下载中心和软件技能书，改进设置、附件预览和任务重试。</string>
     <string name="release_note_sugar_4_1_11">修复编程工具安装和完整 ZIP 导入失败的问题。工作区支持预览 PPTX、PDF 和 SVG。改进技能查找、无线调试、远程权限切换和长任务恢复。</string>
     <string name="release_note_sugar_4_1_10">后台屏输入会核对目标编辑框并回读草稿。用量明细分开显示首次响应和首段正文的等待时间。改进无线调试重连和缓存分类，支持在对话中管理扩展与技能。</string>
     <string name="skin_custom_photo">自定义图片</string>

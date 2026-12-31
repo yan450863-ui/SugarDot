@@ -38,6 +38,8 @@
     <string name="settings_memory_conflict">The record changed or already exists. Reopen it to check.</string>
     <string name="settings_delete_failed">Could not delete. Try again</string>
     <string name="conn_disconnected">Disconnected on this device</string>
+    <string name="release_note_sugar_4_2_1">Restored the reasoning effort slider and the original model provider settings.</string>
+    <string name="release_note_sugar_4_2_0">Added the download center and skill library. Improved settings, attachment previews and task retries.</string>
     <string name="release_note_sugar_4_1_11">Fixed installation of coding tools and imports of full ZIP archives. Preview PPTX, PDF and SVG files in the workspace. Improved skill discovery, wireless debugging, remote permission changes and recovery of long tasks.</string>
     <string name="release_note_sugar_4_1_10">Background input checks the target field and reads back the draft. Usage shows separate timings for the first response and first text. Improved wireless reconnection and cache categories. Manage extensions and skills from chat.</string>
     <string name="skin_custom_photo">Custom image</string>

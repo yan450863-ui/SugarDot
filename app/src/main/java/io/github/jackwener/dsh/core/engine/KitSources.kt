@@ -71,12 +71,19 @@ internal data class KitSources(val revision: Int, val parts: Map<String, Release
 
 internal class KitAppUpdateRequired : IOException("请先更新 SugarDot，再更新编程工具。")
 
+internal fun moduleIndex(url: String, previous: String, request: (String, String) -> String): String = try {
+    request(url, "application/octet-stream")
+} catch (e: UpdateHttpException) {
+    if (e.code != 404 || url == previous) throw e
+    request(previous, "application/octet-stream")
+}
+
 internal fun atomModuleIndex(file: String, request: (String, String) -> String): String {
     val release = Json.parseToJsonElement(request(ATOM_INDEX, "application/json")).jsonObject
     val tag = release.getValue("tag_name").jsonPrimitive.content
     require(tag.matches(Regex("v[0-9]+[.][0-9]+[.][0-9]+")) && release["prerelease"] == JsonPrimitive(false))
     require((release["draft"] ?: JsonPrimitive(false)) == JsonPrimitive(false))
-    return request("$ATOM_ASSETS/$tag/$file", "application/octet-stream")
+    return moduleIndex("$ATOM_ASSETS/$tag/$file", "$ATOM_ASSETS/v4.2.0/$file", request)
 }
 
 internal object KitDownload {
@@ -88,7 +95,8 @@ internal object KitDownload {
         val keys = updateSigningKeys(context)
         fun verify(raw: String) = KitSources.verify(raw, keys, base, BuildConfig.VERSION_CODE)
         try {
-            return verify(net.text(KitSources.INDEX, "application/octet-stream"))
+            val previous = KitSources.INDEX.replace("/latest/download/", "/download/v4.2.0/")
+            return verify(moduleIndex(KitSources.INDEX, previous, net::text))
         } catch (e: KitAppUpdateRequired) { throw e }
         catch (_: Exception) { /* Try the second official repository with the same signature check. */ }
         try {

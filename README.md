@@ -1,6 +1,6 @@
 # SugarDot 糖点
 
-[Windows 连接助手](https://github.com/yan450863-ui/SugarDot/releases/latest/download/SugarDotBridge.exe) · [文件夹共享与手机配对说明](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
+[Windows 连接助手](https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.0/SugarDotBridge.exe) · [文件夹共享与手机配对说明](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
 
 仅配对自己的可信手机。升级连接助手前请检查已配对设备。Codex 已配对手机可直接将对话切换至完全访问，允许执行命令和修改共享文件夹之外的文件。可在电脑「配对与设备」中限制或移除设备。
 

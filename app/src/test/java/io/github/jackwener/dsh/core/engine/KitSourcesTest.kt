@@ -15,6 +15,26 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class KitSourcesTest {
+    @Test fun onlyMissingModuleUsesPreviousRelease() {
+        val calls = mutableListOf<String>()
+        val json = atomModuleIndex(KitSources.FILE) { url, _ ->
+            calls += url
+            when (url) {
+                ATOM_INDEX -> """{"tag_name":"v4.2.1","prerelease":false}"""
+                "$ATOM_ASSETS/v4.2.1/${KitSources.FILE}" -> throw UpdateHttpException(404, true)
+                else -> "signed index"
+            }
+        }
+        assertEquals("signed index", json)
+        assertEquals("$ATOM_ASSETS/v4.2.0/${KitSources.FILE}", calls.last())
+        assertThrows(UpdateHttpException::class.java) {
+            moduleIndex("latest", "previous") { url, _ ->
+                assertEquals("latest", url)
+                throw UpdateHttpException(403, true)
+            }
+        }
+    }
+
     @get:Rule val temp = TemporaryFolder()
     private val host = "https://dl.google.com/"
     private fun part(name: String, text: String = "data", url: String = host + name, size: Long = text.length.toLong()) =
