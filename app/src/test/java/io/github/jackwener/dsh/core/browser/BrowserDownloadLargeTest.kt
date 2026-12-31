@@ -1,7 +1,9 @@
 package io.github.jackwener.dsh.core.browser
 
 import java.io.InputStream
-import java.io.OutputStream
+import java.nio.file.Files
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -14,6 +16,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BrowserDownloadLargeTest {
+    @get:Rule val temp = TemporaryFolder()
     @Test fun streamsPast100MiBWithoutACompanion() = runBlocking {
         val size = 101L shl 20
         val input = object : InputStream() {
@@ -28,13 +31,15 @@ class BrowserDownloadLargeTest {
             Response.Builder().request(chain.request()).code(200).message("OK").protocol(Protocol.HTTP_1_1)
                 .body(input.source().buffer().asResponseBody(contentLength = size)).build()
         }.build()
-        var written = 0L
-        val sink = object : OutputStream() {
-            override fun write(b: Int) { written++ }
-            override fun write(b: ByteArray, off: Int, len: Int) { written += len }
-        }
-        assertEquals(size, client.downloadAttachment("https://example.org/test.zip".toHttpUrl(), sink))
-        assertEquals(size, written)
+        val root = temp.root.canonicalFile
+        val target = BrowserDownloadTarget("fixture", root.path)
+        val saved = publishBrowserDownload(target, "test.zip", {}, write = { staged ->
+            Files.newOutputStream(staged.toPath()).use { output ->
+                assertEquals(size, client.downloadAttachment("https://example.org/test.zip".toHttpUrl(), output))
+            }
+        }, record = { assertEquals(size, it.length()) })
+        assertEquals(root.resolve("downloads/test.zip"), saved)
+        assertEquals(size, saved.length())
     }
 
     @Test fun signedGithubRedirectStaysOnReleaseHosts() {
