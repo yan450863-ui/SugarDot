@@ -10,6 +10,18 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ApprovalSummaryTest {
+    @Test fun extensionCardsShowTheRequestedTargetEvenForReasonOnlyReceipts() {
+        val reason = """extension_manage: {"action":"remove","kind":"skill","name":"opt5-check-731"}"""
+        val remove = requireNotNull(approvalDisplayArgs("extension_manage", "{}", reason))
+        assertEquals(R.string.ext_uninstall, extensionApprovalAction(remove))
+        assertEquals("opt5-check-731", extensionApprovalTarget(remove))
+        val raw = """{"action":"update","kind":"plugin","name":"demo","version":"1.1.0"}"""
+        val update = requireNotNull(approvalDisplayArgs("extension_manage", raw, reason))
+        assertEquals(R.string.upd_update, extensionApprovalAction(update))
+        assertEquals("demo · 1.1.0", extensionApprovalTarget(update))
+        assertNull(approvalDisplayArgs("extension_manage", null, reason.dropLast(1)))
+    }
+
     @Test fun missingWriteArgumentsMayUseOnlyTheMatchingCompleteReceiptForDisplay() {
         val reason = """write: {"file_path":"ux3-before.svg","content":"<svg/>"}"""
         assertEquals("ux3-before.svg", approvalDisplayArgs("write", null, reason)?.approvalString("file_path"))

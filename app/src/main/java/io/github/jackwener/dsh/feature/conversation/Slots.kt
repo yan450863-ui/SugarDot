@@ -165,11 +165,18 @@ fun ApprovalCard(a: PendingApproval, preset: io.github.jackwener.dsh.core.model.
     val plainReason = reason?.takeUnless { it == technicalReason || it.startsWith('{') || it.startsWith('[') }
     val raw = a.arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" } ?: reason?.takeUnless { it == plainReason }
     val pseudo = Block.Tool("", a.callId ?: "", a.toolName, a.arguments.orEmpty(), args, ToolState.Running, null, null, null, 0, null)
-    val summary = if (!shell && files == null && args != null) ToolPresentation.summary(context, pseudo) else null
+    val extensionAction = if (a.toolName == "extension_manage") extensionApprovalAction(args) else null
+    val summary = when {
+        extensionAction != null && args != null -> extensionApprovalTarget(args)
+        !shell && files == null && args != null -> ToolPresentation.summary(context, pseudo)
+        else -> null
+    }
     var draft by remember(a.requestKey) { mutableStateOf("") }
     var expired by remember(a.requestKey) { mutableStateOf(false) }
     val title = when {
         files != null -> stringResource(files.action) + " · ${files.paths.size} 项"
+        extensionAction != null -> stringResource(extensionAction) + " · " +
+            stringResource(if (args?.approvalString("kind") == "skill") R.string.ext_skills else R.string.sugar_plugins)
         shell -> stringResource(R.string.approval_run_command)
         else -> stringResource(info.title)
     }
