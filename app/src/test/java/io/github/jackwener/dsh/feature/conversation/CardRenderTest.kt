@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.core.view.descendants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -67,6 +68,8 @@ class CardRenderTest {
                 val blocks = listOf(Block.Reasoning("r", "对照下载进度与通知栏", 1200), call.copy(key="c0",name="read",state=ToolState.Done,endTime=700), call)
                 val turn = Turn("turn", 1, null, blocks, 0, null, TurnStatus.Running, null, Usage())
                 var transcript by mutableStateOf("transcript")
+                var about = ""
+                var continued = 0
                 val expanded = mutableStateMapOf<String, Boolean>()
                 var approval by mutableStateOf(false)
                 var showShell by mutableStateOf(false)
@@ -81,6 +84,12 @@ class CardRenderTest {
                             Column(Modifier.fillMaxSize().background(Dsh.colors.bgModule).padding(12.dp)) {
                                 if (transcript.isNotEmpty()) {
                                     val commands = List(6) { call.copy(key = "cmd$it", state = ToolState.Done, endTime = null) }
+                                    if (transcript == "interrupted") {
+                                        val error = TurnError("engine_lost", "", "PACKAGE_UPDATED", null)
+                                        ErrorRow(turn.copy(status = TurnStatus.Failed, error = error), error,
+                                            { error("must not replay") }, { about = it }, { continued++ }, retryable = true)
+                                        return@Column
+                                    }
                                     if (transcript == "delivery") {
                                         RunningIndicator(SessionLive("status", running = true,
                                             assistantPreview = AssistantReplyPreview("a", 1, 1, thinking = true)), null, docked = true)
@@ -235,6 +244,24 @@ class CardRenderTest {
                     it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                 })
                 picture("delivery")
+                transcript = "interrupted"
+                layout(510)
+                node("应用更新中断了本轮任务")
+                picture("interrupted")
+                click("重试")
+                click("提出优化")
+                check(continued == 1 && about == "About")
+                click("查看详情")
+                val dialog = checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
+                check(dialog.isShowing)
+                val dialogRoot = (dialog.window!!.decorView as android.view.ViewGroup).descendants
+                    .filterIsInstance<RootForTest>().first()
+                val labels = dialogRoot.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+                check(labels.any { "PACKAGE_UPDATED" in it } && labels.containsAll(listOf("导出到文件", "复制", "分享", "关闭"))) { labels }
+                check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "导出到文件" } == true })
+                dialog.onBackPressed()
+                layout(150)
                 transcript = "live"
                 layout(510)
                 waitForBody("对照下载进度与通知栏")

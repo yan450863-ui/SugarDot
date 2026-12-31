@@ -69,13 +69,19 @@ object EngineDiagnostics {
             .mapNotNull { (file, at) -> runCatching { ExitRecord(at, file.useLines { it.firstOrNull() }.orEmpty(), file) }.getOrNull() }
 
     // An engine-only exit may be unrelated to a stale running flag from the previous app process.
-    internal fun lastPermissionExit(context: Context): Long? {
+    internal data class MainExit(val time: Long, val code: String)
+
+    internal fun lastMainExit(context: Context): MainExit? {
         if (Build.VERSION.SDK_INT < 30) return null
         return runCatching {
             val main = context.packageName
-            context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(main, 0, 32)
-                .firstOrNull { it.processName == main }
-                ?.takeIf { it.reason == ApplicationExitInfo.REASON_PERMISSION_CHANGE }?.timestamp
+            val exit = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(main, 0, 32)
+                .firstOrNull { it.processName == main } ?: return@runCatching null
+            when (exit.reason) {
+                ApplicationExitInfo.REASON_PERMISSION_CHANGE, ApplicationExitInfo.REASON_PACKAGE_UPDATED ->
+                    MainExit(exit.timestamp, reasonName(exit.reason))
+                else -> null
+            }
         }.getOrNull()
     }
 
@@ -268,6 +274,7 @@ object EngineDiagnostics {
         ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
         ApplicationExitInfo.REASON_OTHER -> "OTHER"
         ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "PACKAGE_UPDATED"
         ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
         ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
         ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"

@@ -268,15 +268,18 @@ class SessionStore @Inject constructor(
         scope.launch {
             try {
                 val running = dao.running()
-                val permissionExit = if (running.isEmpty()) null else EngineDiagnostics.lastPermissionExit(context)
+                val mainExit = if (running.isEmpty()) null else EngineDiagnostics.lastMainExit(context)
                 running.forEach { row ->
                     dao.setRunning(row.id, false)
                     if (row.parentId == null) appendLocal(row.id, "app/error", buildJsonObject {
                         put("kind", "engine_lost")
-                        if (permissionExit != null && permissionExit >= row.updatedAt) {
-                            put("code", "PERMISSION_CHANGE")
-                            put("message", context.getString(R.string.err_interrupted_permission))
-                        } else put("message", context.getString(R.string.err_interrupted_previous))
+                        val code = mainExit?.takeIf { it.time >= row.updatedAt }?.code
+                        if (code != null) put("code", code)
+                        put("message", context.getString(when (code) {
+                            "PACKAGE_UPDATED" -> R.string.err_interrupted_update
+                            "PERMISSION_CHANGE" -> R.string.err_interrupted_permission
+                            else -> R.string.err_interrupted_previous
+                        }))
                     })
                 }
                 removeSupersededEdits()

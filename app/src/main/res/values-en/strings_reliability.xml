@@ -4,7 +4,9 @@
     <string name="allow_external_apps_desc">Other apps can ask SugarDot to run a task through RUN_TASK (no screen content is attached). Off by default.</string>
     <string name="external_refused">%1$s asked SugarDot to run a task; refused. Turn on Settings → General → Allow other apps to accept.</string>
     <string name="external_unknown_app">Another app</string>
-    <string name="err_interrupted_previous">The previous turn was interrupted. Check completed actions before tapping Continue.</string>
+    <string name="err_interrupted_previous">The previous turn was interrupted. Check completed actions before tapping Retry.</string>
+    <string name="err_interrupted_update">An app update interrupted this task. Check completed actions before tapping Retry.</string>
+    <string name="turn_view_details">View details</string>
     <string name="diag_download_error">Cannot write to Downloads. Check storage space and try again.</string>
     <string name="err_engine_crash_loop">The agent engine keeps crashing, so automatic recovery is paused. Tap Continue to retry, or go to Settings → About → Generate diagnostic report to see the crash record.</string>
     <string name="engine_recovering">The engine exited unexpectedly; restarting and continuing…</string>
@@ -14,6 +16,6 @@
     <string name="ime_label">SugarDot keyboard</string>
     <string name="ime_bar">SugarDot keyboard (lets the agent type) · tap to switch back to your keyboard</string>
     <string name="engine_last_exit">Last engine exit</string>
-    <string name="err_interrupted_permission">Android stopped the app after a permission change. Check completed actions before tapping Continue.</string>
+    <string name="err_interrupted_permission">Android stopped the app after a permission change. Check completed actions before tapping Retry.</string>
     <string name="err_open_doctor">Open About</string>
 </resources>

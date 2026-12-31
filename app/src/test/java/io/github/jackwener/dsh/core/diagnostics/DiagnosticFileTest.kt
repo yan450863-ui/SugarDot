@@ -23,17 +23,19 @@ import org.robolectric.shadows.ShadowContentResolver
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class DiagnosticFileTest {
-    @Test fun permissionExitMustBeTheLatestMainProcessExit() {
+    @Test fun onlyLatestMainExitExplainsInterruptedTurn() {
         val context = RuntimeEnvironment.getApplication()
         val manager = shadowOf(context.getSystemService(ActivityManager::class.java))
         fun exit(name: String, at: Long, reason: Int) = manager.addApplicationExitInfo(
             ApplicationExitInfoBuilder.newBuilder().setProcessName(name).setTimestamp(at).setReason(reason).build())
         exit(context.packageName + ":engine", 1L, ApplicationExitInfo.REASON_PERMISSION_CHANGE)
-        assertNull(EngineDiagnostics.lastPermissionExit(context))
+        assertNull(EngineDiagnostics.lastMainExit(context))
         exit(context.packageName, 2L, ApplicationExitInfo.REASON_PERMISSION_CHANGE)
-        assertEquals(2L, EngineDiagnostics.lastPermissionExit(context))
-        exit(context.packageName, 3L, ApplicationExitInfo.REASON_EXIT_SELF)
-        assertNull(EngineDiagnostics.lastPermissionExit(context))
+        assertEquals(EngineDiagnostics.MainExit(2L, "PERMISSION_CHANGE"), EngineDiagnostics.lastMainExit(context))
+        exit(context.packageName, 3L, ApplicationExitInfo.REASON_PACKAGE_UPDATED)
+        assertEquals(EngineDiagnostics.MainExit(3L, "PACKAGE_UPDATED"), EngineDiagnostics.lastMainExit(context))
+        exit(context.packageName, 4L, ApplicationExitInfo.REASON_EXIT_SELF)
+        assertNull(EngineDiagnostics.lastMainExit(context))
     }
 
     @Test fun retainsBothProcessesForOneDayAndIgnoresDuplicateImports() {

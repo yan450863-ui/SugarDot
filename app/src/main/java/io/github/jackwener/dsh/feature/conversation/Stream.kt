@@ -94,6 +94,7 @@ import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -479,7 +480,9 @@ private fun TurnOutcome(
 ) {
     val end = turn.endReason
     if (turn.error == null && end != null && end.continuable) EndCard(turn, end, canContinue = isLast && !sessionRunning, onContinue, onOpenSettings)
-    turn.error?.let { ErrorRow(turn, it, onRetry, onOpenSettings, retryable = isLast && !sessionRunning) }
+    turn.error?.let { error ->
+        ErrorRow(turn, error, onRetry, onOpenSettings, onContinue, retryable = isLast && !sessionRunning)
+    }
 }
 
 @Composable
@@ -750,14 +753,16 @@ private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
 /** Only real turn events can offer actions; model-authored cards cannot enter this path. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ErrorRow(turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit, retryable: Boolean) {
+internal fun ErrorRow(
+    turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit,
+    onContinue: () -> Unit, retryable: Boolean,
+) {
     val c = Dsh.colors
-    val context = LocalContext.current
-    val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
-    val openPlatform = io.github.jackwener.dsh.feature.account.rememberPlatformOpener()
     val issue = remember(e) { diagnoseTurn(e) }
     val tools = turn.blocks.filterIsInstance<Block.Tool>()
-    val status = operationStatus(tools.map { it.state })
+    val interrupted = e.kind == "engine_lost"
+    val canRetry = retryable && (interrupted ||
+        (issue.retry && tools.isEmpty() && turn.user != null && turn.blocks.none { it is Block.Notice }))
     val accent = when (issue.source) {
         "SugarDot" -> c.link
         "上游服务" -> if (c.isDark) Color(0xFFC0ABFF) else Color(0xFF6844BE)
@@ -766,36 +771,43 @@ private fun ErrorRow(turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onO
     }
     var details by rememberSaveable(turn.key, issue.code) { mutableStateOf(false) }
     CardSurface(accent, Modifier.padding(top = 10.dp).fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(issue.label, Modifier.weight(1f), style = DshType.xs13, color = accent, fontWeight = FontWeight.SemiBold)
-            Text(issue.code, style = DshType.mono11, color = c.labelSecondary)
-        }
         Text(issue.title, style = DshType.s14, color = c.labelPrimary, fontWeight = FontWeight.Bold)
-        Text(issue.cause, style = DshType.xs13, color = c.labelSecondary)
-        Text(issue.advice, style = DshType.xs13, color = c.labelPrimary)
-        Text(status, style = DshType.xxs12, color = c.labelSecondary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (interrupted) issue.advice else issue.cause, style = DshType.xs13, color = c.labelSecondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            DButton(stringResource(R.string.retry), {
+                if (interrupted) onContinue() else onRetry(e)
+            }, size = BtnSize.Sm, enabled = canRetry)
+            DButton(stringResource(R.string.optimization_feedback), { onOpenSettings("About") },
+                size = BtnSize.Sm, variant = BtnVariant.Outline)
+            DButton(stringResource(R.string.turn_view_details), { details = true },
+                size = BtnSize.Sm, variant = BtnVariant.Outline)
+        }
+    }
+    if (details) {
+        val report = diagnosticReport(issue, operationStatus(tools.map { it.state }), turn)
+        val close = { details = false }
+        DDialog(close, stringResource(R.string.diag_title), buttons = {
+            DButton(stringResource(R.string.close), close, size = BtnSize.Sm)
+        }) {
+            SelectionContainer { Text(report, style = DshType.xs13, color = c.labelPrimary) }
+            io.github.jackwener.dsh.feature.DiagnosticActions(report)
             if (retryable) {
                 if (e.code == "ACCOUNT_QUOTA") {
-                    DButton(stringResource(R.string.acct_quota_top_up), { openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up") }, size = BtnSize.Sm)
+                    val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
+                    val openPlatform = io.github.jackwener.dsh.feature.account.rememberPlatformOpener()
+                    DButton(stringResource(R.string.acct_quota_top_up), {
+                        close()
+                        openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up")
+                    }, size = BtnSize.Sm)
                 } else issue.route?.let { route ->
                     val label = when (route) {
                         "About" -> R.string.err_open_doctor
                         "Remote" -> R.string.remote_open_settings
                         else -> R.string.err_open_model_settings
                     }
-                    DButton(stringResource(label), { onOpenSettings(route) }, size = BtnSize.Sm)
-                }
-                if (issue.retry && tools.isEmpty() && turn.user != null && turn.blocks.none { it is Block.Notice }) {
-                    DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+                    DButton(stringResource(label), { close(); onOpenSettings(route) }, size = BtnSize.Sm)
                 }
             }
-            androidx.compose.material3.TextButton({ details = !details }) { Text(if (details) "收起详情" else "查看详情") }
-        }
-        if (details) {
-            val report = diagnosticReport(issue, status, turn)
-            SelectionContainer { Text(report, style = DshType.xxs12, color = c.labelSecondary) }
-            io.github.jackwener.dsh.feature.DiagnosticActions(report)
         }
     }
 }
