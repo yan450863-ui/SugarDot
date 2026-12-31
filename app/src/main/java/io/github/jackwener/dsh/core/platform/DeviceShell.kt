@@ -12,31 +12,42 @@ import javax.inject.Singleton
 class DeviceShell @Inject constructor(val shizuku: ShizukuShell, val adb: LocalAdb) {
     val access: ShellAccess get() = shizuku.access
 
-    /** Ready on either channel (no connection attempt; for waiting on the user). */
-    val readyFlow: Flow<Boolean> = combine(access.state, adb.state) { s, a -> s.ready || a.ready }
+    // An enabled wireless pairing owns the route, even while reconnecting.
+    val readyFlow: Flow<Boolean> = combine(access.state, adb.state) { s, a -> a.shellReady(s.ready) }
 
-    /** The channel that can run a command now ("Shizuku" / "ADB"), connecting the ADB one on demand; null when neither can. */
     suspend fun channel(): String? = when {
         adb.ensureConnected() -> "ADB"
+        adb.state.value.pairedOn -> null
         shizuku.available -> "Shizuku"
         else -> null
     }
 
-    suspend fun service(): IShellService = adb.shellService() ?: shizuku.service()
-
-    suspend fun available(): Boolean = channel() != null
-
-    /** Runs [cmd]; throws [ShellUnavailableException] when no channel is ready (the capability layer shows the setup card). */
-    suspend fun exec(cmd: String, timeoutMs: Long = 30_000): ShellResult = when (channel()) {
-        "Shizuku" -> shizuku.exec(cmd, timeoutMs)
-        "ADB" -> adb.exec(cmd, timeoutMs)
+    suspend fun service(): IShellService = when (channel()) {
+        "ADB" -> adb.shellService()
+        "Shizuku" -> shizuku.service()
         else -> throw ShellUnavailableException(access.state.value)
     }
 
-    /** Model-facing reason no channel is ready (both, when the ADB one was ever set up). */
+    internal fun owns(service: IShellService): Boolean = if (adb.state.value.pairedOn) {
+        adb.owns(service)
+    } else access.state.value.ready && shizuku.owns(service)
+
+    suspend fun available(): Boolean = channel() != null
+
+    suspend fun exec(cmd: String, timeoutMs: Long = 30_000): ShellResult = when (channel()) {
+        "ADB" -> adb.exec(cmd, timeoutMs)
+        "Shizuku" -> shizuku.exec(cmd, timeoutMs)
+        else -> throw ShellUnavailableException(access.state.value)
+    }
+
     fun reason(): String {
         val a = adb.state.value
-        val s = access.state.value.reason
-        return if (a == LocalAdbState.NotPaired || a == LocalAdbState.Unsupported) s else "$s, and ${a.reason}"
+        val s = access.state.value
+        return when {
+            a == LocalAdbState.Unsupported -> s.reason
+            a.ready -> adb.serviceFailure.value ?: a.reason
+            a.pairedOn || s == ShellState.NotInstalled -> a.reason
+            else -> "${a.reason}. Optional alternative: ${s.reason}"
+        }
     }
 }

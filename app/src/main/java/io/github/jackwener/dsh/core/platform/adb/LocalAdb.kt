@@ -8,6 +8,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.core.platform.IShellService
 import io.github.jackwener.dsh.core.platform.LocalAgentShell
 import io.github.jackwener.dsh.core.platform.ShellResult
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,8 @@ sealed interface LocalAdbState {
     }
 
     val ready get() = this is Ready
+    fun shellReady(shizukuReady: Boolean) = ready || (!pairedOn && shizukuReady)
+    val needsPairing get() = this == NotPaired || (this is Unreachable && issue == Issue.PairingRemoved)
     val resumeOnStart get() = this == Connecting || (this is Unreachable && issue != Issue.PairingRemoved)
     /** Set up and switched on (it may still fail to connect right now). */
     val pairedOn get() = this is Ready || this is Unreachable || this == Connecting
@@ -151,7 +154,7 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
     suspend fun ensureConnected(force: Boolean = false): Boolean {
         if (!supported || !paired || !enabled) return false
         if (conn?.isOpen == true) return true
-        if ((_state.value as? LocalAdbState.Unreachable)?.issue == LocalAdbState.Issue.PairingRemoved) return false
+        if (_state.value.needsPairing) return false
         if (!force && _state.value is LocalAdbState.Unreachable && System.currentTimeMillis() - lastFailureAt < RETRY_AFTER_MS) return false
         return connect() != null
     }
@@ -170,9 +173,14 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         throw IOException(_state.value.reason)
     }
 
-    internal suspend fun shellService() = if (ensureConnected()) {
-        conn?.let { current -> agent.service(current) { enabled && conn === current && current.isOpen } }
-    } else null
+    internal suspend fun shellService(): IShellService {
+        if (!ensureConnected()) throw IOException(_state.value.reason)
+        val current = conn ?: throw IOException("Wireless ADB disconnected before service startup")
+        return agent.service(current) { enabled && conn === current && current.isOpen }
+    }
+
+    val serviceFailure = agent.lastFailure
+    internal fun owns(service: IShellService) = enabled && agent.owns(service, conn)
 
     // ---- connect / disconnect ---------------------------------------------------------------
 
@@ -186,7 +194,8 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
     private suspend fun connectLocked(manualPort: Int?, userInitiated: Boolean): AdbConnection? = connectLock.withLock {
         if (!supported || !paired || !enabled) return null
         conn?.takeIf { it.isOpen }?.let { return it }
-        if (!userInitiated && (_state.value as? LocalAdbState.Unreachable)?.issue == LocalAdbState.Issue.PairingRemoved) return null
+        if (conn != null) { conn = null; agent.stop() }
+        if (!userInitiated && _state.value.needsPairing) return null
         _state.value = LocalAdbState.Connecting
         val result = runCatching {
             val opened = open(manualPort)
@@ -329,7 +338,9 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         stopPairingDiscovery()
         pairingTimeout?.cancel()
         _pairing.value = null
-        val c = connect()
+        // A fresh pairing supersedes the old PairingRemoved state before any tool checks the route.
+        if (_state.value.needsPairing) _state.value = LocalAdbState.Connecting
+        val c = connect(userInitiated = true)
         AdbPairingNotifier.showDone(context, connected = c != null)
         return true
     }
@@ -352,7 +363,7 @@ class LocalAdb @Inject constructor(@ApplicationContext private val context: Cont
         }
 
     /** One line for 诊断信息. */
-    fun describe(): String = "${_state.value.reason}" + (if (paired) "; last port ${prefs.getInt(KEY_PORT, 0).takeIf { it > 0 } ?: "-"}" else "")
+    fun describe(): String = _state.value.reason + (serviceFailure.value?.let { "; $it" } ?: "") + (if (paired) "; last port ${prefs.getInt(KEY_PORT, 0).takeIf { it > 0 } ?: "-"}" else "")
 
     companion object {
         private const val TAG = "LocalAdb"

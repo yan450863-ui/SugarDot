@@ -2,6 +2,11 @@ package io.github.jackwener.dsh.feature.settings
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.core.platform.DeviceShell
+import io.github.jackwener.dsh.core.platform.ShellAccess
+import io.github.jackwener.dsh.core.platform.ShellState
+import io.github.jackwener.dsh.core.platform.ShizukuShell
+import io.github.jackwener.dsh.core.platform.adb.LocalAdb
 import io.github.jackwener.dsh.core.platform.adb.AdbMdns
 import io.github.jackwener.dsh.core.platform.adb.AdbNotPairedException
 import io.github.jackwener.dsh.core.platform.adb.AdbPairingException
@@ -22,6 +27,29 @@ import java.net.InetAddress
 @Config(application = Application::class, sdk = [36])
 class LocalAdbStateTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
+
+    @Test fun enabledPairingNeverBorrowsAnotherChannelsReadiness() {
+        val removed = LocalAdbState.failed(AdbNotPairedException("revoked"))
+        assertTrue(removed.needsPairing)
+        assertTrue(LocalAdbState.NotPaired.needsPairing)
+        assertFalse(LocalAdbState.Off.needsPairing)
+        for (state in listOf(removed, LocalAdbState.Connecting, LocalAdbState.failed(NoPortException("off")),
+            LocalAdbState.failed(java.io.IOException("failed")))) {
+            assertFalse(state.shellReady(true))
+        }
+        assertTrue(LocalAdbState.Ready(2000).shellReady(false))
+        assertTrue(LocalAdbState.Off.shellReady(true))
+        assertTrue(LocalAdbState.NotPaired.shellReady(true))
+        assertFalse(LocalAdbState.NotPaired.shellReady(false))
+    }
+
+    @Test fun missingShizukuExplainsWirelessPairing() {
+        val shell = DeviceShell(ShizukuShell(app, ShellAccess(app)), LocalAdb(app))
+        assertEquals(ShellState.NotInstalled, shell.access.state.value)
+        assertEquals(LocalAdbState.NotPaired, shell.adb.state.value)
+        assertTrue(shell.reason().contains("wireless debugging"))
+        assertFalse(shell.reason().contains("Shizuku"))
+    }
 
     @Test fun connectFailuresMapToWhatTheUserCanDo() {
         assertEquals(LocalAdbState.Issue.PairingRemoved, (LocalAdbState.failed(AdbNotPairedException("rejected")) as LocalAdbState.Unreachable).issue)

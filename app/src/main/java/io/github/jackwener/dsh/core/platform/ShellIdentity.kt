@@ -8,7 +8,7 @@ import android.hardware.display.DisplayManager
 import androidx.annotation.RequiresApi
 
 /**
- * Who the Shizuku shell user service is when it calls system services. The process runs as the
+ * Who the shell user service is when it calls system services. The process runs as the
  * shell uid, but the ActivityThread system context it borrows reports package "android": services
  * that check the package against the calling uid (DisplayManagerService.createVirtualDisplay on
  * recent Android, #34) refuse that ("packageName must match the calling uid"). Every call that
@@ -29,6 +29,10 @@ internal object ShellIdentity {
         return (e.javaClass.simpleName.ifEmpty { e.javaClass.name } + if (msg.isNotEmpty()) ": $msg" else "").take(MAX_ERROR)
     }
 
+    @RequiresApi(31)
+    fun attributionSource(): AttributionSource =
+        AttributionSource.Builder(UID).setPackageName(PACKAGE).setAttributionTag(ATTRIBUTION_TAG).build()
+
     const val MAX_ERROR = 400
 }
 
@@ -47,7 +51,7 @@ internal class ShellContext(base: Context) : ContextWrapper(base) {
 
     @RequiresApi(31)
     override fun getAttributionSource(): AttributionSource =
-        AttributionSource.Builder(ShellIdentity.UID).setPackageName(ShellIdentity.PACKAGE).setAttributionTag(ShellIdentity.ATTRIBUTION_TAG).build()
+        ShellIdentity.attributionSource()
 
     /** DisplayManager(Context) is hidden; without it the system context's manager is the only one (and reports "android"). */
     private val displayManager: DisplayManager? by lazy {
