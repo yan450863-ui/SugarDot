@@ -1,6 +1,13 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import android.content.Intent
+import android.content.ClipData
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
+import io.github.jackwener.dsh.feature.sessiondetails.AgentFolderDialog
+import io.github.jackwener.dsh.feature.sessiondetails.rememberAgentFolderPicker
+import io.github.jackwener.dsh.feature.sessiondetails.FileOpeningPicker
+import io.github.jackwener.dsh.feature.sessiondetails.openOtherApp
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -67,11 +74,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 internal class WorkspaceArtifacts(
-    val sessionId: String,
-    val rootPath: String,
+    val binding: io.github.jackwener.dsh.core.workspace.WorkspaceBinding,
     private val changesByTurn: Map<Long, WorkspaceChangeSet>,
-    val open: (String) -> Unit,
+    private val request: (String, Boolean) -> Unit,
 ) {
+    val sessionId = binding.sessionId
+    val rootPath = binding.rootPath
+    fun open(path: String, preview: Boolean = false) = request(path, preview)
+    var fileRevision by mutableStateOf(0)
     val root = File(rootPath)
 
     fun changes(endedAt: Long?): WorkspaceChangeSet? = endedAt?.let(changesByTurn::get)
@@ -138,13 +148,13 @@ internal fun workspaceTurnFiles(
     val changedFiles = artifacts.changedFiles(endedAt)
     val downloads = browserAttachments.filter { it.rootPath == artifacts.rootPath }.map { it.relativePath }
     // Reset immediately on a new workspace so an asynchronous lookup never exposes old file targets.
-    val files by key(artifacts.sessionId, artifacts.rootPath, endedAt, changedFiles, replies, workingDirectory, downloads) {
+    val files by key(artifacts.sessionId, artifacts.rootPath, artifacts.fileRevision, endedAt, changedFiles, replies, workingDirectory, downloads) {
         produceState(emptyList<TurnFile>()) {
             value = withContext(Dispatchers.IO) {
                 val shared = WorkspaceArtifactPaths.sharedFiles(artifacts.root, replies.map { it.text }, changedFiles, workingDirectory)
                 (downloads + shared).distinct().mapNotNull { path ->
                     val file = runCatching { WorkspaceFiles.resolve(artifacts.root, path) }.getOrNull()
-                    file?.takeIf { it.isFile && it.canRead() }?.let { TurnFile(path, it.length()) }
+                    file?.takeIf { it.isFile && it.canRead() }?.let { TurnFile(path, it.length(), WorkspaceProvider.mimeOf(it)) }
                 }
             }
         }
@@ -155,38 +165,128 @@ internal fun workspaceTurnFiles(
 @Composable
 internal fun TurnFileList(files: List<TurnFile>, artifacts: WorkspaceArtifacts) {
     if (files.isEmpty()) return
-    var showAll by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showAll by rememberSaveable(artifacts.sessionId, artifacts.rootPath) { mutableStateOf(false) }
+    var selected by remember(files, artifacts.rootPath) { mutableStateOf(emptySet<String>()) }
+    var exporting by remember(artifacts.binding) { mutableStateOf(emptyList<String>()) }
     val title = stringResource(R.string.sd_turn_files) + " · ${files.size}"
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, Modifier.padding(bottom = 2.dp),
-            style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-        for (file in files.take(INLINE_FILE_COUNT)) key(file.path) {
-            TurnFileRow(file, artifacts) { artifacts.open(file.path) }
-        }
-        if (files.size > INLINE_FILE_COUNT) {
-            DButton(stringResource(R.string.sd_show_all), { showAll = true },
-                size = BtnSize.Sm, variant = BtnVariant.Ghost)
-        }
-    }
-    if (showAll) {
-        DDialog(onDismiss = { showAll = false }, title = title, buttons = {
-            DButton(stringResource(R.string.sd_close), { showAll = false }, variant = BtnVariant.Outline)
-        }) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(files, key = { it.path }) { file ->
-                    TurnFileRow(file, artifacts) {
-                        showAll = false
-                        artifacts.open(file.path)
+    fun close() { showAll = false; selected = emptySet() }
+    fun toggle(path: String) { selected = if (path in selected) selected - path else selected + path }
+    fun send(paths: List<String>, share: Boolean) {
+        scope.launch {
+            try {
+                val targets = withContext(Dispatchers.IO) {
+                    paths.map { path ->
+                        val file = WorkspaceFiles.resolve(artifacts.root, path)
+                        if (!file.isFile) throw java.io.FileNotFoundException()
+                        if (!file.canRead()) throw SecurityException()
+                        WorkspaceProvider.mimeOf(file) to WorkspaceFiles.uriFor(context, artifacts.root, path)
                     }
                 }
+                val (mime, uri) = targets.first()
+                val name = paths.first().substringAfterLast('/')
+                if (!share) context.openOtherApp(name, mime, uri)
+                else {
+                    val intent = if (targets.size == 1) workspaceFileIntent(context, name, mime, uri, true)
+                    else Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = targets.map { it.first }.distinct().singleOrNull() ?: "*/*"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(targets.map { it.second }))
+                        clipData = ClipData.newRawUri(name, uri).apply {
+                            targets.drop(1).forEach { addItem(ClipData.Item(it.second)) }
+                        }
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.sd_share)))
+                }
+                close()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                val message = when (failure) {
+                    is android.content.ActivityNotFoundException -> R.string.file_no_app
+                    is java.io.FileNotFoundException -> R.string.sd_file_unavailable
+                    else -> R.string.file_access_error
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+    @Composable fun fileRow(file: TurnFile) {
+        TurnFileRow(file, artifacts, selected.isNotEmpty(), file.path in selected,
+            onOpen = { preview ->
+                if (selected.isNotEmpty()) toggle(file.path)
+                else { close(); artifacts.open(file.path, preview) }
+            },
+            onSelect = { showAll = true; toggle(file.path) },
+            onSend = { send(listOf(file.path), it) }, onExport = { exporting = listOf(file.path) })
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, Modifier.padding(bottom = 2.dp), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+        for (file in files.take(INLINE_FILE_COUNT)) key(file.path) { fileRow(file) }
+        if (files.size > INLINE_FILE_COUNT) DButton(stringResource(R.string.sd_show_all), { showAll = true },
+            size = BtnSize.Sm, variant = BtnVariant.Ghost)
+    }
+    if (showAll) {
+        DDialog(::close, if (selected.isEmpty()) title else stringResource(R.string.file_selected, selected.size), buttons = {
+            DButton(stringResource(R.string.sd_close), ::close, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            if (selected.isNotEmpty()) {
+                DButton(stringResource(R.string.sd_share), { send(selected.toList(), true) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                DButton(stringResource(R.string.file_export), { exporting = selected.toList() }, size = BtnSize.Sm)
+            }
+        }) {
+            if (selected.isNotEmpty()) DButton(stringResource(R.string.file_all), { selected = files.map { it.path }.toSet() },
+                size = BtnSize.Sm, variant = BtnVariant.Ghost)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(files, key = { it.path }) { file -> fileRow(file) }
+            }
+        }
+    }
+    if (exporting.isNotEmpty()) TurnFileExport(artifacts, exporting) { success ->
+        exporting = emptyList()
+        if (success) close()
+    }
+}
+
+@Composable
+private fun TurnFileExport(artifacts: WorkspaceArtifacts, paths: List<String>, done: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val model: AgentExportModel = hiltViewModel()
+    var choosing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var grant by remember { mutableStateOf<Triple<android.net.Uri, Int, Boolean>?>(null) }
+    val picker = rememberAgentFolderPicker({ uri, flags, create -> grant = Triple(uri, flags, create) }, { error = it })
+    androidx.compose.runtime.LaunchedEffect(grant) {
+        var count = 0
+        try {
+            if (grant == null) model.export.initializeDefault()
+            val target = grant?.let { model.grant(it.first, it.second, it.third) } ?: model.export.destination()
+            if (target == null) { choosing = true; return@LaunchedEffect }
+            choosing = false
+            var saved = ""
+            for (path in paths) {
+                saved = model.export.export(artifacts.sessionId, path, artifacts.binding, expectedDestination = target)
+                count++
+            }
+            val message = if (count == 1) context.getString(R.string.agent_export_saved, saved)
+                else context.getString(R.string.file_exported, count, target.label)
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            done(true)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            val reason = failure.localizedMessage ?: context.getString(R.string.agent_export_failed)
+            Toast.makeText(context, context.getString(R.string.file_partial, count, paths.size, reason), Toast.LENGTH_LONG).show()
+            done(false)
+        }
+    }
+    if (choosing) AgentFolderDialog(null, error, false, picker) { done(false) }
+    else DDialog({}, stringResource(R.string.agent_export_copy), buttons = {}) {
+        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 
 private const val INLINE_FILE_COUNT = 3
 
-internal data class TurnFile(val path: String, val bytes: Long)
+internal data class TurnFile(val path: String, val bytes: Long, val mime: String)
 
 internal fun changeSummary(changes: WorkspaceChangeSet): String? {
     val counts = changes.changes.groupingBy { it.kind }.eachCount()
@@ -201,35 +301,18 @@ internal fun changeSummary(changes: WorkspaceChangeSet): String? {
 }
 
 @Composable
-private fun TurnFileRow(file: TurnFile, artifacts: WorkspaceArtifacts, onOpen: () -> Unit) {
+private fun TurnFileRow(file: TurnFile, artifacts: WorkspaceArtifacts, selecting: Boolean, selected: Boolean,
+                        onOpen: (Boolean) -> Unit, onSelect: () -> Unit, onSend: (Boolean) -> Unit, onExport: () -> Unit) {
     val context = LocalContext.current
     val colors = Dsh.colors
-    val scope = rememberCoroutineScope()
     val name = file.path.substringAfterLast('/')
     val ext = name.substringAfterLast('.', "").uppercase().takeIf { it.length in 1..10 } ?: "文件"
     var menu by remember(artifacts.rootPath, file.path) { mutableStateOf(false) }
-    fun send(share: Boolean) {
-        menu = false
-        scope.launch {
-            try {
-                val intent = withContext(Dispatchers.IO) {
-                    val target = WorkspaceFiles.resolve(artifacts.root, file.path)
-                    require(target.isFile && target.canRead())
-                    val uri = WorkspaceFiles.uriFor(context, artifacts.root, file.path)
-                    workspaceFileIntent(context, name, WorkspaceProvider.mimeOf(target), uri, share)
-                }
-                context.startActivity(if (share) Intent.createChooser(intent, context.getString(R.string.sd_share)) else intent)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(context, "没有找到可以打开此文件的应用", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(context, R.string.sd_file_unavailable, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(Radius.lg).background(colors.bgModule)
-        .pressable(onOpen, Radius.lg, onClickLabel = "预览文件").padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+    var defaults by remember { mutableStateOf(false) }
+    if (defaults) FileOpeningPicker(name) { defaults = false }
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(Radius.lg).background(if (selected) colors.selectedFill else colors.bgModule)
+        .pressable({ onOpen(false) }, Radius.lg, onLongClick = onSelect, onClickLabel = if (selecting) null else stringResource(R.string.sd_open))
+        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         val painter = if (isWorkspaceImagePath(file.path)) workspaceImagePainter(artifacts, file.path) else null
         if (painter != null) Image(painter, null, Modifier.size(38.dp).clip(Radius.sm), contentScale = ContentScale.Crop)
@@ -247,13 +330,20 @@ private fun TurnFileRow(file: TurnFile, artifacts: WorkspaceArtifacts, onOpen: (
             Text("$ext · ${Formatter.formatShortFileSize(context, file.bytes)}", style = DshType.xxs12,
                 color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         }
-        Box {
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, contentDescription = "文件操作 · $name")
+        if (selecting) androidx.compose.material3.Checkbox(checked = selected, onCheckedChange = { onSelect() })
+        else Box {
+            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, contentDescription = stringResource(R.string.sd_file_actions) + " · $name")
             DMenu(menu, { menu = false }) {
-                MenuItem("预览", { menu = false; onOpen() }, R.drawable.dsw_inspect_outline)
-                MenuItem("用其他应用打开", { send(false) }, R.drawable.dsw_folder_open_outline)
-                MenuItem(stringResource(R.string.sd_share), { send(true) }, R.drawable.dsw_share_outline)
-                MenuItem("复制路径", { menu = false; copyText(context, file.path) }, R.drawable.dsw_copy_outline,
+                MenuItem(stringResource(R.string.sd_open), { menu = false; onOpen(false) }, R.drawable.dsw_folder_open_outline)
+                val previewable = io.github.jackwener.dsh.feature.sessiondetails.canPreviewFile(name, file.mime,
+                    file.mime.startsWith("text/") || ext.lowercase() in io.github.jackwener.dsh.feature.sessiondetails.previewTextExtensions)
+                if (previewable) MenuItem(stringResource(R.string.file_preview_once), { menu = false; onOpen(true) }, R.drawable.dsw_inspect_outline)
+                MenuItem(stringResource(R.string.file_other), { menu = false; onSend(false) }, R.drawable.dsw_browse_outline)
+                MenuItem(stringResource(R.string.file_export), { menu = false; onExport() }, R.drawable.dsw_download_outline)
+                MenuItem(stringResource(R.string.sd_share), { menu = false; onSend(true) }, R.drawable.dsw_share_outline)
+                if (ext != "APK" && name.substringAfterLast('.', "").isNotEmpty())
+                    MenuItem(stringResource(R.string.file_open_default), { menu = false; defaults = true })
+                MenuItem(stringResource(R.string.file_copy_path), { menu = false; copyText(context, file.path) }, R.drawable.dsw_copy_outline,
                     description = file.path)
             }
         }

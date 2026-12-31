@@ -657,11 +657,18 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     )
     requestedFile?.takeIf { it.sessionId == currentId && view == SessionView.Chat }?.let { file ->
         CompositionLocalProvider(LocalImageDraft provides composer.takeIf { it.sessionId == file.sessionId }) {
+        val statuses by vm.rowStatus.collectAsStateWithLifecycle()
+        val index by vm.workspaceRepository.state.collectAsStateWithLifecycle()
         io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
             repository = vm.workspaceRepository,
             sessionId = file.sessionId,
             rootPath = file.rootPath,
             relativePath = file.relativePath,
+            forcePreview = file.preview,
+            canMove = !live.running && index.bindings.values.none { binding ->
+                binding.rootPath == file.rootPath && statuses[binding.sessionId]?.let { it != RowStatus.Idle } == true
+            },
+            onMoved = { artifacts?.let { it.fileRevision++ } },
             ensureReady = { vm.ensureWorkspace(file.sessionId) },
             onDismiss = { vm.requestedWorkspaceFile.compareAndSet(file, null) },
         )

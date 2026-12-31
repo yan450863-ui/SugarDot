@@ -40,6 +40,21 @@ class WorkspaceProviderTest {
         buildList { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME))) }.sorted()
     }
 
+    @Test fun projectAndLegacyFilesOpenWithReadGrants() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        for (root in listOf(Workspace.agent(app), home)) {
+            val project = File(root, "project").apply { mkdirs() }
+            val file = File(project, "构建 1.APK").apply { writeText("package") }
+            val uri = io.github.jackwener.dsh.core.workspace.WorkspaceFiles.uriFor(app, project, file.name)
+            assertEquals(file, Workspace.fileOfUri(app, uri))
+            assertEquals("application/vnd.android.package-archive", WorkspaceProvider.mimeOf(file))
+            val intent = io.github.jackwener.dsh.feature.sessiondetails.workspaceFileIntent(app, file.name, WorkspaceProvider.mimeOf(file), uri, false)
+            assertEquals(uri, intent.data)
+            assertEquals(uri, intent.clipData!!.getItemAt(0).uri)
+            assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+        }
+    }
+
     @Test fun idsMapInsideHomeOnly() {
         assertEquals(home, Workspace.fileOf(home, "home"))
         assertEquals(File(home, "a/b.txt"), Workspace.fileOf(home, "home/a/b.txt"))

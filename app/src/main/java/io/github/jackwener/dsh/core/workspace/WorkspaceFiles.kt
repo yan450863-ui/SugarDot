@@ -2,7 +2,6 @@ package io.github.jackwener.dsh.core.workspace
 
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import io.github.jackwener.dsh.core.platform.Workspace
@@ -187,10 +186,8 @@ object WorkspaceFiles {
     fun uriFor(context: Context, root: File, relativePath: String): Uri {
         val file = resolve(root, relativePath)
         require(file.isFile) { "请选择文件" }
-        val privateHome = Workspace.home(context)
-        val document = Workspace.docIdOf(privateHome, file)
-        return if (document != null) DocumentsContract.buildDocumentUri(Workspace.authority(context), document)
-        else FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        return Workspace.documentUri(context, file)
+            ?: FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     }
 
     fun export(context: Context, root: File, relativePath: String, destination: Uri) {
