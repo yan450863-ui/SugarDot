@@ -598,6 +598,10 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val longPress = actions?.let { { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true } }
     val prompt = remember(u.text) { messageFiles(u.text) }
+    val storedNames = remember(u.attachments) { u.attachments.mapNotNull(::storedFileName) }
+    val copyLabel = remember(prompt, storedNames) {
+        (storedNames + listOfNotNull(prompt.summary.takeIf { it.isNotBlank() })).joinToString(" · ")
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Box {
             Column(horizontalAlignment = Alignment.End) {
@@ -606,14 +610,15 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                     SentImageGroup(imageBlocks, local, Modifier.widthIn(max = maxW).padding(bottom = 8.dp))
                 }
                 val unlistedImages = (u.images - imageBlocks.size).coerceAtLeast(0)
-                if (unlistedImages > 0 || u.files > 0) {
+                val unlistedFiles = u.files - storedNames.size
+                if (unlistedImages > 0 || unlistedFiles > 0) {
                     Row(Modifier.padding(bottom = 8.dp).then(longPress?.let { Modifier.longPress(it) } ?: Modifier), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (unlistedImages > 0) Tag(stringResource(R.string.images_n, unlistedImages))
-                        if (u.files > 0) Tag(stringResource(R.string.files_n, u.files))
+                        if (unlistedFiles > 0) Tag(stringResource(R.string.files_n, unlistedFiles))
                     }
                 }
-                prompt.files.forEach { file ->
-                    SentFileCard(file.name, Modifier.widthIn(max = maxW).padding(bottom = 8.dp)
+                (storedNames + prompt.files.map { it.name }).forEach { name ->
+                    SentFileCard(name, Modifier.widthIn(max = maxW).padding(bottom = 8.dp)
                         .then(longPress?.let { Modifier.longPress(it) } ?: Modifier))
                 }
                 if (prompt.body.isNotBlank()) {
@@ -632,13 +637,13 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                 MenuItem(stringResource(R.string.msg_fork), { menu = false; actions.fork() }, R.drawable.dsw_branch_outline,
                     stringResource(R.string.msg_fork_desc), enabled = actions.enabled)
                 MenuDivider()
-                MenuItem(stringResource(R.string.copy_message), { menu = false; copyText(context, prompt.summary) }, R.drawable.dsw_copy_outline)
+                MenuItem(stringResource(R.string.copy_message), { menu = false; copyText(context, copyLabel) }, R.drawable.dsw_copy_outline)
             }
         }
         if (!compact) Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(remember(context, u.time) { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(u.time)) },
                 Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = ChatPalette.mutedInk)
-            if (u.text.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, prompt.summary) }, size = 34.dp, iconSize = 15.dp,
+            if (copyLabel.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, copyLabel) }, size = 34.dp, iconSize = 15.dp,
                 tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
             if (actions != null) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, size = 34.dp, iconSize = 15.dp,
                 tint = c.labelTertiary, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))

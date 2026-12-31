@@ -268,8 +268,7 @@ internal fun SugarComposer(
         },
         attachments = {
             state.editing?.let { target ->
-                EditStrip(target, onCancel = state::cancelEdit,
-                    onDropAttachments = { state.editing = target.copy(attachments = emptyList()) })
+                EditStrip(target, state::cancelEdit) { updated -> state.editing = updated }
             }
             if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty()) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp),

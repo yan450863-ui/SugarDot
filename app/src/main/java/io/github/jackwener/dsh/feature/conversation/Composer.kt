@@ -177,8 +177,8 @@ class ComposerState(val sessionId: String = "") {
         text = ""
     }
 
-    internal fun restoreMessage(source: String) {
-        val prompt = messageFiles(source)
+    internal fun restoreMessage(source: String, queued: Boolean = false) {
+        val prompt = if (queued) restoredMessageFiles(source) else messageFiles(source)
         files.addAll(0, prompt.files)
         text = listOf(prompt.body, text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
     }
@@ -381,7 +381,7 @@ fun Composer(
         modifier.fillMaxWidth().elevated(Radius.panel, c.borderL2, 8.dp).clip(Radius.panel).background(c.inputMajor).padding(top = 8.dp),
     ) {
         QuoteChip(state)
-        state.editing?.let { e -> EditStrip(e, onCancel = state::cancelEdit, onDropAttachments = { state.editing = e.copy(attachments = emptyList()) }) }
+        state.editing?.let { EditStrip(it, state::cancelEdit) { updated -> state.editing = updated } }
         if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val removeLabel = stringResource(R.string.remove_attachment)
@@ -581,7 +581,7 @@ internal fun PrivacyImageControl(refresh: Boolean = true, compact: Boolean = fal
 
 /** The editing label, cancel action and removable attachments. */
 @Composable
-internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onDropAttachments: () -> Unit) {
+internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onChange: (EditTarget) -> Unit) {
     val c = Dsh.colors
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_edit_outline, size = 14.dp, tint = c.labelSecondary)
@@ -590,12 +590,24 @@ internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onDropAttachments: (
             style = DshType.xs13m, color = c.labelPrimary, maxLines = 1)
         IconBtn(R.drawable.dsw_close_outline, onCancel, size = 36.dp, iconSize = 12.dp, contentDescription = stringResource(R.string.edit_cancel))
     }
-    if (e.attachments.isNotEmpty()) Row(Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp).height(32.dp).clip(Radius.md).background(c.selector).padding(start = 10.dp, end = 2.dp),
+    val names = remember(e.attachments) { e.attachments.map(::storedFileName) }
+    val unnamed = names.count { it == null }
+    if (unnamed < names.size) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        names.forEachIndexed { index, name ->
+            if (name != null) DraftFileTile(name) {
+                onChange(e.copy(attachments = e.attachments.filterIndexed { i, _ -> i != index }))
+            }
+        }
+    }
+    if (unnamed > 0) Row(Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp).height(32.dp).clip(Radius.md).background(c.selector).padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_paperclip_outline, size = 14.dp, tint = c.labelSecondary)
         Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.edit_attachments, e.attachments.size), style = DshType.xxs12m, color = c.labelPrimary, maxLines = 1)
-        IconBtn(R.drawable.dsw_close_outline, onDropAttachments, size = 28.dp, iconSize = 10.dp, contentDescription = stringResource(R.string.remove_attachment))
+        Text(stringResource(R.string.edit_attachments, unnamed), style = DshType.xxs12m, color = c.labelPrimary, maxLines = 1)
+        IconBtn(R.drawable.dsw_close_outline, {
+            onChange(e.copy(attachments = e.attachments.filterIndexed { i, _ -> names[i] != null }))
+        }, size = 28.dp, iconSize = 10.dp, contentDescription = stringResource(R.string.remove_attachment))
     }
 }
 
