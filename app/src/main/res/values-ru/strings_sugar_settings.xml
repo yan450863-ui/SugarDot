@@ -30,4 +30,11 @@
     <string name="reading_dark">Тёмный режим чтения</string>
     <string name="reading_dark_scope">Для ответов ассистента и статей с иллюстрациями</string>
     <string name="settings_open_failed">Не удалось открыть системные настройки</string>
+    <string name="settings_undo_ok">Изменения отменены</string>
+    <string name="settings_undo_conflict">Запись изменилась. Отменить действие нельзя</string>
+    <string name="settings_undo_failed">Не удалось отменить действие. Повторите попытку</string>
+    <string name="settings_folder_revoked">Доступ к папке экспорта отозван</string>
+    <string name="settings_folder_failed">Не удалось изменить доступ к папке экспорта</string>
+    <string name="settings_memory_conflict">Запись изменилась или уже существует. Откройте её заново.</string>
+    <string name="settings_delete_failed">Не удалось удалить. Повторите попытку</string>
 </resources>

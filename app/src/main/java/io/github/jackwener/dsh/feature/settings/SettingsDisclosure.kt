@@ -4,13 +4,11 @@ import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,8 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.DRadioButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Radius
@@ -78,8 +75,7 @@ internal fun SettingsChoice(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(label, Modifier.weight(1f), style = DshType.base16, color = if (active) colors.selectedInk else colors.labelPrimary)
-                    if (active) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.selectedInk)
-                    else Box(Modifier.width(16.dp))
+                    DRadioButton(active, onClick = null)
                 }
             }
         }

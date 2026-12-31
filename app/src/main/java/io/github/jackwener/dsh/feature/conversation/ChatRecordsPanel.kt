@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
+import io.github.jackwener.dsh.feature.settings.SettingsSearch
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
@@ -94,6 +97,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                               projectIds: List<String> = listOfNotNull(projectId),
                               onReceipt: (ChatRecordReceipt) -> Unit) {
     val context = LocalContext.current
+    val feedback = if (LocalSugarSettings.current) rememberFeedback() else null
     val change by ChatRecords.changes.collectAsStateWithLifecycle()
     var rows by remember { mutableStateOf<List<ChatRecord>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -110,7 +114,11 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
             rows = ChatRecords.list(context, MainConversation.ID)
             failed = false
         } catch (error: CancellationException) { throw error }
-        catch (_: Exception) { failed = true; rows = emptyList() }
+        catch (_: Exception) {
+            failed = true
+            rows = emptyList()
+            feedback?.show(context.getString(R.string.chat_read_error), error = true)
+        }
     }
     LaunchedEffect(request, rows, failed) {
         val id = request.id ?: return@LaunchedEffect
@@ -145,13 +153,23 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 val latest by ChatRecords.undoable.collectAsStateWithLifecycle()
                 val undoScope = rememberCoroutineScope()
                 latest?.takeIf { allProjects || it.after.all { row -> row.draft.projectId == projectId } }?.let { change ->
+                    var undoError by remember(change) { mutableStateOf<String?>(null) }
                     TextButton({ undoScope.launch {
-                        val result = runCatching { ChatRecords.undo(context, change) }.getOrDefault(false)
-                        android.widget.Toast.makeText(context, if (result) "已撤销" else "记录已变更，无法撤销", android.widget.Toast.LENGTH_SHORT).show()
+                        val result = try {
+                            if (ChatRecords.undo(context, change)) R.string.settings_undo_ok else R.string.settings_undo_conflict
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { R.string.settings_undo_failed }
+                        val message = context.getString(result)
+                        if (feedback != null) {
+                            undoError = message.takeUnless { result == R.string.settings_undo_ok }
+                            feedback.show(message, error = undoError != null)
+                        } else android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
                     } }) { Text(change.label + " · 撤销上次变更") }
+                    undoError?.let { Text(it, color = Dsh.colors.error) }
                 }
             }
-            DInput(query, { query = it }, placeholder = stringResource(R.string.chat_search))
+            if (feedback != null) SettingsSearch(query, hintId = R.string.chat_search) { query = it }
+            else DInput(query, { query = it }, placeholder = stringResource(R.string.chat_search))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ create = kindFilter }) {
                     Text(stringResource(addRecordLabel(kindFilter)))
@@ -254,7 +272,7 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
     var locked by remember(record) { mutableStateOf(record?.draft?.locked == true) }
     var space by remember(record, projectId) { mutableStateOf(if (record == null) projectId else record.draft.projectId) }
     var deadline by remember(record) { mutableStateOf(record?.draft?.until?.toString().orEmpty()) }
-    var conflict by remember(record) { mutableStateOf(false) }
+    var errorLabel by remember(record) { mutableStateOf(R.string.chat_invalid) }
     var caution by remember(record, kind) { mutableStateOf(kind == RecordKind.CAUTION) }
     var pinned by remember(record) { mutableStateOf(record?.draft?.pinned ?: (kind == RecordKind.CAUTION)) }
     var done by remember(record) { mutableStateOf(record?.draft?.done == true) }
@@ -267,11 +285,13 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
     var error by remember { mutableStateOf(false) }
     val dismiss: () -> Unit = { if (!busy) onClose() }
     DDialog(dismiss, stringResource(if (record != null) R.string.chat_edit else addRecordLabel(kind)), buttons = {
+        val feedback = if (LocalSugarSettings.current) rememberFeedback() else null
         DButton(stringResource(R.string.cancel), dismiss, variant = BtnVariant.Outline, enabled = !busy)
         DButton(stringResource(R.string.save), {
             val d = recordDate(date.trim())
             val t = recordTime(time.trim())
             if (kind == RecordKind.PLAN && (date.isNotBlank() && d == null || time.isNotBlank() && t == null)) {
+                errorLabel = R.string.chat_invalid
                 error = true
             } else {
                 busy = true
@@ -290,7 +310,11 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                         onReceipt(if (record == null && !saved.inserted) saved.receipt().copy(label = R.string.chat_duplicate) else saved.receipt())
                         onClose()
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (e: Exception) { conflict = e.message == "memory_conflict"; error = true }
+                    catch (e: Exception) {
+                        errorLabel = if (e.message == "memory_conflict") R.string.settings_memory_conflict else R.string.chat_invalid
+                        error = true
+                        feedback?.show(context.getString(R.string.sugar_settings_save_failed), error = true)
+                    }
                     finally { busy = false }
                 }
             }
@@ -338,14 +362,21 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                 TextButton({ original = !original }) { Text(stringResource(R.string.chat_original)) }
                 if (original) Text(record.original, style = DshType.xxs12)
             }
-            if (record != null) TextButton({ confirmDelete = true }, enabled = !busy) {
+            if (record != null) TextButton({ error = false; confirmDelete = true }, enabled = !busy) {
                 Text(stringResource(R.string.delete))
             }
-            if (error) Text(if (conflict) "记录已变更或重复，请重新打开后核对。" else stringResource(R.string.chat_invalid), color = Dsh.colors.labelSecondary)
+            if (error) {
+                val detail = stringResource(errorLabel)
+                Text(detail, color = Dsh.colors.error)
+                if (LocalSugarSettings.current && errorLabel == R.string.settings_delete_failed) {
+                    val feedback = rememberFeedback()
+                    LaunchedEffect(error, confirmDelete) { if (!confirmDelete) feedback.show(detail, error = true) }
+                }
+            }
         }
     }
     if (pickDay) RecordDatePicker(recordDate(date), { date = it.toString(); pickDay = false }, { pickDay = false })
-    if (confirmDelete && record != null) DDialog({ confirmDelete = false }, stringResource(R.string.chat_delete_confirm), buttons = {
+    if (confirmDelete && record != null) DDialog({ if (!busy) confirmDelete = false }, stringResource(R.string.chat_delete_confirm), buttons = {
         DButton(stringResource(R.string.cancel), { confirmDelete = false }, variant = BtnVariant.Outline, enabled = !busy)
         DButton(stringResource(R.string.delete), {
             busy = true
@@ -356,7 +387,11 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                     confirmDelete = false
                     onClose()
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { error = true; confirmDelete = false }
+                catch (_: Exception) {
+                    errorLabel = R.string.settings_delete_failed
+                    error = true
+                    confirmDelete = false
+                }
                 finally { busy = false }
             }
         }, enabled = !busy)

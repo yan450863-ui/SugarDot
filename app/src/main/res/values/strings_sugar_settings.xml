@@ -30,4 +30,11 @@
     <string name="reading_dark">深色阅读</string>
     <string name="reading_dark_scope">用于助手回复和图文详情</string>
     <string name="settings_open_failed">无法打开系统设置</string>
+    <string name="settings_undo_ok">已撤销</string>
+    <string name="settings_undo_conflict">记录已变更，无法撤销</string>
+    <string name="settings_undo_failed">撤销失败，请重试</string>
+    <string name="settings_folder_revoked">已撤销导出目录授权</string>
+    <string name="settings_folder_failed">无法更改导出目录授权</string>
+    <string name="settings_memory_conflict">记录已变更或重复，请重新打开后核对。</string>
+    <string name="settings_delete_failed">删除失败，请重试</string>
 </resources>

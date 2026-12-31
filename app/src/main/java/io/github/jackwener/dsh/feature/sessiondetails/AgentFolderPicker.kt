@@ -24,6 +24,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jackwener.dsh.R
+import androidx.compose.runtime.LaunchedEffect
+import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
@@ -76,6 +79,11 @@ internal fun AgentFolderDialog(current: String?, error: String?, busy: Boolean, 
         DButton(stringResource(R.string.sd_close), dismiss, variant = BtnVariant.Outline, enabled = !busy)
         DButton(stringResource(R.string.agent_export_picker), { onPick(false) }, enabled = !busy)
     }) {
+        if (error != null && LocalSugarSettings.current) {
+            val feedback = rememberFeedback()
+            val message = stringResource(R.string.settings_folder_failed)
+            LaunchedEffect(error) { feedback.show(message, error = true) }
+        }
         current?.let { Text(stringResource(R.string.agent_export_current_folder, it), style = DshType.s14) }
         Text(stringResource(R.string.agent_export_folder_hint), style = DshType.s14)
         DButton(stringResource(R.string.agent_export_create), { onPick(true) }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !busy)
@@ -88,6 +96,7 @@ internal fun rememberConfigureAgentFolder(onChanged: () -> Unit = {}): () -> Uni
     val model: AgentExportModel = hiltViewModel()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedback = if (LocalSugarSettings.current) rememberFeedback() else null
     var visible by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -99,7 +108,9 @@ internal fun rememberConfigureAgentFolder(onChanged: () -> Unit = {}): () -> Uni
                 val destination = model.grant(uri, flags, create)
                 onChanged()
                 visible = false
-                android.widget.Toast.makeText(context, context.getString(R.string.agent_export_authorized, destination.label), android.widget.Toast.LENGTH_SHORT).show()
+                val message = context.getString(R.string.agent_export_authorized, destination.label)
+                if (feedback != null) feedback.show(message)
+                else android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -118,6 +129,7 @@ internal fun AgentExportPermissionRows() {
     val model: AgentExportModel = hiltViewModel()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedback = rememberFeedback()
     var current by remember { mutableStateOf(model.export.destinationLabel()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -133,10 +145,13 @@ internal fun AgentExportPermissionRows() {
             scope.launch {
                 try {
                     model.export.revokeDestination()
+                    feedback.show(context.getString(R.string.settings_folder_revoked))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.localizedMessage ?: context.getString(R.string.agent_export_failed)
+                    val message = context.getString(R.string.settings_folder_failed)
+                    error = failure.localizedMessage ?: message
+                    feedback.show(message, error = true)
                 } finally {
                     refresh()
                     busy = false
