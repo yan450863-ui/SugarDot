@@ -1,6 +1,6 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.13.0-lan.12",
+  "version": "1.13.0-lan.13",
   "description": "将当前 Codex 项目与 SugarDot 手机配对。",
   "skills": "./skills/",
   "interface": {

@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.14")]
+[assembly: AssemblyVersion("1.13.0.15")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -152,6 +152,7 @@ partial class Bridge : ApplicationContext {
         // A saved folder is not a request to start an Agent connection.
         timer.Tick+=(s,e)=>{if(wake.WaitOne(0)) Show(); Update();};timer.Start();Update();
         if(!quiet) Show();
+        panel.BeginInvoke(new Action(async ()=>await CheckUpdates(true)));
         if(File.Exists(Reconnect) && !File.Exists(Paused) && Directory.Exists(root) && !Listening(2223))Launch(false);
     }
     Process fileService;

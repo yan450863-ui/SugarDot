@@ -159,6 +159,8 @@ partial class Bridge {
         panel.Disposed+=(s,e)=>brandImage.Dispose();
         panel.SuspendLayout();panel.ClientSize=new Size(750,608);panel.AutoScroll=true;
         ActionButton(panel,"设置",16,10,66,General);ActionButton(panel,"关于",84,10,66,About);
+        updateButton=ActionButton(panel,"",158,10,220,()=>Process.Start(Releases),true);
+        updateButton.Visible=false;
         Button manage=null;manage=ActionButton(panel,"设备管理",512,10,98,()=>devices.Show(manage,0,manage.Height));
         ActionButton(panel,"扫码连接",618,10,108,ScanHosts,true);
         var main=Block(panel,24,60,702,98);main.Fill=Color.FromArgb(226,237,255);
@@ -210,33 +212,49 @@ partial class Bridge {
         var match=Regex.Match(body,@"(?:桌面连接助手|糖点连接助手|SugarDotBridge(?:\.exe)?)\s*[vV]?([0-9]+(?:\.[0-9]+){3})\b");
         Version result;return match.Success && Version.TryParse(match.Groups[1].Value,out result)?result:null;
     }
-    static string CheckRelease(){
+    Button updateButton;
+    static Version CheckRelease(){
         using(var wc=new WebClient()){
             wc.Encoding=Encoding.UTF8;wc.Headers[HttpRequestHeader.UserAgent]="SugarDotBridge/"+AppVersion;
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
             var release=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<ReleaseInfo>(wc.DownloadString("https://api.github.com/repos/yan450863-ui/SugarDot/releases/latest"));
-            var version=ReleaseVersion(release.body??"");
-            if(version==null || release.assets==null || !release.assets.Any(a=>a.name=="SugarDotBridge.exe"))return "发布页缺少助手版本或安装包，请手动查看。";
-            return version>AppVersion?"发现新版本 "+version+"，请前往发布页下载。":version==AppVersion?"已是最新正式版。":"当前版本高于正式版 "+version+"。";
+            return release.assets!=null && release.assets.Any(a=>a.name=="SugarDotBridge.exe") ? ReleaseVersion(release.body??"") : null;
         }
+    }
+    async System.Threading.Tasks.Task CheckUpdates(bool automatic){
+        Version version;
+        try{version=await System.Threading.Tasks.Task.Run((Func<Version>)CheckRelease);}
+        catch(Exception){
+            if(!automatic)lastCheck="暂时无法检查更新，请重试或打开发布页。";
+            return;
+        }
+        if(exiting || (automatic && version==null))return;
+        string result=version==null?"发布页缺少助手版本或安装包，请手动查看。":
+            version>AppVersion?"发现新版本 "+version+"，请前往发布页下载。":
+            version==AppVersion?"已是最新正式版。":"当前版本高于正式版 "+version+"。";
+        lastCheck=DateTime.Now.ToString("HH:mm")+"  ·  "+result;
+        if(version==null)return;
+        updateButton.Text="下载新版助手 "+version;
+        updateButton.Visible=version>AppVersion;
+        if(automatic && version>AppVersion && !panel.Visible)
+            tray.ShowBalloonTip(5000,"糖点连接助手有新版本", "打开助手即可下载 "+version+"。",ToolTipIcon.Info);
     }
     public class ReleaseInfo{public string body{get;set;} public AssetInfo[] assets{get;set;}}
     public class AssetInfo{public string name{get;set;}}
-    string lastCheck="检查更新只查询 GitHub 正式发布记录。";
+    string lastCheck="启动时自动检查 GitHub 正式版，仅提示更新。";
     void About(){
         using(var f=Sheet("关于糖点连接助手",425)){
             var img=new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom};img.SetBounds(199,26,64,64);f.Controls.Add(img);
             Caption(f,"糖点连接助手",12,101,438,38,17,ink,true).TextAlign=ContentAlignment.MiddleCenter;
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
-            Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.8 (163)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.12",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.9 (164)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.13",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";
-                try{string result=await System.Threading.Tasks.Task.Run((Func<string>)CheckRelease);lastCheck=DateTime.Now.ToString("HH:mm")+"  ·  "+result;if(!f.IsDisposed)statusLine.Text=lastCheck;}
-                catch(Exception){if(!f.IsDisposed)statusLine.Text="暂时无法检查更新，请重试或打开发布页。";}
-                finally{if(!f.IsDisposed)check.Enabled=true;}
+                await CheckUpdates(false);
+                if(!f.IsDisposed){statusLine.Text=lastCheck;check.Enabled=true;}
             },true);
             Item(f,"打开发布页",238,343,202,()=>Process.Start(Releases));
             f.ShowDialog(panel);
