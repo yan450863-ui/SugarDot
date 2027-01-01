@@ -21,6 +21,7 @@ test('mobile gateway counts only its own reports and leaves streams and prompts 
       assert.equal(init.body, 'private fixture')
       if (init.report === 'offline') throw new Error('offline')
       const headers = init.report == null ? {} : { 'X-Dsh-Local-Privacy': init.report }
+      headers['X-Dsh-Privacy-Metrics'] = init.report === '0' ? '50 0 1 1 2 0' : '1234 2 1 4 3 2'
       return new Response('data: [DONE]', { headers, status: init.status })
     },
   })
@@ -28,6 +29,7 @@ test('mobile gateway counts only its own reports and leaves streams and prompts 
     const response = await wrapped(url + path, { body: 'private fixture', report, status }, options)
     assert.equal(response.bodyUsed, false)
     assert.equal(response.headers.has('X-Dsh-Local-Privacy'), false)
+    assert.equal(response.headers.has('X-Dsh-Privacy-Metrics'), false)
     assert.equal(await response.text(), 'data: [DONE]')
   }
   await send('chat/completions', '2')
@@ -39,9 +41,26 @@ test('mobile gateway counts only its own reports and leaves streams and prompts 
   await send('responses', '2, 3')
   await send('responses', '3', 200, { ...meta, trackStatistics: false })
   await send('images/generations', null)
+  await send('images/generations', '2')
   assert.deepEqual([...aggregate(directory).values()], [{ kind: 'model', providerId: meta.providerId,
-    checked: 2, maskedRequests: 1, maskedValues: 2, unchanged: 1, disabled: 1, failed: 2 }])
+    checked: 2, maskedRequests: 1, maskedValues: 2, unchanged: 1, disabled: 1, failed: 2,
+    measured: 1, micros: 1234, tokens: 2, reused: 1, lookups: 4, hits: 3, scans: 1, fallbacks: 1 }])
   assert.equal(JSON.stringify(snapshots(directory)).includes('private fixture'), false)
+})
+
+test('direct responses cannot supply local reports', async () => {
+  let outcome
+  const wrapped = createPrivacyFetch({
+    getConfig: () => ({ enabled: false }),
+    statistics: { begin: () => ({ finish(value) { outcome = value } }) },
+    fetch: async () => new Response('ok', { headers: { 'X-Dsh-Local-Privacy': '2', 'X-Dsh-Privacy-Metrics': '50 2 1 4 3 1' } }),
+  })
+  const response = await wrapped('https://example.org/')
+  assert.equal(response.headers.has('x-dsh-local-privacy'), false)
+  assert.equal(response.headers.has('x-dsh-privacy-metrics'), false)
+  assert.equal(outcome.metrics, undefined)
+  assert.equal(outcome.maskedValues, 0)
+  assert.equal(await response.text(), 'ok')
 })
 
 function fixture(context) {

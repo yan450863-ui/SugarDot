@@ -23,8 +23,45 @@ test('counts actual replacement positions across both passes and structured tool
   assert.equal(masked.content.match(tokenExpression).length, 2)
   assert.match(masked.later, /^token=\{\{DSH_VALUE_[a-f0-9]{24}\}\}$/)
   assert.equal(masked.arguments.match(tokenExpression).length, 2)
-  assert.deepEqual(vault.maskJSONWithCount(masked, options), { masked, maskedValues: 0 })
-  assert.deepEqual(vault.maskJSONWithCount(payload, { enabled: false }), { masked: payload, maskedValues: 0 })
+  assert.deepEqual(vault.maskJSONWithCount(masked, options), { masked, maskedValues: 0, reused: 0 })
+  assert.deepEqual(vault.maskJSONWithCount(payload, { enabled: false }), { masked: payload, maskedValues: 0, reused: 0 })
+})
+
+test('mobile levels protect codes, labelled personal fields and conversational cues', () => {
+  const sample = '验证码：382 917，收件人：欧阳娜娜，地址：北京市海淀区春风路18号3栋506室，账号：user_927，住在上海市长宁路23号，我叫李明。'
+  for (const [protectionLevel, count] of [[1, 1], [2, 3], [3, 4]]) {
+    const vault = createVault(seed)
+    const options = { protectionLevel, personal: true }
+    const result = vault.maskJSONWithCount({ content: sample }, options)
+    assert.equal(result.maskedValues, count)
+    assert.equal(result.reused, 0)
+    assert.equal(vault.restoreText(result.masked.content), sample)
+    assert.deepEqual(vault.maskJSONWithCount({ content: sample }, options), { ...result, reused: count })
+    assert.equal(vault.maskJSONWithCount({ content: sample }, { ...options, personal: false }).maskedValues, 1)
+    const text = '手机号：138 0000 9933，订单号：138 0000 9933，姓名：未设置，地址：https://example.org，验证码：123456789'
+    assert.equal(vault.maskText(text, options).replace(tokenExpression, '*'), text.replace('138 0000 9933', '*'))
+  }
+})
+
+test('keeps names and ordinary numbers even after a previous match', () => {
+  const plain = '姓名：赵明月，收件人：欧阳娜娜，我叫林小雨。周三下午三点见，2027-01-01，数量：482913，版本 4.2.1，12000元，订单号：4111111111111111，编号：11010519491231002X，3.13800138000，6222021234567890123，01234567'
+  for (const protectionLevel of [1, 2, 3]) {
+    const vault = createVault(seed)
+    const options = { protectionLevel, personal: true }
+    const sample = '密码：592718，验证码：482913，身份证：11010519491231002X，银行卡：4111111111111111，数量：482913'
+    const masked = vault.maskText(sample, options)
+    assert.equal(masked.replace(tokenExpression, '*'), '密码：*，验证码：*，身份证：*，银行卡：*，数量：482913')
+    assert.equal(vault.maskText(sample, options), masked)
+    assert.equal(vault.maskText(plain, options), plain)
+    assert.equal(vault.maskText('{"count":13800138000}', options), '{"count":13800138000}')
+    const code = '验证码：59271845'
+    const first = vault.maskText(code, options)
+    assert.equal(first.replace(tokenExpression, '*'), '验证码：*')
+    for (const count of ['数量：59271845', '59271845件', '59271845']) {
+      assert.equal(vault.maskText(count, options), count)
+    }
+    assert.equal(vault.maskText(code, options), first)
+  }
 })
 
 test('same values have stable placeholders and round-trip within and across vaults', () => {

@@ -15,6 +15,9 @@ func TestPhoneNeedsAPhonesContext(t *testing.T) {
 	o := Options{Secrets: true, Personal: true}
 	masked := []struct{ s, v string }{
 		{"我的手机号是 13800138000", "13800138000"},
+		{"联系 138 0013 8000", "138 0013 8000"},
+		{"手机 138-0013-8000", "138-0013-8000"},
+		{"+86 138-0013-8000", "+86 138-0013-8000"},
 		{"电话：13800138001", "13800138001"},
 		{"联系电话：13800138012，找张经理", "13800138012"},
 		{"联系 13800138008 张经理", "13800138008"},
@@ -62,6 +65,9 @@ func TestPhoneNeedsAPhonesContext(t *testing.T) {
 		"id: 17712345678",
 		"<id>17712345670</id>",
 		"order 13800138101 failed",
+		"订单号是 138 0013 8000",
+		"order_id=138-0013-8000",
+		"userId: 138 0013 8000",
 		"Order #13800138103 shipped",
 		"ticket 13800138104",
 		"#13912345672",
@@ -73,6 +79,21 @@ func TestPhoneNeedsAPhonesContext(t *testing.T) {
 	for _, s := range kept {
 		if out := Preview(s, o); out != s {
 			t.Errorf("%q masked: %q", s, out)
+		}
+	}
+}
+
+func TestOrderIDMislabelledAsPhone(t *testing.T) {
+	const v = "138-0013-8000"
+	o := Options{Personal: true, Model: (&fakeModel{values: map[string]string{v: "private_phone"}}).find}
+	for _, s := range []string{"订单号是 " + v, "order_id=" + v, "userId: " + v} {
+		if out := Preview(s, o); out != s {
+			t.Errorf("masked ID %q", s)
+		}
+	}
+	for _, s := range []string{"手机号: " + v, "phone: " + v, "order_phone=" + v} {
+		if out := Preview(s, o); strings.Contains(out, v) {
+			t.Errorf("missed phone %q", s)
 		}
 	}
 }

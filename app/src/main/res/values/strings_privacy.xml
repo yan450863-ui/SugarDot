@@ -6,7 +6,7 @@
     <string name="privacy_personal">个人信息</string>
     <string name="privacy_personal_description">同时处理规则识别到的邮箱、手机号、身份证号和银行卡号。</string>
     <string name="privacy_level">保护强度</string>
-    <string name="privacy_level_description">轻量最多等 750 毫秒，超时后用规则和已有结果。均衡通常等 2 秒，手动启用模型时可等 15 秒。严格要求本机模型完成扫描，缺失、超时或出错都会停止发送。</string>
+    <string name="privacy_level_description">各档保留姓名和普通数字，保护密码和验证码。开启个人信息保护后，均衡增加带标签的地址和账号，严格再检查口语地址。严格模式下，本机模型未完成扫描时 Magpie 会阻止发送。</string>
     <string name="privacy_level_basic">轻量</string>
     <string name="privacy_level_balanced">均衡</string>
     <string name="privacy_level_strict">严格</string>
@@ -21,7 +21,7 @@
     <string name="privacy_image_brush_size">%1$d px</string>
     <string name="privacy_image_local_note">本机检查草稿图片。关闭后保留已有遮盖，发送前请核对。</string>
     <string name="privacy_image_scan_failed">本机图片脱敏失败。请检查识别模型或重试。</string>
-    <string name="privacy_scope">覆盖已接入的模型和搜索文本请求，规则可能漏识别或误判。图片内文字、网页访问、Shell 和插件自行发出的网络请求需要单独保护。模型分类缓存最长保留 1 天，并限制缓存容量；只保存文本哈希和分类位置，不保存原文。设置从下一次请求生效。</string>
+    <string name="privacy_scope">覆盖已接入的模型、搜索和协作文本。可信主机间复用相同手机号和邮箱的占位词，其余按主机区分。不可信主机按协作绑定隔离。协作映射在本机加密保存，最后使用 7 天后过期。分类哈希和位置最多保留 1 天。可能漏判或误判。图片、网页、Shell 和插件直连需单独保护。下次请求生效。</string>
     <string name="privacy_loading">正在读取设置…</string>
     <string name="privacy_saving">正在保存设置…</string>
     <string name="privacy_read_error">无法读取隐私设置，请重试。已保存的配置将保留。</string>

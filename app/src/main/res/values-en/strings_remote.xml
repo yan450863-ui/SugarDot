@@ -139,4 +139,8 @@
     <string name="remote_web_disconnected">Disconnect this phone. Remote tasks keep running.</string>
     <string name="remote_web_transport">Unencrypted HTTP</string>
     <string name="remote_first_auth">First connection requires a pairing code, login link or host authorization. Tap a saved host to reconnect.</string>
+    <string name="remote_trust_new">Trust new hosts</string>
+    <string name="remote_coop_trust">Trust for collaboration</string>
+    <string name="remote_trusted">Trusted</string>
+    <string name="remote_untrusted">Untrusted</string>
 </resources>

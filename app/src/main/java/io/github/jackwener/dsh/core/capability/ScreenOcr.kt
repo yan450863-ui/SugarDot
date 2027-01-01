@@ -61,11 +61,19 @@ class ScreenOcr @Inject constructor() {
         /** Fewer readable elements than this: the tree is not enough, recognize the screenshot too. */
         const val SPARSE = 4
 
-        private val numberPatterns = listOf(
-            Regex("(?<!\\d)1[3-9]\\d{9}(?!\\d)"),
-            Regex("(?<!\\d)\\d{17}[\\dXx](?!\\d)"),
-            Regex("(?<!\\d)\\d{16,19}(?!\\d)"),
+        private val phonePattern = Regex("(?<!\\d)1[3-9]\\d{9}(?!\\d)")
+        private val idLabel = Regex(
+            """(?:订单号?|编号|工单号?|运单号|流水号|快递单号|金额|数量|版本号?|价格|\b(?:order|user)[_ -]?id\b|\b(?:id|uid|order)\b)["']?\s*(?:是|为|[:：=#])?\s*["']?$""",
+            RegexOption.IGNORE_CASE,
         )
+        private val identityPattern = Regex("""(?<!\d)[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)""")
+        private val identityWeights = intArrayOf(7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
+        private val cardPattern = Regex("""(?<!\d)[3-6]\d{14,18}(?!\d)""")
+        private val amountSuffix = Regex("""^\s*(?:元|件|个|次|条|万|亿|%|[.]\d)""")
+        private val currencyPrefix = Regex("""[¥￥$€£]\s*$""")
+        private val jsonPrefix = Regex("""(?:"\s*:|\[|,)\s*$""")
+        private val jsonSuffix = Regex("""^\s*[,}\]]""")
+        private val numberPatterns = listOf(phonePattern, identityPattern, cardPattern)
         private val codePattern = Regex(
             "(?:验证码|校验码|动态码|短信码|一次性密码|verification\\s*code|one[- ]?time\\s*password)[\\s:：#-]{0,8}(\\d{4,8})(?!\\d)",
             RegexOption.IGNORE_CASE,
@@ -87,8 +95,27 @@ class ScreenOcr @Inject constructor() {
             }
             fun original(span: IntRange) = compactMap[span.first]..compactMap[span.last]
             for (pattern in numberPatterns) {
-                pattern.findAll(text).forEach { found += it.range }
-                if (compact != text) pattern.findAll(compact).forEach { found += original(it.range) }
+                fun addNumber(value: String, range: IntRange) {
+                    val before = text.take(range.first)
+                    val after = text.drop(range.last + 1)
+                    if (idLabel.containsMatchIn(before) || currencyPrefix.containsMatchIn(before) || amountSuffix.containsMatchIn(after)) return
+                    if (jsonPrefix.containsMatchIn(before) && jsonSuffix.containsMatchIn(after)) return
+                    if (before.lastOrNull()?.let { it.lowercaseChar() in 'a'..'z' } == true || after.firstOrNull()?.let { it.lowercaseChar() in 'a'..'z' } == true) return
+                    if (before.endsWith('.') && before.getOrNull(before.length - 2)?.isDigit() == true) return
+                    if (pattern == identityPattern) {
+                        val sum = identityWeights.indices.sumOf { value[it].digitToInt() * identityWeights[it] }
+                        if (value.last().uppercaseChar() != "10X98765432"[sum % 11]) return
+                    } else if (pattern == cardPattern) {
+                        val sum = value.indices.sumOf { i ->
+                            val digit = value[value.lastIndex - i].digitToInt() * (1 + i % 2)
+                            if (digit > 9) digit - 9 else digit
+                        }
+                        if (sum % 10 != 0) return
+                    }
+                    found += range
+                }
+                pattern.findAll(text).forEach { addNumber(it.value, it.range) }
+                if (compact != text) pattern.findAll(compact).forEach { addNumber(it.value, original(it.range)) }
             }
             codePattern.findAll(text).forEach { found += it.groups[1]!!.range }
             if (compact != text) codePattern.findAll(compact).forEach { found += original(it.groups[1]!!.range) }

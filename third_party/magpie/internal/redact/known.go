@@ -125,6 +125,9 @@ var kindCats = func() map[string][]string {
 // of the categories it is found under is on, any other when o masks
 // secrets.
 func (o Options) coversKind(kind string) bool {
+	if o.MobileLevel > 0 && kind == "PERSON" {
+		return false
+	}
 	cats, ok := kindCats[kind]
 	if !ok {
 		return o.Secrets
@@ -186,16 +189,24 @@ func knownSpans(s string, o Options) []span {
 	}
 	mu.RLock()
 	defer mu.RUnlock()
+	return matchKnown(s, o, known, scores, &knownBits, minKnown)
+}
+
+func matchKnown(s string, o Options, known map[string][]knownValue, scores map[string]float64, bits *[1 << 14]uint64, prefix int) []span {
 	if len(known) == 0 {
 		return nil
 	}
 	var out []span
-	for i := 0; i+minKnown <= len(s); i++ {
-		if g := gram(s, i); knownBits[g/64]&(1<<(g%64)) == 0 {
-			continue
+	for i := 0; i+prefix <= len(s); i++ {
+		if bits != nil {
+			g := gram(s, i)
+			if bits[g/64]&(1<<(g%64)) == 0 {
+				continue
+			}
 		}
 		var best *knownValue
-		for j, k := range known[s[i:i+minKnown]] {
+		candidates := known[s[i:i+prefix]]
+		for j, k := range candidates {
 			if !o.coversKind(k.kind) {
 				continue
 			}
@@ -217,7 +228,10 @@ func knownSpans(s string, o Options) []span {
 				// on X)
 				continue
 			}
-			if best != nil && len(k.v) <= len(best.v) || !strings.HasPrefix(s[i:], k.v) || !standsAlone(k.kind, s, i, i+len(k.v)) {
+			if best != nil && (len(k.v) < len(best.v) || len(k.v) == len(best.v) && k.p >= best.p) {
+				continue
+			}
+			if !strings.HasPrefix(s[i:], k.v) || !standsAlone(k.kind, s, i, i+len(k.v)) {
 				continue
 			}
 			if packageAt(s, i, i+len(k.v)) {
@@ -226,7 +240,7 @@ func knownSpans(s string, o Options) []span {
 				// secret (dniray, v0.1.1965)
 				continue
 			}
-			best = &known[s[i:i+minKnown]][j]
+			best = &candidates[j]
 		}
 		if best != nil {
 			out = append(out, span{i, i + len(best.v), best.kind, ByKnown, 0, false})
@@ -252,7 +266,9 @@ func standsAlone(kind, s string, a, b int) bool {
 	}
 	is := func(c byte, set string) bool { return c != 0 && strings.IndexByte(set, c) >= 0 }
 	switch kind {
-	case "PHONE", "BANK_CARD", "ID_CARD", "IBAN", "SSN", "PASSPORT", "SERIAL":
+	case "PHONE":
+		return !is(before, alnum) && !is(after, alnum) && !phoneID(s, a, b)
+	case "BANK_CARD", "ID_CARD", "IBAN", "SSN", "PASSPORT", "SERIAL":
 		return !is(before, alnum) && !is(after, alnum)
 	case "IP", "MAC":
 		// not a piece of a longer address or a version: 1.2.3.45, 1.2.3.4.5
@@ -340,6 +356,7 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 		return find()
 	}
 	h := sha256.New()
+	fmt.Fprintf(h, "%d:", o.MobileLevel)
 	fmt.Fprintf(h, "%d\x00%q\x00%t\x00%t\x00", what, o.Route, o.Secrets, o.Personal)
 	if what == sentModel {
 		fmt.Fprintf(h, "%t\x00%t\x00%g\x00%q\x00", o.Model != nil, o.NamesByModel, o.MinScore, o.ModelGeneration)

@@ -347,7 +347,7 @@ func ownMaskedAs(ctx context.Context) string {
 		// it (off masked nothing, on may have masked by the defaults)
 		return ""
 	}
-	fp := masking.Fingerprint(masking.RequestSettings(ctx, settings.Shared()))
+	fp := masking.RequestFingerprint(ctx, settings.Shared())
 	if fp == "" {
 		return ""
 	}

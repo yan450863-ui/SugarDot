@@ -174,10 +174,14 @@ func shapeOf(kind, v string) (string, bool) {
 // shaped is put for Options.Shape: v as a made-up key of its form where it
 // may go as one, else as its placeholder.
 func shaped(kind, v string) string {
+	return countedShape(kind, v, nil)
+}
+
+func countedShape(kind, v string, metrics *MobileMetrics) string {
 	name, k := splitName(v)
 	f, ok := shapeOf(kind, k)
 	if !ok {
-		return placeholder(kind, v)
+		return countedPlaceholder(kind, v, metrics)
 	}
 	mu.Lock()
 	have, taken := values[f]
@@ -192,8 +196,9 @@ func shaped(kind, v string) string {
 	mu.Unlock()
 	if taken && have != k {
 		// another value's made-up key, which nothing ever is by chance
-		return placeholder(kind, v)
+		return countedPlaceholder(kind, v, metrics)
 	}
+	metrics.replacement(taken)
 	return name + f
 }
 
@@ -455,7 +460,7 @@ func ipStandIns(v string) (at func(i int) string, n int, ok bool) {
 // ipStandIn is the stand-in the address v goes as, kept to be put back as
 // a made-up key is: the one it went as before, or the first that is no
 // other value's. False where v is no address or every one is taken.
-func ipStandIn(v string) (string, bool) {
+func ipStandIn(v string, metrics *MobileMetrics) (string, bool) {
 	at, n, ok := ipStandIns(v)
 	if !ok {
 		return "", false
@@ -468,6 +473,7 @@ func ipStandIn(v string) (string, bool) {
 		have, taken := values[f]
 		if taken && have == v {
 			touch(f)
+			metrics.replacement(true)
 			return f, true
 		}
 		if !taken && free == "" {
@@ -483,26 +489,27 @@ func ipStandIn(v string) (string, bool) {
 	shapes[free] = "IP"
 	addKnown(free, v)
 	touch(free)
+	metrics.replacement(false)
 	return free, true
 }
 
 // standIn is put with a user name sent as its made-up name and an IP
 // address as a public-ip- name, each kept to be put back as a made-up
 // key is; put's own where that name is another value's already.
-func standIn(put func(kind, v string) string) func(kind, v string) string {
+func standIn(put func(kind, v string, metrics *MobileMetrics) string, metrics *MobileMetrics) func(kind, v string) string {
 	return func(kind, v string) string {
 		if kind == "IP" {
-			if f, ok := ipStandIn(v); ok {
+			if f, ok := ipStandIn(v, metrics); ok {
 				return f
 			}
-			return put(kind, v)
+			return put(kind, v, metrics)
 		}
 		if kind != "USERNAME" {
-			return put(kind, v)
+			return put(kind, v, metrics)
 		}
 		f := standInOf(v)
 		if f == v {
-			return put(kind, v)
+			return put(kind, v, metrics)
 		}
 		mu.Lock()
 		have, taken := values[f]
@@ -516,8 +523,9 @@ func standIn(put func(kind, v string) string) func(kind, v string) string {
 		touch(f)
 		mu.Unlock()
 		if taken && have != v {
-			return put(kind, v)
+			return put(kind, v, metrics)
 		}
+		metrics.replacement(taken)
 		return f
 	}
 }

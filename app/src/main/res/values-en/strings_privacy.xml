@@ -6,7 +6,7 @@
     <string name="privacy_personal">Personal information</string>
     <string name="privacy_personal_description">Also mask detected email addresses, phone numbers, identity numbers and bank card numbers.</string>
     <string name="privacy_level">Protection level</string>
-    <string name="privacy_level_description">Light waits up to 750 ms, then uses rules and available results. Balanced usually waits 2 seconds, or up to 15 seconds for a manually enabled model. Strict blocks sending if the local scan fails, times out or cannot finish.</string>
+    <string name="privacy_level_description">All levels keep names and ordinary numbers visible and protect passwords and verification codes. With personal data protection on, Balanced adds labeled addresses and accounts. Strict also checks addresses in conversation and blocks Magpie requests if the local scan is incomplete.</string>
     <string name="privacy_level_basic">Light</string>
     <string name="privacy_level_balanced">Balanced</string>
     <string name="privacy_level_strict">Strict</string>
@@ -21,7 +21,7 @@
     <string name="privacy_image_brush_size">Cell width %1$d px</string>
     <string name="privacy_image_local_note">Hide detected sensitive text on device. Enabling scans draft images. Disabling keeps existing masks. Check before sending.</string>
     <string name="privacy_image_scan_failed">Local image masking failed. Check the classifier or try again.</string>
-    <string name="privacy_scope">Covers integrated model and search text requests. Rules can miss or misidentify values. Text in images, visits to webpages, shell commands and direct plugin requests need separate protection. Classifier cache lasts up to 1 day and has a bounded capacity. It stores text hashes and classification spans, never original text. Changes apply to the next request.</string>
+    <string name="privacy_scope">Covers integrated model, search and collaboration text. Trusted hosts share placeholders for identical phone numbers and email addresses. Other values stay separate by host. Untrusted hosts use separate placeholders per link. Collaboration mappings are encrypted on this device and expire 7 days after last use. Classification hashes and spans last up to 1 day. Rules can miss or misidentify data. Images, websites, shell and direct plugin requests need separate protection. Changes apply to the next request.</string>
     <string name="privacy_loading">Loading settings…</string>
     <string name="privacy_saving">Saving settings…</string>
     <string name="privacy_read_error">Privacy settings could not be read. Try again. Your saved configuration is retained.</string>

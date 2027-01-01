@@ -41,9 +41,11 @@ import (
 
 // Options says what to mask.
 type Options struct {
-	Secrets  bool     // API keys, private keys, tokens, passwords
-	Personal bool     // emails, phone numbers, ID and bank card numbers
-	Words    []string // the user's own: names, codenames, hosts
+	MobileLevel int
+	Metrics     *MobileMetrics
+	Secrets     bool     // API keys, private keys, tokens, passwords
+	Personal    bool     // emails, phone numbers, ID and bank card numbers
+	Words       []string // the user's own: names, codenames, hosts
 	// WordsAnyCase matches Words in any case: Nightjar masks NIGHTJAR and
 	// nightjar too. Off, a word is matched as written.
 	WordsAnyCase bool
@@ -102,6 +104,7 @@ type Options struct {
 	// before on Route has the model's finds and the known values it had
 	// then (sentSpans)
 	sent bool
+	peer *PeerScope
 }
 
 // covers says o masks what a rule of category cat finds: "" are the
@@ -251,7 +254,7 @@ var rules = append([]rule{
 
 	{kind: "EMAIL", re: lazyre.New(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), markers: []string{"@"}, bound: alnum + "_%+-", ok: realEmail, at: emailAt, cat: catPersonal},
 	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, ok: chineseID, cat: catPersonal},
-	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d{9}`), bound: alnum, at: phoneAt, cat: catPersonal},
+	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d(?:[ -]?\d{4}){2}`), bound: alnum, at: phoneAt, cat: catPersonal},
 	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, ok: luhn, cat: catPersonal},
 }, append(moreRules, cryptoRules...)...)
 
@@ -832,15 +835,25 @@ var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 // value sent as written (Warn) is named by it in the record of what was
 // found, and a preview names each value by it.
 func tag(kind, v string) string {
-	h := hmac.New(sha256.New, key())
+	return keyedTag(key(), kind, v)
+}
+
+func keyedTag(k []byte, kind, v string) string {
+	h := hmac.New(sha256.New, k)
 	h.Write([]byte(kind + "\x00" + v))
 	return "{{" + kind + "_" + strings.ToLower(b32.EncodeToString(h.Sum(nil))[:8]) + "}}"
 }
 
 func placeholder(kind, v string) string {
+	return countedPlaceholder(kind, v, nil)
+}
+
+func countedPlaceholder(kind, v string, metrics *MobileMetrics) string {
 	p := tag(kind, v)
 	mu.Lock()
-	if _, ok := values[p]; !ok {
+	old, ok := values[p]
+	metrics.replacement(ok && old == v)
+	if !ok {
 		makeRoom()
 		values[p] = v
 		kinds[kind] = true
@@ -882,10 +895,11 @@ func makeRoom() {
 // put is how o sends a value: as its placeholder, or as a made-up key of
 // its form (Shape).
 func (o Options) put() func(kind, v string) string {
+	put := countedPlaceholder
 	if o.Shape {
-		return standIn(shaped)
+		put = countedShape
 	}
-	return standIn(placeholder)
+	return standIn(put, o.Metrics)
 }
 
 // ---- masking --------------------------------------------------------------------
@@ -1077,7 +1091,7 @@ func Preview(s string, o Options) string {
 // longer, and Ollama Cloud turned away every turn that replayed the call
 // with 400 "invalid tool call arguments" (#3022).
 func mask(raw string, o Options, put func(kind, v string) string, escaped bool) (string, int) {
-	if len(raw) < 3 {
+	if len(raw) < 3 && !(o.peer != nil && len(raw) == 2 && len(o.Words) > 0) {
 		return raw, 0
 	}
 	s := raw // what the finders read: as long as raw, a place in one is the same in the other
@@ -1127,7 +1141,10 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 	found = append(found, ruleSpans(s, o)...)
 	// after the rules', so where a rule finds the same value it keeps the
 	// kind it has always had
-	if o.sent {
+	if o.peer != nil {
+		found = append(found, modelSpans(raw, o)...)
+		found = append(found, o.peer.knownSpans(s, o)...)
+	} else if o.sent {
 		// the model was asked about raw
 		now := modelSpans(raw, o)
 		kept := sentSpans(sentModel, raw, o, func() []span { return now })
@@ -1142,6 +1159,9 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 		found = inStrings(raw, outsideEscapes(raw, found))
 	}
 	found = noNumbers(s, noIDs(s, found))
+	if o.MobileLevel > 0 {
+		found = mobileSpans(s, found)
+	}
 	if o.sent {
 		noteScores(raw, found) // what is masked for a vendor, not a preview
 	}
@@ -1157,10 +1177,13 @@ func ruleSpans(s string, o Options) []span {
 		}
 		var found []span
 		all := rules
+		if o.MobileLevel > 0 {
+			all = mobileRules[min(o.MobileLevel, 3)-1]
+		}
 		if o.Secrets && len(o.Rules) > 0 {
 			// the user's first: where one of theirs and one of magpie's find
 			// the same value, it goes by the name they gave it
-			all = append(customRules(o.Rules), rules...)
+			all = append(customRules(o.Rules), all...)
 		}
 		lower := ""
 		// split are matches a rule took apart into values of their own
@@ -1251,6 +1274,7 @@ func learnLate(raw string, now, kept []span, o Options, escaped bool) {
 	}
 	noteScores(raw, late)
 	o.Seen = nil
+	o.Metrics = nil
 	put := o.put()
 	if escaped {
 		put = unescapedPut(put)
@@ -1629,7 +1653,9 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		return s, 0
 	}
 	// nothing inside a placeholder already there, or a made-up key
-	found = outsideShapes(s, found)
+	if o.peer == nil {
+		found = outsideShapes(s, found)
+	}
 	if strings.Contains(s, "{{") {
 		for _, p := range placeholderRe.FindAllStringIndex(s, -1) {
 			found = slices.DeleteFunc(found, func(f span) bool { return f.start < p[1] && f.end > p[0] })
@@ -1684,13 +1710,23 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		h.Head, h.Len = Hint(f.kind, v)
 		if act == Warn {
 			if o.Seen != nil {
-				h.Placeholder = tag(f.kind, v)
+				if o.peer != nil {
+					h.Placeholder = o.peer.tag(f.kind, v, f)
+				} else {
+					h.Placeholder = tag(f.kind, v)
+				}
 				o.Seen(h)
 			}
 			continue
 		}
 		b.WriteString(s[last:f.start])
-		h.Placeholder = put(f.kind, v)
+		if o.peer != nil && act == Block {
+			h.Placeholder = o.peer.tag(f.kind, v, f)
+		} else if o.peer != nil {
+			h.Placeholder = o.peer.put(f.kind, v, f)
+		} else {
+			h.Placeholder = put(f.kind, v)
+		}
 		if f.bare {
 			b.WriteString(`"` + h.Placeholder + `"`)
 		} else {
@@ -1811,7 +1847,13 @@ func restore(s string, escaped bool, put map[string]int) string {
 	if len(values) == 0 {
 		return s
 	}
-	s = restoreShapes(s, put)
+	return restoreTags(restoreShapes(s, put), escaped, put, func(p string) (string, bool) {
+		v, ok := values[p]
+		return v, ok
+	})
+}
+
+func restoreTags(s string, escaped bool, put map[string]int, lookup func(string) (string, bool)) string {
 	if !strings.Contains(s, "_") {
 		return s
 	}
@@ -1826,7 +1868,7 @@ func restore(s string, escaped bool, put map[string]int) string {
 			continue
 		}
 		p := canonical(s[a:z])
-		v, ok := values[p]
+		v, ok := lookup(p)
 		if !ok {
 			continue
 		}

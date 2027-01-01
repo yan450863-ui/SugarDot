@@ -341,7 +341,12 @@ class SessionStore @Inject constructor(
         if (notebookPrompt(id) == null) return null
         if (op !in setOf("read", "info") && !approveComputerWrite(id, callId, "peer_send",
                 "向 ${link.title} 提交协作请求，电脑可能执行任务。\n$args")) return null
-        return peerLinks.exchange(id, link, op, args)
+        return try {
+            peerLinks.exchange(id, link, op, args) { scope, text, reply ->
+                io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).peerPrivacy(scope, text, reply)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
     }
 
     internal suspend fun notebookPrompt(id: String): String? {

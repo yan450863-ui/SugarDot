@@ -31,6 +31,11 @@ func Wanted(st settings.Settings) bool {
 }
 
 type mobilePrivacyKey struct{}
+type metricsKey struct{}
+
+func WithMobileMetrics(ctx context.Context, m *redact.MobileMetrics) context.Context {
+	return context.WithValue(ctx, metricsKey{}, m)
+}
 
 type mobilePrivacy struct {
 	enabled, personal bool
@@ -88,7 +93,9 @@ func optionsCtx(ctx context.Context) redact.Options {
 		st.Redact, st.RedactPersonal = true, true
 	}
 	strictMobile := false
+	o.Metrics, _ = ctx.Value(metricsKey{}).(*redact.MobileMetrics)
 	if p, ok := ctx.Value(mobilePrivacyKey{}).(mobilePrivacy); ok {
+		o.MobileLevel = p.level
 		strictMobile = p.enabled && p.level == 3
 	}
 	if (st.Redact || st.RedactPersonal) && (ModelWanted(st) || strictMobile) {
@@ -97,7 +104,12 @@ func optionsCtx(ctx context.Context) redact.Options {
 		// whose plugin is off or whose files are gone is the same, with
 		// nothing to download (Settings → Privacy says so)
 		m := picked(st)
-		if m.Installed() {
+		installed := m.Installed()
+		if !installed && o.Metrics != nil {
+			o.Metrics.Model.Store(true)
+			o.Metrics.Fallback.Store(true)
+		}
+		if installed {
 			o.MinScore = pii.Threshold(st.RedactModelScore, m)
 			strict, wait, failClosed := mobileModelPolicy(ctx, st.RedactModel)
 			o.Model = model(ctx, m, o.MinScore, strict, wait, failClosed)
@@ -293,10 +305,19 @@ func model(ctx context.Context, m pii.Model, min float64, strict bool, override 
 		defer cancel()
 		got, err := find(ctx, m, texts)
 		var p *pii.Partial
+		if metrics, _ := ctx.Value(metricsKey{}).(*redact.MobileMetrics); metrics != nil {
+			metrics.Model.Store(true)
+			if len(got) != len(texts) || err != nil && (!errors.As(err, &p) || p.Missing > 0) {
+				metrics.Fallback.Store(true)
+			}
+		}
+		if err == nil && len(got) != len(texts) {
+			err = errors.New("local privacy scan returned incomplete results")
+		}
 		switch {
 		case errors.As(err, &p):
 			notePartial(p, wait)
-			if failClosed && p.Missing > 0 {
+			if failClosed && (p.Missing > 0 || len(got) != len(texts)) {
 				panic(fmt.Errorf("strict local privacy scan incomplete: %w", p.Err))
 			}
 			if strict && p.Missing > 0 && errors.Is(p.Err, context.DeadlineExceeded) {
@@ -424,6 +445,27 @@ func (Masker) JSON(body []byte) ([]byte, int) {
 }
 
 func (Masker) Text(s string) (string, int) { return redact.Mask(s, options()) }
+
+// PeerText handles message bodies only. Protocol fields never enter the masker.
+func PeerText(ctx context.Context, scope, text string, reply bool) (string, error) {
+	var blocked bool
+	out, err := gwmw.Safely(func() string {
+		o := optionsCtx(ctx)
+		if !o.Secrets && !o.Personal && len(o.Words) == 0 {
+			return text
+		}
+		if reply {
+			return redact.Peer(scope).Restore(text)
+		}
+		o.Seen = func(h redact.Hit) { blocked = blocked || h.Action == redact.Block }
+		masked, _ := redact.Peer(scope).Mask(text, o)
+		return masked
+	})
+	if blocked {
+		return "", errors.New("peer message blocked")
+	}
+	return out, err
+}
 
 // JSONHits is JSON, with what it masked (gwmw.Teller).
 func (m Masker) JSONHits(body []byte) ([]byte, []gwmw.Hit) {

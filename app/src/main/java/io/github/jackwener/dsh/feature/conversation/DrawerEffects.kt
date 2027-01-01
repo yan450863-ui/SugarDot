@@ -184,7 +184,7 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
                                 else finish { switch(host.id) }
                             }, host.remoteIcon, host.remoteSummary(state), selected = selected == host.id,
                                 trailing = {
-                                    if (manage) DIcon(R.drawable.dsw_edit_outline, size = 18.dp, tint = c.labelSecondary)
+                                    if (manage) HostTrustSwitch(host, hiltViewModel())
                                     else if (toggle != null) Text(stringResource(toggle), style = DshType.xs13, color = c.link)
                                     else RemoteStateDot(state)
                                 })

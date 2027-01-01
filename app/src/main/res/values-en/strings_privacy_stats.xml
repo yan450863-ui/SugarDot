@@ -20,6 +20,13 @@
     <string name="privacy_stats_unchanged">Checked with no matches</string>
     <string name="privacy_stats_disabled">Sent with masking off</string>
     <string name="privacy_stats_failed">Failed or blocked requests</string>
+    <string name="privacy_stats_scan_complete">Model scan completion</string>
+    <string name="privacy_stats_fallback">Model fallback rate</string>
+    <string name="privacy_stats_reuse">Placeholder reuse</string>
+    <string name="privacy_stats_rule_hits">Rule cache hit rate</string>
+    <string name="privacy_stats_average">Average masking time</string>
+    <string name="privacy_stats_ms">%1$.2f ms</string>
+    <string name="privacy_stats_percent">%1$.1f%%</string>
     <string name="privacy_stats_count">%1$,d</string>
     <string name="privacy_stats_numbered_provider">%1$s (%2$d)</string>
     <string name="privacy_stats_total_values">Sensitive values replaced</string>

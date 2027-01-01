@@ -59,6 +59,11 @@ test('reports HTTP successes, retries, disabled traffic and blocked requests to 
   status = 204
   enabled = false
   await wrapped(url, repeated, meta)
+  assert.equal(attempts[0].metrics.reused, 1)
+  assert.equal(attempts[1].metrics.reused, 2)
+  assert.equal(attempts[1].metrics.tokens, 2)
+  assert.ok(attempts[1].metrics.micros >= 0)
+  assert.equal(attempts[5].metrics, undefined)
   assert.deepEqual(attempts.map(({ providerId, enabled, maskedValues, ok }) => [providerId, enabled, maskedValues, ok]), [
     ['user-gateway', true, 2, false],
     ['user-gateway', true, 2, true],

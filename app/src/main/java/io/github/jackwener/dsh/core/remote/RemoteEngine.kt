@@ -112,9 +112,8 @@ class RemoteEngine internal constructor(
 
     private fun setState(s: RemoteState) { _state.value = s; onStateChanged() }
 
-    internal suspend fun matchesPeer(expected: RemoteHost): Boolean {
-        val saved = hosts.get(hostId) ?: return false
-        return saved.desktopBridge && saved.user == expected.user && saved.hostKeyFingerprint != null &&
+    internal suspend fun currentPeer(expected: RemoteHost): RemoteHost? = hosts.get(hostId)?.takeIf { saved ->
+        saved.desktopBridge && saved.user == expected.user && saved.hostKeyFingerprint != null &&
             saved.hostKeyFingerprint == expected.hostKeyFingerprint && saved.coopOnly == expected.coopOnly
     }
 
@@ -168,7 +167,7 @@ class RemoteEngine internal constructor(
     }
 
     private suspend fun connectWeb(host: RemoteHost, epoch: Long) = mutex.withLock {
-        if (epoch != stopEpoch.get() || hosts.get(hostId) != host) return@withLock
+        if (epoch != stopEpoch.get() || hosts.get(hostId)?.copy(coopTrusted = host.coopTrusted) != host) return@withLock
         paused = false
         webClient?.close()
         webClient = null
@@ -180,7 +179,7 @@ class RemoteEngine internal constructor(
             val client = DshWeb.restore(host.webRoot, hosts.secret(host, RemoteHost.Secret.Web))
             next = client
             withContext(Dispatchers.IO) { client.list() }
-            if (epoch != stopEpoch.get() || hosts.get(hostId) != host) throw CancellationException()
+            if (epoch != stopEpoch.get() || hosts.get(hostId)?.copy(coopTrusted = host.coopTrusted) != host) throw CancellationException()
             generation = ++nextGeneration
             webClient = client
             next = null

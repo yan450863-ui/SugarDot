@@ -102,6 +102,7 @@ import io.github.jackwener.dsh.feature.sessiondetails.ProjectFilesDialog
 import io.github.jackwener.dsh.feature.sessiondetails.ProjectSettingsDialog
 import io.github.jackwener.dsh.feature.settings.remoteStateText
 import io.github.jackwener.dsh.feature.settings.remoteIcon
+import io.github.jackwener.dsh.feature.settings.trustLabel
 import io.github.jackwener.dsh.feature.settings.RemoteStateDot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -389,7 +390,8 @@ internal fun SessionDrawer(
                         Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (selectedHost != null) {
                         RemoteStateDot(selectedState)
-                        Text(remoteStateText(selectedState), style = DshType.xxs12, color = c.labelSecondary, maxLines = 1)
+                        Text(selectedHost.trustLabel() + " · " + remoteStateText(selectedState), style = DshType.xxs12,
+                            color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     DIcon(R.drawable.dsw_chevron_down_outline, size = 14.dp, tint = c.labelSecondary,
                         contentDescription = stringResource(R.string.remote_workspace))

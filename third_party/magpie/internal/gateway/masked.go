@@ -121,8 +121,8 @@ func noteMaskedUntil(r *http.Request, what string, h maskHits, sent string, rout
 // never masked (eiyuuzaki2333 on X).
 func noteChecked(r *http.Request, whole bool, h maskHits) {
 	wanted := redactionWantedFor(r.Context())
-	if report, ok := r.Context().Value(mobileCheckKey{}).(func(bool, int)); ok {
-		report(wanted && !whole, h.n)
+	if report, ok := r.Context().Value(mobileCheckKey{}).(func(bool, int, time.Duration)); ok {
+		report(wanted && !whole, h.n, h.took)
 	}
 	if !wanted {
 		return
@@ -134,7 +134,7 @@ type mobileCheckKey struct{}
 
 // WithMobileCheck reports the gateway's decision for this request only. No
 // matched text, snippets, or reversible placeholders leave the masker.
-func WithMobileCheck(ctx context.Context, report func(checked bool, replacements int)) context.Context {
+func WithMobileCheck(ctx context.Context, report func(checked bool, replacements int, took time.Duration)) context.Context {
 	return context.WithValue(ctx, mobileCheckKey{}, report)
 }
 

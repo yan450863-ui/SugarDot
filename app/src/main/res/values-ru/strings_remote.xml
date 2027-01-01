@@ -128,4 +128,8 @@
     <string name="remote_web_disconnected">Отключить телефон. Задачи на сервере продолжат работу.</string>
     <string name="remote_web_transport">HTTP без шифрования</string>
     <string name="remote_first_auth">Для первого входа нужен код, ссылка или авторизация на хосте. Для повтора нажмите на хост.</string>
+    <string name="remote_trust_new">Доверять новым хостам</string>
+    <string name="remote_coop_trust">Доверять при совместной работе</string>
+    <string name="remote_trusted">Доверенный</string>
+    <string name="remote_untrusted">Нет доверия</string>
 </resources>

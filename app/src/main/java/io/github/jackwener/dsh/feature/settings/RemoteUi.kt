@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.settings
 
 import io.github.jackwener.dsh.core.designsystem.rememberFeedback
+import io.github.jackwener.dsh.core.designsystem.switchChange
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,6 +43,8 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DCheckbox
+import io.github.jackwener.dsh.core.designsystem.NamedSwitch
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
@@ -101,6 +104,7 @@ data class RemoteDraft(
     val password: String, val privateKey: String, val passphrase: String,
     val workdir: String, val command: String, val provider: String, val model: String, val shareApiKey: Boolean, val env: String,
     val hostKey: String?, val hostKeyFingerprint: String?,
+    val coopTrusted: Boolean,
 )
 
 @HiltViewModel
@@ -115,9 +119,13 @@ class RemoteViewModel @Inject constructor(
     val states: StateFlow<Map<String, RemoteState>> = remotes.states
 
     fun newId() = store.newId()
-    internal suspend fun pair(code: RemotePairing): String {
+    internal suspend fun knownComputer(codes: List<RemotePairing>) =
+        store.all().filter { h -> codes.any { it.matches(h) } }.minByOrNull { it.coopTrusted }
+    internal suspend fun pair(code: RemotePairing, trustNew: Boolean, known: RemoteHost?): String {
         val existing = store.all().firstOrNull(code::matches)
-        val (host, secrets) = code.exchange(existing?.id ?: newId(), existing, existing?.let { store.secret(it, RemoteHost.Secret.Password) })
+        val (paired, secrets) = code.exchange(existing?.id ?: newId(), existing, existing?.let { store.secret(it, RemoteHost.Secret.Password) })
+        val prior = if (paired.deviceGroup.isNotBlank()) known ?: existing else existing
+        val host = paired.copy(coopTrusted = prior?.coopTrusted ?: trustNew, coopIdentity = prior?.peerIdentity.orEmpty())
         if (host == existing && secrets.password == null && secrets.relay == null) return host.id
         if (existing != null) {
             if (existing.filesOnly) remotes.lanFiles.forgetHost(existing.id) else sessions.stopRemote(existing.id)
@@ -132,13 +140,13 @@ class RemoteViewModel @Inject constructor(
             if (state is RemoteState.Connecting || state is RemoteState.Connected && state.relayed) disconnect(id)
         }
     }
-    internal suspend fun pairWeb(invite: WebInvite): String {
+    internal suspend fun pairWeb(invite: WebInvite, trustNew: Boolean): String {
         val address = invite.root.toString()
         val web = DshWeb.pair(invite)
         try {
             val existing = store.all().firstOrNull { it.webHost && it.webRoot == address }
             val host = existing ?: RemoteHost(newId(), "DSH Web · " + address.substringAfter("://").removeSuffix("/"),
-                invite.root.host, invite.root.port, user = "", shareApiKey = false, kind = RemoteKind.DshWeb, webRoot = address)
+                invite.root.host, invite.root.port, user = "", shareApiKey = false, kind = RemoteKind.DshWeb, webRoot = address, coopTrusted = trustNew)
             if (existing != null) remotes.reset(existing.id)
             store.saveWeb(host, web)
             return host.id
@@ -146,6 +154,7 @@ class RemoteViewModel @Inject constructor(
     }
     fun reconnectWeb(id: String) { remotes.engine(id).connect() }
     fun disconnect(id: String) { remotes.disconnect(id) }
+    fun trust(host: RemoteHost, enabled: Boolean) = viewModelScope.launch { store.setCoopTrusted(host.id, enabled) }
     fun keepAlive(host: RemoteHost, enabled: Boolean) = viewModelScope.launch {
         store.setKeepAlive(host.id, enabled)
         remotes.existing(host.id)?.backgroundMode(enabled)
@@ -170,6 +179,7 @@ class RemoteViewModel @Inject constructor(
         auth = d.auth, workdir = d.workdir.trim(), dshCommand = d.command.trim().ifBlank { RemoteHost.DEFAULT_COMMAND },
         provider = d.provider.trim().ifBlank { RemoteHost.DEFAULT_PROVIDER }, model = d.model.trim().ifBlank { DEFAULT_DEEPSEEK_MODEL },
         shareApiKey = d.shareApiKey, hostKey = d.hostKey, hostKeyFingerprint = d.hostKeyFingerprint,
+        coopTrusted = d.coopTrusted,
     )
 
     fun sshTarget(id: String, d: RemoteDraft, existing: RemoteHost?): SshTarget {
@@ -211,7 +221,7 @@ class RemoteViewModel @Inject constructor(
         val draftHost = host(id, d)
         val sameTarget = existing != null && existing.host == draftHost.host && existing.port == draftHost.port && existing.user == draftHost.user
         val h = if (sameTarget && existing != null) draftHost.copy(kind = existing.displayKind, keepAlive = existing.keepAlive,
-            deviceGroup = existing.deviceGroup, relayEnabled = existing.relayEnabled,
+            deviceGroup = existing.deviceGroup, relayEnabled = existing.relayEnabled, coopIdentity = existing.coopIdentity,
             lastProject = existing.lastProject.takeIf { existing.workdir == draftHost.workdir }.orEmpty()) else draftHost
         store.save(h, RemoteSecrets(
             password = if (d.auth == RemoteAuth.Password) d.password.ifEmpty { null } else "",
@@ -272,7 +282,7 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
     }
     var registering by rememberSaveable { mutableStateOf(false) }
     val computers = hosts.filter { it.desktopBridge || it.filesOnly }
-        .groupBy { it.deviceGroup.takeIf(String::isNotBlank)?.let { group -> "group:$group" } ?: "host:${it.id}" }
+        .groupBy { it.computerKey }
     computers.forEach { (key, services) ->
         androidx.compose.runtime.key(key) {
             RemoteComputerCard(vm, services, workspace, states, onSwitchWorkspace, onHost) { registering = true }
@@ -319,6 +329,7 @@ private fun PairDesktopRow(
     vm: RemoteViewModel, divider: Boolean, webHost: RemoteHost? = null, registering: Boolean = false,
     report: (String, Boolean) -> Unit = { _, _ -> }, onSwitch: (String) -> Unit,
 ) {
+    var trustNew by rememberSaveable { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     val feedback = rememberFeedback()
     val context = LocalContext.current
@@ -331,9 +342,10 @@ private fun PairDesktopRow(
             val paired = mutableListOf<Pair<RemotePairing, String>>()
             val failed = mutableListOf<Pair<String, String>>()
             try {
+                val known = vm.knownComputer(codes)
                 for (code in codes) {
                     try {
-                        paired += code to vm.pair(code)
+                        paired += code to vm.pair(code, trustNew, known)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -424,6 +436,7 @@ private fun PairDesktopRow(
             val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull().orEmpty()
             connect(text)
         }))
+    if (webHost == null) HostTrustCheck(trustNew, pairing == null, newHost = true) { trustNew = it }
     pending?.let { invite ->
         DDialog({ pending = null }, stringResource(R.string.remote_web_connect), buttons = {
             DButton(stringResource(R.string.cancel), { pending = null }, variant = BtnVariant.Outline)
@@ -431,7 +444,7 @@ private fun PairDesktopRow(
                 if (pending === invite && pairing == null) {
                     pending = null
                     pairing = scope.launch {
-                        try { onSwitch(vm.pairWeb(invite)) }
+                        try { onSwitch(vm.pairWeb(invite, trustNew)) }
                         catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             error = context.getString(when {
@@ -449,6 +462,23 @@ private fun PairDesktopRow(
             Text(stringResource(R.string.remote_web_secret), style = DshType.xs13)
         }
     }
+}
+
+@Composable
+internal fun HostTrustCheck(checked: Boolean, enabled: Boolean = true, newHost: Boolean = false, change: (Boolean) -> Unit) {
+    val label = stringResource(if (newHost) R.string.remote_trust_new else R.string.remote_coop_trust)
+    val toggle = switchChange(checked, change, label)
+    SettingsRow(label, onClick = if (enabled) ({ toggle(!checked) }) else null, divider = newHost,
+        trailing = { DCheckbox(checked, null, enabled = enabled) })
+}
+
+@Composable
+internal fun RemoteHost.trustLabel() = stringResource(if (coopTrusted) R.string.remote_trusted else R.string.remote_untrusted)
+
+@Composable
+internal fun HostTrustSwitch(host: RemoteHost, vm: RemoteViewModel) {
+    val label = stringResource(R.string.remote_coop_trust) + " · " + host.displayName
+    NamedSwitch(label, host.coopTrusted) { vm.trust(host, it) }
 }
 
 internal fun readPairingImage(bytes: ByteArray): String? {
@@ -511,6 +541,11 @@ internal val RemoteHost.remoteIcon: Int get() = when (displayKind) {
 
 @Composable
 internal fun RemoteHost.remoteSummary(state: RemoteState): String {
+    return trustLabel() + " · " + connectionSummary(state)
+}
+
+@Composable
+private fun RemoteHost.connectionSummary(state: RemoteState): String {
     if (webHost) return when {
         state is RemoteState.Failed && state.error.kind == RemoteException.Kind.Auth -> stringResource(R.string.remote_web_pair_again)
         state is RemoteState.Failed && state.error.kind == RemoteException.Kind.Initialize -> stringResource(R.string.remote_web_pair_failed)
@@ -566,6 +601,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         SettingsGroupTitle(existing.displayName)
         SettingsCard {
             SettingsRow(existing.endpoint, existing.remoteSummary(state), divider = false, trailing = { RemoteStateDot(state) })
+            SettingsRow(stringResource(R.string.remote_coop_trust)) { HostTrustSwitch(existing, vm) }
             SettingsRow(stringResource(when (state) {
                 RemoteState.Connecting -> R.string.remote_cancel_connect
                 is RemoteState.Connected -> R.string.remote_disconnect
@@ -591,6 +627,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
                 existing.workspaceTools -> "电脑工具"
                 else -> "局域网文件"
             }, existing.endpoint, divider = false)
+            SettingsRow(stringResource(R.string.remote_coop_trust)) { HostTrustSwitch(existing, vm) }
         }
         Text(if (existing.coopOnly) "在本机对话右侧栏打开「子代理 → 跨设备协作」，选择这台电脑。"
             else "在本机对话右侧栏选择这台电脑。换网后地址变化，可重新扫码。", style = DshType.s14, color = c.labelSecondary)
@@ -643,7 +680,8 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         val same = existing != null && RemoteAddress.normalize(h) == RemoteAddress.normalize(existing.host) && p == existing.port.toString()
         hostKey = existing?.hostKey?.takeIf { same }; fingerprint = existing?.hostKeyFingerprint?.takeIf { same }
     }
-    val draft = { RemoteDraft(name, host, port, user, auth, password, privateKey, passphrase, workdir, command, provider, model, share, env, hostKey, fingerprint) }
+    var trustNew by rememberSaveable { mutableStateOf(true) }
+    val draft = { RemoteDraft(name, host, port, user, auth, password, privateKey, passphrase, workdir, command, provider, model, share, env, hostKey, fingerprint, existing?.coopTrusted ?: trustNew) }
     val problem = vm.invalid(draft(), existing)
     val runTest = {
         val submitted = draft()
@@ -746,6 +784,10 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     SettingsGroupTitle(stringResource(R.string.remote_hostkey))
     SettingsCard {
         SettingsRow(fingerprint ?: stringResource(R.string.remote_hostkey_none), stringResource(if (fingerprint != null) R.string.remote_hostkey_desc else R.string.remote_hostkey_none_desc), divider = false)
+    }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        if (existing == null) HostTrustCheck(trustNew) { trustNew = it }
+        else SettingsRow(stringResource(R.string.remote_coop_trust), divider = false) { HostTrustSwitch(existing, vm) }
     }
     problem?.let { Text(stringResource(it), Modifier.padding(start = 4.dp, top = 8.dp), style = DshType.xs13, color = c.labelSecondary) }
     FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

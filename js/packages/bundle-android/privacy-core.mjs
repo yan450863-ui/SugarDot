@@ -21,12 +21,28 @@ const builtinRules = [
   { kind: 'TOKEN', expression: /\bBearer[ \t]+([A-Za-z0-9._~+\/-]{8,}={0,2})/gi, group: 1 },
   { kind: 'PASSWORD', expression: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:([^\s/@]+)@/gi, group: 1 },
   { kind: 'SECRET', expression: new RegExp(fieldStart + '(?:"((?:\\\\.|[^"\\\\\\r\\n])+)"|\'((?:\\\\.|[^\'\\\\\\r\\n])+)\')', 'gi'), group: [1, 2] },
-  { kind: 'SECRET', expression: new RegExp(fieldStart + '([^\\s"\'`,;<>]+)', 'gi'), group: 1 },
+  { kind: 'SECRET', expression: new RegExp(fieldStart + '([^\\s"\'`,;<>，。；！？、]+)', 'gi'), group: 1 },
 ]
+const labelSeparator = /["']?[ \t　]*(?:[:：=]|是|为)?[ \t　]*["']?/.source
+const code = /(?:验证码|校验码|动态码|短信码|一次性密码|\botp\b|\bverification[ _-]*code\b)/.source
+builtinRules.push({ kind: 'SECRET', group: 1, expression: new RegExp(code + labelSeparator + /(?:#\s*)?(\d{4,8}|\d{3}[ -]\d{3})(?!\w)/.source, 'gi') })
+
+const idLabel = /(?:订单号?|编号|工单号?|运单号|流水号|快递单号|金额|数量|版本号?|价格|\b(?:order|user)[_ -]?id\b|\b(?:id|uid|order)\b)["']?\s*(?:是|为|[:：=#])?\s*["']?$/i
+function ordinaryNumber(text, start, length) {
+  const before = text.slice(Math.max(0, start - 48), start)
+  const after = text.slice(start + length)
+  return idLabel.test(before) || /(?:\d\.|[¥￥$€£]\s*)$/.test(before) || /^\s*(?:元|件|个|次|条|万|亿|%|\.\d)/.test(after)
+    || /(?:"\s*:|\[|,)\s*$/.test(before) && /^\s*[,}\]]/.test(after)
+}
+
+const address = /([\p{Script=Han}A-Za-z0-9-]{2,48}(?:路|街|巷|弄|村|小区|大道)[\p{Script=Han}A-Za-z0-9-]{1,26}(?:号|栋|幢|楼|室|单元|层))/.source
 const personalRules = [
   { kind: 'EMAIL', expression: /(?<![A-Za-z0-9.!#$%&'*+/=?^_`{|}~-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}(?![A-Za-z0-9.-])/g,
     valid: value => !/(?:@|\.)(?:example\.(?:com|org|net)|test|invalid|localhost)$/i.test(value) },
-  { kind: 'PHONE', expression: /(?<![\dA-Za-z])(?:\+86[ -]?)?1[3-9]\d{9}(?![\dA-Za-z])/g },
+  { kind: 'PHONE', expression: /(?<![\dA-Za-z])(?:\+86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?![\dA-Za-z])/g },
+  { kind: 'ADDRESS', level: 2, group: 1, expression: new RegExp('(?:地址|住址|收货地)' + labelSeparator + address, 'gu') },
+  { kind: 'ACCOUNT', level: 2, group: 1, expression: new RegExp('(?:账号|帐号|账户|微信号|QQ号)' + labelSeparator + /([A-Za-z0-9][\w.-]{4,31})(?![\w.@-])/.source, 'g'), valid: value => /\d/.test(value) },
+  { kind: 'ADDRESS', level: 3, group: 1, expression: new RegExp(/(?:住在|住址在|寄到|送到|家在)[ \t]*/.source + address, 'gu') },
   { kind: 'IDENTITY', expression: /(?<![\dA-Za-z])[1-9]\d{16}[\dXx](?![\dA-Za-z])/g, valid: validIdentity },
   { kind: 'CARD', expression: /(?<![\dA-Za-z])(?:\d[ -]?){12,18}\d(?![\dA-Za-z])/g, valid: validCard },
 ]
@@ -52,7 +68,7 @@ function validIdentity(value) {
 
 function validCard(value) {
   const digits = value.replace(/[ -]/g, '')
-  if (digits.length < 13 || digits.length > 19 || /^(\d)\1+$/.test(digits)) return false
+  if (!/^[3-6]\d{14,18}$/.test(digits) || /^(\d)\1+$/.test(digits)) return false
   let sum = 0
   for (let index = 0; index < digits.length; index++) {
     const digit = Number(digits[digits.length - 1 - index])
@@ -77,7 +93,7 @@ function meaningfulSecret(value) {
 
 function settings(options) {
   if (options === null || typeof options !== 'object') throw new PrivacyMaskError('Invalid privacy settings', 'PRIVACY_MASK_CONFIG')
-  const result = { enabled: true, secrets: true, personal: false, words: [], ...options }
+  const result = { enabled: true, secrets: true, personal: false, protectionLevel: 2, words: [], ...options }
   if (!Array.isArray(result.words) || result.words.length > 64 || result.words.some(word => typeof word !== 'string' || word.length < 2 || word.length > 256)) {
     throw new PrivacyMaskError('Invalid privacy words', 'PRIVACY_MASK_CONFIG')
   }
@@ -142,22 +158,27 @@ export function createVault(seed, limits = {}) {
     }
     for (const part of uncoveredParts(text)) {
       for (const [value, entry] of placeholders) {
-        if (!knownAllowed(entry, options, value)) continue
+        // Numeric codes need a fresh cue. Rules reuse their token when they match again.
+        if (!knownAllowed(entry, options, value) || entry.kind === 'PERSON' || /^[\d .-]+[Xx]?$/.test(value)) continue
         let position = part.text.indexOf(value)
         while (position !== -1) {
-          addSpan({ start: part.offset + position, end: part.offset + position + value.length, token: entry.token })
+          if (entry.kind !== 'PHONE' || !ordinaryNumber(part.text, position, value.length)) {
+            addSpan({ start: part.offset + position, end: part.offset + position + value.length, token: entry.token })
+          }
           position = part.text.indexOf(value, position + value.length)
         }
       }
       if (knownOnly) continue
       const rules = [...options.secrets ? builtinRules : [], ...options.personal ? personalRules : []]
       for (const rule of rules) {
+        if (rule.level > options.protectionLevel) continue
         for (const match of part.text.matchAll(rule.expression)) {
           const groups = Array.isArray(rule.group) ? rule.group : [rule.group ?? 0]
           const group = groups.find(index => match[index] !== undefined)
           const value = match[group]
           if (!value || rule.valid && !rule.valid(value) || isPlaceholder(value) || rule.kind === 'SECRET' && !meaningfulSecret(value)) continue
           const local = match.index + (group === 0 ? 0 : match[0].lastIndexOf(value))
+          if (['PHONE', 'IDENTITY', 'CARD', 'ACCOUNT'].includes(rule.kind) && ordinaryNumber(part.text, local, value.length)) continue
           addSpan({ start: part.offset + local, end: part.offset + local + value.length, value, kind: rule.kind, category: options.personal && personalRules.includes(rule) ? 'personal' : 'secrets' })
         }
       }
@@ -280,7 +301,9 @@ export function createVault(seed, limits = {}) {
     },
     maskJSONWithCount(value, options = {}) {
       const tally = { maskedValues: 0 }
-      return { masked: maskJSON(value, options, tally), maskedValues: tally.maskedValues }
+      const before = values.size
+      const masked = maskJSON(value, options, tally)
+      return { masked, maskedValues: tally.maskedValues, reused: tally.maskedValues - (values.size - before) }
     },
     restoreJSON(value) { return walkJSON(value, settings({}), true) },
     rememberSecret(value) { checkText(value); return put(value) },

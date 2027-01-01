@@ -42,7 +42,15 @@ data class RemoteHost(
     val keepAlive: Boolean = false,
     val deviceGroup: String = "",
     val relayEnabled: Boolean = true,
+    val coopTrusted: Boolean = true,
+    val coopIdentity: String = "",
 ) {
+    val computerKey: String get() = if (deviceGroup.isBlank()) "host:$id" else "group:$deviceGroup"
+    internal val peerIdentity get() = coopIdentity.ifEmpty {
+        if (deviceGroup.isNotBlank()) computerKey else hostKeyFingerprint ?: computerKey
+    }
+    internal fun peerScope(room: String) = if (coopTrusted) "host:$peerIdentity" else "room:$room"
+
     val webHost: Boolean get() = kind == RemoteKind.DshWeb
     val displayKind: RemoteKind get() = when {
         kind != RemoteKind.Ssh -> kind

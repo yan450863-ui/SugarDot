@@ -22,6 +22,11 @@ private val Context.remoteStore by preferencesDataStore("remote_hosts")
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 private val hostList = ListSerializer(RemoteHost.serializer())
 
+internal fun List<RemoteHost>.withCoopTrust(id: String, enabled: Boolean): List<RemoteHost> {
+    val key = firstOrNull { it.id == id }?.computerKey ?: return this
+    return map { if (it.computerKey == key) it.copy(coopTrusted = enabled) else it }
+}
+
 /** The secrets of one host entry, as edited (null = unchanged when saving). */
 data class RemoteSecrets(val password: String? = null, val privateKey: String? = null, val passphrase: String? = null, val env: String? = null, val relay: String? = null)
 
@@ -87,8 +92,14 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         val project = cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').take(80)
         if (project.isBlank() || project == host.lastProject) return
         context.remoteStore.edit { prefs ->
-            val updated = decode(prefs[K.hosts]).map { if (it == host) it.copy(lastProject = project) else it }
+            val updated = decode(prefs[K.hosts]).map { if (it.copy(coopTrusted = host.coopTrusted) == host) it.copy(lastProject = project) else it }
             prefs[K.hosts] = json.encodeToString(hostList, updated)
+        }
+    }
+
+    internal suspend fun setCoopTrusted(id: String, enabled: Boolean) {
+        context.remoteStore.edit { prefs ->
+            prefs[K.hosts] = json.encodeToString(hostList, decode(prefs[K.hosts]).withCoopTrust(id, enabled))
         }
     }
 

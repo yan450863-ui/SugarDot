@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/middleware"
 	"github.com/yetone/magpie/internal/netproxy"
@@ -152,6 +153,9 @@ func run() error {
 	}
 	defer listener.Close()
 	core := gateway.New()
+	// The mapping cache is optional. Never expose its contents or errors to callers.
+	_ = redact.OpenPeerStore(filepath.Join(settings.Dir(), "peer-mappings.enc"), key)
+	_ = redact.SavePeers() // purge expired mappings after downtime
 	server := &http.Server{
 		Handler:           surface(cfg, core.Handler(), http.HandlerFunc(core.MobileSearch), core),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -191,6 +195,7 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	}
 	manage := func(pattern string, handler http.HandlerFunc) { locked(pattern, &edits, handler) }
 	manage("GET /android/settings", mobileSettings)
+	mux.Handle("POST /android/privacy/peer", authenticated(cfg.Management, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(mobilePeerPrivacy))))
 	mux.Handle("POST /android/privacy/scan", authenticated(cfg.Model, withMobileImagePrivacy(cfg.PrivacyConfig, http.HandlerFunc(mobilePrivacyScan))))
 	manage("POST /android/function", saveFunction)
 	manage("POST /android/settings", updatePreferences)
@@ -250,6 +255,31 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	return mux
 }
 
+var peerScopePattern = lazyre.New(`^(host|room):[A-Za-z0-9:+/_-]{1,123}$`)
+
+func mobilePeerPrivacy(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Scope string `json:"scope"`
+		Text  string `json:"text"`
+		Reply bool   `json:"reply"`
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if !peerScopePattern.MatchString(in.Scope) {
+		http.Error(w, "invalid peer scope", http.StatusBadRequest)
+		return
+	}
+	text, err := masking.PeerText(r.Context(), in.Scope, in.Text, in.Reply)
+	if err != nil {
+		http.Error(w, "peer privacy check failed", http.StatusServiceUnavailable)
+		return
+	}
+	_ = redact.SavePeers()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"text": text})
+}
+
 func mobilePrivacyScan(w http.ResponseWriter, r *http.Request) {
 	const maxPrivacyScanBytes = 8 * 1024 * 1024
 	const maxPrivacyScanTexts = 4096
@@ -276,24 +306,23 @@ func mobilePrivacyScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	minimum := pii.Threshold(settings.Shared().RedactModelScore, model)
-	if len(found) != len(request.Texts) {
+	spans := imageSpans(request.Texts, found, minimum)
+	if spans == nil {
 		http.Error(w, "incomplete local privacy scan", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"spans": imageSpans(found, minimum)})
+	_ = json.NewEncoder(w).Encode(map[string]any{"spans": spans})
 }
 
 // Keep every UTF-8 byte range. A clean line must encode as [] rather than null.
-func imageSpans(found [][]redact.Found, minimum float64) [][][2]int {
+func imageSpans(texts []string, found [][]redact.Found, minimum float64) [][][2]int {
+	if len(found) != len(texts) {
+		return nil
+	}
 	result := make([][][2]int, len(found))
 	for i, hits := range found {
-		result[i] = make([][2]int, 0, len(hits))
-		for _, hit := range hits {
-			if hit.Score >= minimum && hit.End > hit.Start {
-				result[i] = append(result[i], [2]int{hit.Start, hit.End})
-			}
-		}
+		result[i] = redact.ImageRanges(texts[i], hits, minimum)
 	}
 	return result
 }

@@ -27,11 +27,30 @@ function environmentConfig() {
 function validateConfig(value) {
   if (!value || typeof value !== 'object' || typeof value.enabled !== 'boolean' ||
       (value.personal !== undefined && typeof value.personal !== 'boolean') ||
+      (value.protectionLevel !== undefined && ![1, 2, 3].includes(value.protectionLevel)) ||
       (value.words !== undefined && (!Array.isArray(value.words) || value.words.length > 64 ||
         value.words.some(word => typeof word !== 'string' || word.length < 3 || word.length > 256)))) {
     throw new PrivacyTransportError('PRIVACY_CONFIG', '隐私保护配置无效，请重新保存隐私设置。')
   }
-  return { enabled: value.enabled, secrets: true, personal: value.personal === true, words: value.words ?? [] }
+  return { enabled: value.enabled, secrets: true, personal: value.personal === true,
+    protectionLevel: value.protectionLevel ?? 2, words: value.words ?? [] }
+}
+
+function gatewayMetrics(header) {
+  if (!header || !/^(?:\d{1,16} ){5}[012]$/.test(header)) return
+  const fields = header.split(' ').map(Number)
+  const [micros, tokens, reused, lookups, hits, model] = fields
+  if (fields.every(Number.isSafeInteger) && reused <= tokens && hits <= lookups) {
+    return { micros, tokens, reused, lookups, hits, model }
+  }
+}
+
+function stripPrivacyHeaders(response) {
+  if (!response.headers.has('x-dsh-local-privacy') && !response.headers.has('x-dsh-privacy-metrics')) return response
+  const headers = new Headers(response.headers)
+  headers.delete('x-dsh-local-privacy')
+  headers.delete('x-dsh-privacy-metrics')
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
 function abortIfNeeded(signal) {
@@ -360,20 +379,20 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
       init = { ...init, redirect: 'error' }
     }
     if (isMagpieModelUrl(endpoint)) {
-      if (!/\/v1\/(?:chat\/completions|messages|responses)$/.test(endpoint)) return localModelFetch(input, init)
+      if (!/\/v1\/(?:chat\/completions|messages|responses)$/.test(endpoint)) return stripPrivacyHeaders(await localModelFetch(input, init))
       const transaction = options.trackStatistics === false ? undefined : statistics.begin(options)
       let response
       try { response = await localModelFetch(input, init) }
       catch (error) { transaction?.finish({ ok: false }); throw error }
       const result = response.headers.get('x-dsh-local-privacy')
-      response.headers.delete('x-dsh-local-privacy')
+      const metrics = gatewayMetrics(response.headers.get('x-dsh-privacy-metrics'))
       if (!response.ok) transaction?.finish({ ok: false })
       else if (result === 'disabled') transaction?.finish({ ok: true, enabled: false })
       else if (result !== null && /^(0|[1-9]\d{0,8})$/.test(result)) {
-        transaction?.finish({ ok: true, enabled: true, maskedValues: Number(result) })
+        transaction?.finish({ ok: true, enabled: true, maskedValues: Number(result), metrics })
       }
       // No report (e.g. older gateways) is not evidence of a zero-hit check.
-      return response
+      return stripPrivacyHeaders(response)
     }
     if (!officialDeepSeek && process.env.DSH_MAGPIE_ONLY === '1' && options.providerId && !options.kind) {
       throw new PrivacyTransportError('MODEL_SERVICE_REQUIRED', 'The selected model must use the built-in model service')
@@ -408,7 +427,9 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
         if (text !== undefined && text !== '') {
           const payload = JSON.parse(text)
           registerCredentials(vault, input, init, payload, options.providerSecrets)
-          const { masked, maskedValues } = vault.maskJSONWithCount(payload, config)
+          const start = performance.now()
+          const { masked, maskedValues, reused } = vault.maskJSONWithCount(payload, config)
+          outcome.metrics = { micros: Math.round((performance.now() - start) * 1000), tokens: maskedValues, reused }
           outgoing = { ...init, body: JSON.stringify(masked) }
           outcome.maskedValues = maskedValues
           if (input instanceof Request && init?.headers === undefined) outgoing.headers = input.headers
@@ -451,6 +472,7 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
       throw new PrivacyTransportError('PRIVACY_NETWORK', '受保护请求连接失败，请检查模型或搜索服务。')
     }
     outcome.ok = response.ok
+    response = stripPrivacyHeaders(response)
     // Image responses are binary or structured file references, not conversational text.
     return vault && options.restoreResponse !== false ? wrapResponse(response, vault, signal) : response
   }
