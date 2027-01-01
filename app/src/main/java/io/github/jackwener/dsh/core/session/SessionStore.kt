@@ -341,8 +341,7 @@ class SessionStore @Inject constructor(
         val row = dao.get(id) ?: return null
         val live = states[id]?.value ?: return null
         if (!live.running || row.parentId != null || row.hostId != null || row.ruleId != null || ruleIdOfSession(id) != null) return null
-        val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return null
-        return textOf(user.data["content"]).takeUnless { it.startsWith(APP_PROMPT_PREFIX) }
+        return live.events.notebookPromptText()
     }
 
     internal val fastRoutes = ConcurrentHashMap<String, Pair<String, String>>()

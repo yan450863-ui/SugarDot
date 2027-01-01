@@ -3,10 +3,26 @@ package io.github.jackwener.dsh.core.session
 import io.github.jackwener.dsh.core.model.PermissionPreset.*
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.PUBLIC_FEEDBACK_TOOL
+import io.github.jackwener.dsh.core.engine.RpcJson
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class ApprovalPolicyTest {
+    @Test fun notebookPromptSkipsAnInternalContinuationAfterTheUserMessage() {
+        fun event(seq: Long, text: String) = LoggedEvent(seq, "user/message", seq, RpcJson.parseToJsonElement(
+            "{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"$text\"}]}"
+        ) as JsonObject)
+        assertEquals("打开微信", listOf(event(1, "打开微信"), event(2, "[DSH] 继续任务")).notebookPromptText())
+    }
+
+    @Test fun notebookPromptDoesNotTreatAnInternalOnlyHistoryAsUserWork() {
+        val event = LoggedEvent(1, "user/message", 1, RpcJson.parseToJsonElement(
+            "{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"[DSH] 继续任务\"}]}"
+        ) as JsonObject)
+        assertNull(listOf(event).notebookPromptText())
+    }
+
     @Test fun extensionChangesArePerActionAndRemovalAlwaysAsks() {
         val tool = "extension_manage"
         assertEquals(false, automaticToolApproval(ReadOnly, tool, Risk.write))
