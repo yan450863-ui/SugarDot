@@ -11,7 +11,6 @@
     <string name="work_elapsed">Turn time</string>
     <string name="work_wait_first">Waiting for first response</string>
     <string name="work_returning">Receiving reply</string>
-    <string name="work_blocked">Blocked</string>
     <string name="work_retry_wait">Retry pending</string>
     <string name="work_retrying">Retrying</string>
     <string name="work_disconnected">Disconnected</string>

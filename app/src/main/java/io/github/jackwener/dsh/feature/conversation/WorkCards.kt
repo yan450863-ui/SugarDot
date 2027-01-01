@@ -218,11 +218,7 @@ internal fun WorkRouteOverview(provider: String?, status: Int, progress: RoutePr
         if (!detail) DIcon(R.drawable.dsw_chevron_down_outline, Modifier.rotate(-90f), size = 12.dp, tint = workMuted)
     }
     if (progress != null) {
-        val phase = when {
-            !blocked -> stringResource(progress.label)
-            progress.label == R.string.work_request_failed && progress.httpStatus == null -> stringResource(progress.label)
-            else -> stringResource(R.string.work_blocked) + " · " + routeReason(progress.label, progress.httpStatus)
-        }
+        val phase = if (blocked) routeReason(progress.label, progress.httpStatus) else stringResource(progress.label)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.animation.Crossfade(phase, Modifier.weight(1f),
