@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.jackwener.dsh.linux.standalone",
+      "sha256_cert_fingerprints": [
+        "77:33:D5:DC:51:94:9B:A5:6F:B4:98:1B:C4:93:DA:BF:FB:E2:04:34:50:11:3B:34:D1:9C:2B:A9:4A:93:39:10"
+      ]
+    }
+  }
+]

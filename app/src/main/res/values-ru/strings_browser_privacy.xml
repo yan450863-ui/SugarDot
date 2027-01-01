@@ -3,5 +3,9 @@
     <string name="privacy_browser_shared">Общий вход на сайты для всех чатов</string>
     <string name="privacy_browser_separate">Отдельный вход для каждого чата</string>
     <string name="privacy_webview_update">Обновите Android System WebView, чтобы изменить эту настройку.</string>
-    <string name="privacy_repository_access">Доступ к репозиториям GitHub</string>
+    <string name="privacy_repository_access">Аккаунты и доступ</string>
+    <string name="browser_engine">Движок браузера</string>
+    <string name="browser_light">Встроенный</string>
+    <string name="browser_gecko">Jian GeckoView</string>
+    <string name="browser_gecko_unavailable">Браузер Jian недоступен. Проверьте подключение или смените движок.</string>
 </resources>

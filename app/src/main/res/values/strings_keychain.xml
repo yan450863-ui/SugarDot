@@ -1,7 +1,7 @@
 <resources>
-    <string name="kc_title">本机钥匙串</string>
+    <string name="kc_title">密码与密钥</string>
     <string name="kc_notice">用系统锁屏验证后查看。仅保存在这台设备，不同步、不自动登录。离开页面或 90 秒后上锁，未保存的修改会丢失。卸载、清除数据或重置锁屏可能导致凭据无法恢复。</string>
-    <string name="kc_locked">钥匙串已锁定</string>
+    <string name="kc_locked">已锁定</string>
     <string name="kc_screen_lock">请先在系统设置中配置安全锁屏。</string>
     <string name="kc_unlock">验证并解锁</string>
     <string name="kc_lock">锁定</string>

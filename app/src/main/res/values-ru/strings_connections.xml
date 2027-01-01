@@ -5,14 +5,14 @@
     <string name="conn_sites">Данные общих сайтов</string>
     <string name="conn_jian">Браузер Jian</string>
     <string name="conn_space">Для повторного входа выберите то же пространство. Профили раздельны.</string>
-    <string name="conn_repo">Репозитории и релизы</string>
+    <string name="conn_repo">GitHub</string>
     <string name="conn_missing">Нет подключения</string>
     <string name="conn_expired">Войдите снова</string>
-    <string name="conn_saved">Сохранено · проверка при использовании</string>
+    <string name="conn_saved">Подключено</string>
     <string name="conn_connected">Подключено</string>
     <string name="conn_unknown">Не проверено</string>
-    <string name="conn_unconfigured">Доступ через локальные данные CLI</string>
-    <string name="conn_login">Войти или сменить аккаунт</string>
+    <string name="conn_unconfigured">Вход через сайт не настроен</string>
+    <string name="conn_login">Войти в GitHub</string>
     <string name="conn_issue_scope">Общий доступ для локальных чатов с продлением по мере необходимости. Загрузки требуют подтверждения.</string>
     <string name="conn_verify">Проверить подключение</string>
     <string name="conn_forget">Отключить на устройстве</string>
@@ -23,13 +23,13 @@
     <string name="conn_manage">Управление подключениями</string>
     <string name="conn_off">Отключено</string>
     <string name="conn_read">Только чтение устройств и сеансов. Каждый вызов требует подтверждения.</string>
-    <string name="conn_wait">Ожидание разрешения или проверки</string>
+    <string name="conn_wait">Подключение…</string>
     <string name="conn_error">Проверьте подключение к сети и сервису.</string>
     <string name="conn_manual">Сохранённые данные</string>
     <string name="conn_manual_note">Пароли и токены CLI · Разблокируйте для управления, без автовхода</string>
-    <string name="conn_open">Открыть связку ключей</string>
+    <string name="conn_open">Подключить GitHub</string>
     <string name="conn_continue">Задача продолжится после входа. Загрузка требует отдельного подтверждения.</string>
-    <string name="conn_choose">Выбрать данные GitHub CLI</string>
+    <string name="conn_choose">Использовать токен</string>
     <string name="conn_choose_hint">Разблокируйте и выберите токен GitHub с точными правами для локальных чатов.</string>
     <string name="conn_grant">Разрешить чатам использовать %1$s · %2$s?\n\nЧтение разрешённых репозиториев, задач, PR и релизов. Каждая загрузка требует подтверждения. До 8 часов, отключения или завершения процесса.</string>
     <string name="conn_use">Разрешить локальным чатам</string>
@@ -37,4 +37,9 @@
     <string name="conn_upload">Загрузить в релиз GitHub</string>
     <string name="conn_upload_once">Загрузить один раз</string>
     <string name="conn_upload_summary">Аккаунт %1$s\nРепозиторий %2$s\nТег %3$s\nФайл %4$s\nРазмер %5$d байт\nSHA-256 %6$s\n\nФайл увидят все, кому доступен этот релиз.</string>
+    <string name="conn_switch">Сменить аккаунт</string>
+    <string name="conn_other">Другие способы входа</string>
+    <string name="conn_code">Войти по коду устройства</string>
+    <string name="conn_cancelled">Вход отменён</string>
+    <string name="conn_repos">Доступ к репозиториям</string>
 </resources>

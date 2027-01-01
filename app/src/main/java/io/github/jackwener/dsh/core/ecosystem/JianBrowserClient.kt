@@ -35,12 +35,43 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.json.JSONArray
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 @Singleton
 class JianBrowserClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val access: MultiAppAccess,
 ) {
+    val linked = access.enabled
+    private val prefs = context.getSharedPreferences(MultiAppAccess.PREFERENCES, Context.MODE_PRIVATE)
+    private val preferred = MutableStateFlow(prefs.getBoolean("gecko", false))
+    val gecko = preferred.asStateFlow()
+    internal fun setGecko(value: Boolean) {
+        prefs.edit().putBoolean("gecko", value).apply()
+        preferred.value = value
+    }
+    internal suspend fun supportsView() = android.os.Build.VERSION.SDK_INT >= 30 && linked.value && try {
+        capabilitySupport("browser.view.v1", JIAN_SPACES, "browser.automation.v1") == true
+    } catch (_: BrowserFailure) { false }
+
+    internal suspend fun defaultGecko(): Boolean = gecko.value && supportsView()
+
+    internal data class Preview(val task: JianBrowserTask, val token: String?, val url: String, val builtIn: Boolean = false)
+    private val active = MutableStateFlow<Map<String, Preview>>(emptyMap())
+    internal val previews = active.asStateFlow()
+    private fun removePreview(owner: String) = active.update { map -> map.filterValues { it.task.owner != owner } }
+    internal fun showBuiltIn(sessionId: String, task: JianBrowserTask) {
+        active.update { it + (sessionId to Preview(task, null, "", builtIn = true)) }
+    }
+    internal suspend fun closePreview(preview: Preview) {
+        if (preview.builtIn) return
+        if (active.value.values.none { it === preview }) return
+        preview.task.finish()
+        revoke(preview.task.owner)
+    }
+
     private data class Control(val token: String, val deadline: Long, val existing: Boolean = false, val space: JianSpace? = null,
         val snapshot: String = "", val targets: List<String> = emptyList(), val requestedUrl: String? = null,
         val targetState: String? = null, val documentId: String? = null)
@@ -49,14 +80,22 @@ class JianBrowserClient @Inject constructor(
         allowCoreThreadTimeOut(true)
     }
 
-    internal suspend fun automationOpen(task: JianBrowserTask, url: String?, existing: Boolean,
+    internal suspend fun automationOpen(task: JianBrowserTask, sessionId: String, url: String?, existing: Boolean,
                                         selectSpace: suspend () -> JianSpace,
+                                        approve: suspend (JianSpace, String) -> Boolean,
                                         choose: suspend (List<String>) -> Int?): JSONObject {
         requireAutomation()
         val space = if (existing) null else selectSpace()
         task.checkActive()
+        if (space != null) {
+            val origin = jianOrigin(requireNotNull(url))
+            task.authorize(space, origin) { approve(space, origin) }
+        }
         controlSnapshot(task, 2500, existing, url, space, choose)
-        return automationRead(task.owner, JSONObject())
+        task.checkActive()
+        val control = current(task.owner)
+        active.update { it + (sessionId to Preview(task, control.token.takeIf { space == JianSpace.AI }, url.orEmpty())) }
+        return automationRead(task.owner, JSONObject()).also { task.checkActive() }
     }
 
     internal suspend fun automationRead(owner: String, options: JSONObject, timeoutMs: Long = 15_000L): JSONObject =
@@ -91,7 +130,7 @@ class JianBrowserClient @Inject constructor(
             }
             if (!page.optBoolean("ok", page.optString("status") == "loading")) {
                 val code = page.optString("code", "jian_browser_invalid_snapshot")
-                if (code in setOf("not_authorized", "user_took_over")) controls.remove(owner, control)
+                if (code in setOf("not_authorized", "user_took_over") && controls.remove(owner, control)) removePreview(owner)
                 throw BrowserFailure(code, page.optString("error", "Jian Browser did not return a usable snapshot. Read the current page before another action."))
             }
             if (page.optString("status") == "loading") {
@@ -106,7 +145,7 @@ class JianBrowserClient @Inject constructor(
             val ids = (0 until items.length()).map { items.optJSONObject(it)?.optInt("id")?.takeIf { id -> id > 0 }?.toString() ?: throw controlLost() }
             if (!controls.replace(owner, control, control.copy(snapshot = snapshot, targets = ids, documentId = document,
                     targetState = page.optString("targetState"), deadline = SystemClock.elapsedRealtime() + TASK_IDLE_MS))) throw controlLost()
-            return page.put("source", "jian_browser").put("sessionId", control.token).put("space", control.space?.wire)
+            return page.put("source", "jian_browser").put("space", control.space?.wire)
         } while (SystemClock.elapsedRealtime() < deadline)
         throw BrowserFailure("browser_wait_timeout", "Jian Browser is still loading. Keep this task tab and read it again.")
     }
@@ -165,7 +204,7 @@ class JianBrowserClient @Inject constructor(
             val timeout = failure.code == "browser_wait_timeout"
             val message = if (timeout) "简浏览器等待页面变化超时，请核对提交结果，避免重复提交。"
                 else "简浏览器未能读取操作后的页面，请先核对结果，避免重复提交。"
-            return browserActionTimeout(message, receipt, action, "jian_browser", control.token,
+            return browserActionTimeout(message, receipt, action, "jian_browser", owner,
                 if (timeout) "browser_navigation_timeout" else failure.code)
         }
         if (receipt.has("directAttachment")) page.put("downloadUrl", receipt.optString("directAttachment"))
@@ -264,11 +303,9 @@ class JianBrowserClient @Inject constructor(
 
     private suspend fun openBackground(task: JianBrowserTask, url: String, maxChars: Int, space: JianSpace): JSONObject {
         val owner = task.owner
-        if (url.isBlank() && capabilitySupport("browser.background.blank") == false) throw BrowserFailure("jian_browser_update_required",
-            "当前简浏览器尚不支持默认新建空白任务页，请更新配套版本。可以直接提供公开 HTTPS 链接新建后台页。")
-        val modern = useSpaceBridge(space, capabilitySupport(JIAN_SPACES) ?: throw bridgeUnavailable())
-        val loginCapability = if (modern) JIAN_SPACES else "browser.background.shared"
-        when (capabilitySupport("browser.background.open", loginCapability, "browser.control.renewable")) {
+        val origin = jianOrigin(url)
+        val required = if (space == JianSpace.GENERAL) "browser.background.authorized.v1" else JIAN_SPACES
+        when (capabilitySupport("browser.background.open", required, "browser.control.renewable")) {
             true -> Unit
             false -> throw BrowserFailure("jian_browser_update_required", "请更新配套简浏览器以沿用网站登录和任务授权。")
             null -> throw bridgeUnavailable()
@@ -276,7 +313,11 @@ class JianBrowserClient @Inject constructor(
         try { revoke(owner) } catch (cancelled: CancellationException) { throw cancelled } catch (_: BrowserFailure) { /* Expired read-only session. */ }
         suspend fun request(): Bundle? {
             task.checkActive()
-            return remoteCall { if (modern) it.openBackgroundInSpace(url, space.wire) else it.openBackground(url) }
+            return remoteCall {
+                task.checkActive()
+                if (space == JianSpace.GENERAL) it.openAuthorizedBackground(url, origin)
+                else it.openBackgroundInSpace(url, space.wire)
+            }
         }
         val reply = withTimeoutOrNull(6_000L) {
             var response = request()
@@ -290,7 +331,7 @@ class JianBrowserClient @Inject constructor(
         val token = reply?.getString("session")?.takeIf { it.length in 1..256 }
         if (status != "LOADING" || token == null) throw BrowserFailure("jian_browser_background_failed",
             "Jian Browser could not open a background tab ($status). Check the result before retrying.")
-        if (!validSpaceReceipt(space, modern, reply.getString("space")) || !task.accepts(space)) {
+        if (!validSpaceReceipt(space, reply.getString("space")) || !task.accepts(space)) {
             remoteCall(allowDisabled = true) { it.revoke(token) }
             throw BrowserFailure("jian_browser_space_mismatch", "简浏览器未确认所选空间，已停止本次操作。")
         }
@@ -322,7 +363,7 @@ class JianBrowserClient @Inject constructor(
             deadline = if (status == "OK") SystemClock.elapsedRealtime() + TASK_IDLE_MS else control.deadline)
         if (status != "OK") {
             if (jianSnapshotDropsControl(status)) {
-                controls.remove(owner, control)
+                if (controls.remove(owner, control)) removePreview(owner)
                 throw controlLost()
             }
             controls.replace(owner, control, after)
@@ -370,11 +411,15 @@ class JianBrowserClient @Inject constructor(
         val uri = runCatching { java.net.URI(c.requestedUrl.orEmpty()) }.getOrNull() ?: throw controlLost()
         if (uri.scheme != "https" || uri.host == null || uri.rawUserInfo != null) throw controlLost()
         if (!controls.remove(task.owner, c)) throw controlLost()
+        active.update { pages -> pages.mapValues { (_, page) ->
+            if (page.task === task) page.copy(token = null) else page
+        } }
         if (remoteCall(allowDisabled = true) { it.revoke(c.token).getString("status") } != "OK") throw controlLost()
         return "${space.label} · ${uri.rawAuthority}"
     }
 
     internal suspend fun revoke(owner: String) {
+        removePreview(owner)
         val control = controls.remove(owner) ?: return
         if (remoteCall(allowDisabled = true) { it.revoke(control.token).getString("status") } != "OK") throw controlLost()
     }
@@ -432,7 +477,7 @@ class JianBrowserClient @Inject constructor(
                 controls.replace(owner, control, control.copy(snapshot = "", targets = emptyList()))
                 throw bridgeUnavailable()
             }
-            controls.remove(owner, control)
+            if (controls.remove(owner, control)) removePreview(owner)
             throw controlLost()
         }
         if (id.length !in 1..256) throw controlLost()
@@ -462,6 +507,11 @@ class JianBrowserClient @Inject constructor(
     private fun backgroundLoadFailed(status: String) = BrowserFailure("jian_browser_background_load_failed",
         "Jian Browser did not return a readable background page ($status). Use SugarDot's built-in browser for public pages if suitable.")
 
+    internal fun previewActive(preview: Preview): Boolean {
+        val control = controls[preview.task.owner] ?: return false
+        return control.token == preview.token && SystemClock.elapsedRealtime() < control.deadline
+    }
+
     private fun current(owner: String): Control = controls[owner]?.takeIf { SystemClock.elapsedRealtime() < it.deadline } ?: throw controlLost()
 
 
@@ -472,7 +522,8 @@ class JianBrowserClient @Inject constructor(
             context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) return null
         return remoteCall { bridge ->
             val reply = bridge.getCapabilities()
-            reply.getInt("protocolVersion") >= VERSION && reply.getInt("minPeerProtocol", Int.MAX_VALUE) <= VERSION &&
+            reply.getString("status") == "OK" && reply.getBoolean("enabled") &&
+                reply.getInt("protocolVersion") >= VERSION && reply.getInt("minPeerProtocol", Int.MAX_VALUE) <= VERSION &&
                 reply.getStringArray("capabilities").orEmpty().toSet().containsAll(capabilities.asList()) &&
                 reply.getInt("maxBytes") in 1..MAX_BYTES
         }
@@ -518,7 +569,21 @@ class JianBrowserClient @Inject constructor(
         catch (_: BrowserFailure) { null }
     } else null
 
-    private suspend fun <T> remoteCall(allowDisabled: Boolean = false, block: (IBrowserBridge) -> T): T? = withContext(Dispatchers.Main.immediate) {
+    private suspend fun <T> remoteCall(allowDisabled: Boolean = false, block: (IBrowserBridge) -> T): T? =
+        withBridge(allowDisabled) { bridge ->
+            withTimeoutOrNull(1500L) {
+                suspendCancellableCoroutine { continuation ->
+                    binderWorker.execute {
+                        if (continuation.isActive) try { continuation.resume(block(bridge)) }
+                        catch (failure: Exception) { continuation.resumeWithException(failure) }
+                    }
+                }
+            }
+        }
+
+    internal suspend fun <T> withBridge(allowDisabled: Boolean = false, block: suspend (IBrowserBridge) -> T): T? = withContext(Dispatchers.Main.immediate) {
+        if (context.packageManager.checkSignatures(context.packageName, PACKAGE) != PackageManager.SIGNATURE_MATCH ||
+            context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) return@withContext null
         if (!allowDisabled) access.requireEnabled()
         val bind = CompletableDeferred<IBrowserBridge?>()
         val connection = object : ServiceConnection {
@@ -536,20 +601,9 @@ class JianBrowserClient @Inject constructor(
             return@withContext null
         }
         try {
-            withTimeoutOrNull(1_500L) {
-                val bridge = bind.await() ?: return@withTimeoutOrNull null
-                suspendCancellableCoroutine { continuation ->
-                    binderWorker.execute {
-                        if (continuation.isActive) {
-                            try {
-                                continuation.resume(block(bridge))
-                            } catch (failure: Exception) {
-                                continuation.resumeWithException(failure)
-                            }
-                        }
-                    }
-                }
-            }
+            val bridge = withTimeoutOrNull(1_500L) { bind.await() } ?: return@withContext null
+            if (!allowDisabled) access.requireEnabled()
+            block(bridge)
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: RejectedExecutionException) {

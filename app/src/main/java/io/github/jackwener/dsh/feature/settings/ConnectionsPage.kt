@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.feature.settings
 
 import android.content.Intent
+import io.github.jackwener.dsh.core.feedback.RepositoryAccess.BrowserState
+import io.github.jackwener.dsh.feature.account.AccountAvatar
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
@@ -64,6 +66,18 @@ internal fun RepositoryAccessSettings(
         try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { connectionFailed() }
     }
     fun visit(url: String) = Browser.openSignIn(context, url, colors.isDark, colors.bgBase.toArgb())
+    val browser by vm.github.browserState.collectAsStateWithLifecycle()
+    val signingIn = browser == BrowserState.Waiting || browser == BrowserState.Exchanging
+    var alternatives by remember(revision) { mutableStateOf(false) }
+    LaunchedEffect(browser) {
+        when (browser) {
+            BrowserState.Failed -> connectionFailed()
+            BrowserState.Cancelled -> feedback.show(context.getString(R.string.conn_cancelled))
+            BrowserState.Connected -> feedback.show(context.getString(R.string.conn_connected))
+            else -> return@LaunchedEffect
+        }
+        vm.github.cancelWeb()
+    }
     val activityWindow = activity?.window
     if (login != null) {
         DisposableEffect(Unit) {
@@ -86,17 +100,25 @@ internal fun RepositoryAccessSettings(
         RepositoryAccess.State.Unknown -> R.string.conn_unknown
         RepositoryAccess.State.Unconfigured -> R.string.conn_unconfigured
     }
-    val connected = account.first == RepositoryAccess.State.Connected || account.first == RepositoryAccess.State.Temporary
+    val connected = account.first in setOf(RepositoryAccess.State.Connected, RepositoryAccess.State.Saved, RepositoryAccess.State.Temporary)
+    val avatar by produceState<android.graphics.Bitmap?>(null, account.second, connected) {
+        value = null
+        if (connected) account.second?.let { value = vm.github.avatar(it) }
+    }
     val absent = account.first == RepositoryAccess.State.Missing || account.first == RepositoryAccess.State.Unconfigured
     SettingsCard {
-        val status = if (login != null || checking) stringResource(R.string.conn_wait) else stringResource(label)
-        SettingsRow(stringResource(R.string.conn_repo), listOfNotNull(account.second, status).joinToString(" · "), divider = false) {
-            if (login != null || checking) Spinner()
+        val busy = login != null || checking || signingIn
+        val status = stringResource(if (busy) R.string.conn_wait else label)
+        SettingsRow(stringResource(R.string.conn_repo), listOfNotNull(account.second?.let { "@$it" }, status).joinToString(" · "),
+            divider = false, leading = { AccountAvatar(avatar, 36.dp) }) {
+            if (busy) Spinner()
             else if (connected) DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = colors.positiveInk)
         }
         if (report != 0) Text(stringResource(report), Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.xs13, color = colors.error)
-        if (login != null) {
+        if (signingIn) {
+            SettingsRow(stringResource(R.string.cancel), onClick = { vm.github.cancelWeb(BrowserState.Cancelled) })
+        } else if (login != null) {
             deviceCode?.let { code ->
                 SettingsRow(code, stringResource(R.string.conn_device), onClick = {
                     if (visit(GitHubFeedbackApi.DEVICE_PAGE)) report = 0 else connectionFailed()
@@ -104,19 +126,37 @@ internal fun RepositoryAccessSettings(
             }
             SettingsRow(stringResource(R.string.cancel), onClick = { login?.cancel(); report = 0 })
         } else {
-            if (absent) SettingsRow(stringResource(R.string.conn_choose), stringResource(R.string.conn_choose_hint), onClick = {
-                context.startActivity(Intent(context, KeychainActivity::class.java).putExtra("selectGithub", true))
-            }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary) })
-            if (vm.github.configured) SettingsRow(stringResource(R.string.conn_login), stringResource(R.string.conn_issue_scope),
-                onClick = if (checking) null else ({
-                    login = run {
-                        try {
-                            vm.github.connect { code -> withContext(Dispatchers.Main.immediate) { deviceCode = code } }
-                            report = 0
-                            if (returnToChat == null) feedback.show(context.getString(R.string.conn_connected))
-                        } finally { deviceCode = null; login = null }
-                    }
-                }))
+            if (vm.github.configured) {
+                SettingsRow(stringResource(if (connected) R.string.conn_switch else R.string.conn_login),
+                    titleColor = colors.actionInk, onClick = if (checking) null else ({
+                        report = 0
+                        removing = false
+                        if (!visit(vm.github.beginWeb())) vm.github.cancelWeb(BrowserState.Failed)
+                    }))
+                if (connected && account.first != RepositoryAccess.State.Temporary) SettingsRow(stringResource(R.string.conn_repos), onClick = {
+                    if (!visit("https://jian.sugardot.top/auth/github/install")) connectionFailed()
+                })
+                SettingsRow(stringResource(R.string.conn_other), onClick = { alternatives = !alternatives }, trailing = {
+                    DIcon(if (alternatives) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline,
+                        tint = colors.labelSecondary)
+                })
+            }
+            androidx.compose.animation.AnimatedVisibility(visible = alternatives || !vm.github.configured) {
+                androidx.compose.foundation.layout.Column {
+                    if (vm.github.configured) SettingsRow(stringResource(R.string.conn_code),
+                        onClick = if (checking) null else ({
+                            login = run {
+                                try {
+                                    vm.github.connect { code -> withContext(Dispatchers.Main.immediate) { deviceCode = code } }
+                                    if (returnToChat == null) feedback.show(context.getString(R.string.conn_connected))
+                                } finally { deviceCode = null; login = null }
+                            }
+                        }))
+                    if (absent) SettingsRow(stringResource(R.string.conn_choose), onClick = {
+                        context.startActivity(Intent(context, KeychainActivity::class.java).putExtra("selectGithub", true))
+                    }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary) })
+                }
+            }
             if (!absent) {
                 SettingsRow(stringResource(R.string.conn_verify), onClick = if (checking) null else ({
                     checking = true
@@ -148,5 +188,10 @@ internal fun RepositoryAccessSettings(
                     })
             }
         }
+    }
+    if (returnToChat == null && !signingIn && login == null) SettingsCard {
+        SettingsRow(stringResource(R.string.kc_title), divider = false, onClick = {
+            context.startActivity(Intent(context, KeychainActivity::class.java))
+        }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary) })
     }
 }

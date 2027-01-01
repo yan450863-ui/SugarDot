@@ -29,15 +29,14 @@ class SettingsDestinationsTest {
         }
     }
 
-    @Test fun browserAndRepositorySearchStayInPrivacy() {
+    @Test fun browserAndAccountSearchOpenTheirOwnPages() {
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val share = context.getString(R.string.privacy_browser_sharing)
         val data = context.getString(R.string.browser_site_data)
-        val repo = context.getString(R.string.privacy_repository_access)
-        assertEquals(SectionRoute(SettingsSection.Privacy, target = share), best("本机钥匙串").route)
+        val repo = context.getString(R.string.conn_repo)
+        assertEquals(SectionRoute(SettingsSection.Keychain), best("本机钥匙串").route)
         assertEquals(SectionRoute(SettingsSection.Privacy, target = data), best(data).route)
-        assertEquals(SectionRoute(SettingsSection.Privacy, target = repo, panel = repo), best(repo).route)
-        assertTrue(items.none { (it.route as? SectionRoute)?.section == SettingsSection.Keychain.name })
+        assertEquals(SectionRoute(SettingsSection.Keychain), best(repo).route)
+        assertEquals(SectionRoute(SettingsSection.Keychain), best("GitHub 登录").route)
     }
 
     @Test fun deepLinksAndAliases() {

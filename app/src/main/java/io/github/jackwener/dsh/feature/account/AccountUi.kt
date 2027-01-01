@@ -92,11 +92,15 @@ fun rememberPlatformOpener(): (String) -> Unit {
 /** dsh AccountAvatar: the profile picture once loaded, else the user glyph on a skeleton circle. */
 @Composable
 fun AccountAvatar(account: AccountRepository, size: Dp, signedIn: Boolean = true) {
-    val c = Dsh.colors
     val bmp by account.avatar.collectAsStateWithLifecycle()
+    AccountAvatar(bmp.takeIf { signedIn }, size)
+}
+
+@Composable
+internal fun AccountAvatar(b: android.graphics.Bitmap?, size: Dp) {
+    val c = Dsh.colors
     Box(Modifier.size(size).clip(CircleShape).background(c.bgSkeleton), contentAlignment = Alignment.Center) {
-        val b = bmp
-        if (signedIn && b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else DIcon(R.drawable.dsw_user_outline, size = 16.dp, tint = c.labelTertiary)
     }
 }

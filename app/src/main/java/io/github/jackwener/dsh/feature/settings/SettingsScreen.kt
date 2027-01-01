@@ -487,7 +487,8 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                     keywords = "图文 配图 画廊 交互 图表 阅读排版 深色阅读 字号 行距 visual images reading"),
                 settingsIndexEntry(SettingsSection.General, onOpen),
                 settingsIndexEntry(SettingsSection.Storage, onOpen, keywords = "storage"),
-                settingsIndexEntry(SettingsSection.Privacy, onOpen, keywords = "登录 网站 钥匙串 浏览器 GitHub privacy keychain"),
+                settingsIndexEntry(SettingsSection.Keychain, onOpen, keywords = "GitHub 登录 仓库授权 钥匙串 密码 密钥 CLI keychain"),
+                settingsIndexEntry(SettingsSection.Privacy, onOpen, keywords = "登录 网站 浏览器 privacy"),
         ),
         R.string.set_more to listOf(
                 SettingsIndexEntry(stringResource(R.string.agent_project_site), keywords = "GitHub") {

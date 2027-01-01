@@ -29,7 +29,7 @@ class RepositoryAccess @Inject constructor(
     private val api = GitHubFeedbackApi()
     private val repositories = RepositoryApi()
     private val grants = RepositorySessions(clientId, secrets::repositoryGrant, secrets::storeRepositoryGrant,
-        secrets::forgetRepositoryGrant, api::renew)
+        secrets::forgetRepositoryGrant, api::renew, api::webRenew)
     private val changed = grants.revision
     val revision = changed
     internal class OpenRequest(val sessionId: String) {
@@ -40,7 +40,62 @@ class RepositoryAccess @Inject constructor(
     private val uploading = Mutex()
     private val lifetime = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val closed = MutableStateFlow(0L)
-    internal fun keychainClosed() { closed.update { it + 1 } }
+    internal fun keychainClosed() {
+        cancelWeb()
+        closed.update { it + 1 }
+    }
+
+    enum class BrowserState { Idle, Waiting, Exchanging, Failed, Cancelled, Connected }
+    private val browser = MutableStateFlow(BrowserState.Idle)
+    val browserState = browser.asStateFlow()
+    private var pending: GitHubWebLogin? = null
+    private var expiry: Job? = null
+
+    @Synchronized internal fun beginWeb(): String {
+        check(configured)
+        val attempt = GitHubWebLogin(changed.value, android.os.SystemClock.elapsedRealtime())
+        pending = attempt
+        browser.value = BrowserState.Waiting
+        expiry?.cancel()
+        expiry = lifetime.launch {
+            delay(600_000L)
+            synchronized(this@RepositoryAccess) {
+                if (pending === attempt && browser.value == BrowserState.Waiting) cancelWeb(BrowserState.Failed)
+            }
+        }
+        return attempt.url(clientId)
+    }
+
+    @Synchronized internal fun cancelWeb(state: BrowserState = BrowserState.Idle) {
+        expiry?.cancel()
+        expiry = null
+        pending = null
+        browser.value = state
+    }
+
+    @Synchronized internal fun receiveWeb(url: String) {
+        val attempt = pending ?: return
+        if (browser.value != BrowserState.Waiting) return
+        val code = attempt.result(url, android.os.SystemClock.elapsedRealtime()) ?: return
+        if (code.isEmpty()) return cancelWeb(BrowserState.Cancelled)
+        browser.value = BrowserState.Exchanging
+        lifetime.launch(Dispatchers.IO) {
+            try {
+                val pair = api.webCode(clientId, code, attempt.verifier)
+                val login = api.account(pair.token)
+                synchronized(this@RepositoryAccess) {
+                    if (pending !== attempt) return@launch
+                    grants.connect(attempt.revision, login, pair, web = true)
+                    cancelWeb(BrowserState.Connected)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                synchronized(this@RepositoryAccess) {
+                    if (pending === attempt) cancelWeb(BrowserState.Failed)
+                }
+            }
+        }
+    }
     enum class State { Missing, Expired, Unknown, Connected, Saved, Temporary, Unconfigured }
 
     suspend fun state(verify: Boolean = false): Pair<State, String?> = withContext(Dispatchers.IO) {
@@ -60,6 +115,10 @@ class RepositoryAccess @Inject constructor(
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { State.Unknown to null }
     }
+    internal suspend fun avatar(login: String) = withContext(Dispatchers.IO) {
+        try { api.avatar(login) } catch (_: java.io.IOException) { null }
+    }
+
     suspend fun disconnect() = withContext(Dispatchers.IO) { grants.disconnect() }
     internal fun forgetTemporary() = grants.dropTemporary()
 
@@ -117,7 +176,7 @@ class RepositoryAccess @Inject constructor(
         val live = sessions.get().state(call.sessionId)
         val started = live.value.runStartedAt
         fun active() = started != null && live.value.running && live.value.hostId == null && started == live.value.runStartedAt
-        fun expired() = ToolResult.error("login_required", "Connect GitHub in Settings > Keychain. Never send credentials in chat.")
+        fun expired() = ToolResult.error("login_required", "Connect GitHub in Settings > Accounts & access. Never send credentials in chat.")
         if (!active()) return@withContext ToolResult.error("not_authorized", "No active local task.")
         var rev = changed.value
         var account: RepositoryGrant? = null
@@ -141,12 +200,12 @@ class RepositoryAccess @Inject constructor(
                 } finally { request.accepted.cancel() }
                 if (opened != true || !active()) return@withContext expired()
                 val next = call.waitFor("GitHub") {
-                    withTimeoutOrNull(180_000L) {
+                    withTimeoutOrNull(600_000L) {
                         combine(changed, closed) { version, exits -> version to exits }
                             .first { (version, exits) -> version != rev || exits != before }.first
                     }
                 } ?: return@withContext expired()
-                if (next == rev) return@withContext ToolResult.error("cancelled", "Keychain closed. Stop.")
+                if (next == rev) return@withContext ToolResult.error("cancelled", "Account settings closed. Stop.")
                 rev = next
                 if (!active()) throw RepositorySessions.Changed()
             }
@@ -172,7 +231,7 @@ class RepositoryAccess @Inject constructor(
             string("repo", "owner/repo except for status and repos")
             string("tag", "Exact tag for release")
             int("page", "Optional list page 1-100")
-        }, timeoutMs = 420_000L) {
+        }, timeoutMs = 840_000L) {
         override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
             if (!RepositoryApi.validQuery(args)) return ToolResult.error("invalid_args", "Check action, owner/repo, page or tag.")
             return access(call, args.str("repo") ?: "GitHub", args.str("action") != "status") { account, _ ->
@@ -247,7 +306,7 @@ class RepositoryAccess @Inject constructor(
     override val tools: List<Tool> = listOf(repositoryTool, upload, object : Tool("service_cli", ToolGroup.Browser, Risk.sensitive, true,
         "Read-only GitHub CLI equivalents: gh auth status, gh repo list, gh repo view OWNER/REPO, gh issue|pr|release list --repo OWNER/REPO, gh release view TAG --repo OWNER/REPO. No shell.", {
             string("command", "Exact command", required = true)
-        }, timeoutMs = 420_000L) {
+        }, timeoutMs = 840_000L) {
         override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
             val spec = args.str("command")?.takeIf { args.size == 1 }?.let { parseCommand(it) }
                 ?: return ToolResult.error("unsupported_command", "Use github_account or github_release_upload. No shell fallback.")

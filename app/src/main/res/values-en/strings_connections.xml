@@ -5,14 +5,14 @@
     <string name="conn_sites">Manage shared site data</string>
     <string name="conn_jian">Jian Browser</string>
     <string name="conn_space">Choose the same space to reuse sign-ins. Browsers stay separate.</string>
-    <string name="conn_repo">Repositories and releases</string>
+    <string name="conn_repo">GitHub</string>
     <string name="conn_missing">Not connected</string>
     <string name="conn_expired">Sign in again</string>
-    <string name="conn_saved">Saved · verified on use</string>
+    <string name="conn_saved">Connected</string>
     <string name="conn_connected">Connected</string>
     <string name="conn_unknown">Not verified</string>
-    <string name="conn_unconfigured">Use a local CLI credential</string>
-    <string name="conn_login">Connect or switch account</string>
+    <string name="conn_unconfigured">Web sign-in unavailable</string>
+    <string name="conn_login">Sign in to GitHub</string>
     <string name="conn_issue_scope">Share access across local chats. Renew on use. Confirm each upload.</string>
     <string name="conn_verify">Check connection</string>
     <string name="conn_forget">Disconnect locally</string>
@@ -23,13 +23,13 @@
     <string name="conn_manage">Manage or disconnect services</string>
     <string name="conn_off">Disabled</string>
     <string name="conn_read">Read devices and sessions only. Confirm each call.</string>
-    <string name="conn_wait">Waiting for authorization or service check</string>
+    <string name="conn_wait">Connecting…</string>
     <string name="conn_error">Connection incomplete. Check the service or network.</string>
     <string name="conn_manual">Manual credentials</string>
     <string name="conn_manual_note">Passwords and CLI tokens · Unlock to manage, no automatic sign-in</string>
-    <string name="conn_open">Open Keychain</string>
+    <string name="conn_open">Connect GitHub</string>
     <string name="conn_continue">This task will resume when connected. Uploads require separate confirmation.</string>
-    <string name="conn_choose">Use a GitHub CLI credential</string>
+    <string name="conn_choose">Use a token</string>
     <string name="conn_choose_hint">Unlock to select a fine-grained GitHub credential for local chats.</string>
     <string name="conn_grant">Allow local chats to use %1$s · %2$s?\n\nChats can read permitted repositories, issues, PRs and releases. Each upload requires confirmation. Ends after 8 hours, on disconnect or process exit.</string>
     <string name="conn_use">Allow local chats</string>
@@ -37,4 +37,9 @@
     <string name="conn_upload">Upload to GitHub release</string>
     <string name="conn_upload_once">Upload once</string>
     <string name="conn_upload_summary">Account %1$s\nRepository %2$s\nTag %3$s\nFile %4$s\nSize %5$d bytes\nSHA-256 %6$s\n\nAnyone with access to this release can see the file.</string>
+    <string name="conn_switch">Switch account</string>
+    <string name="conn_other">Other sign-in options</string>
+    <string name="conn_code">Use a device code</string>
+    <string name="conn_cancelled">Sign-in cancelled</string>
+    <string name="conn_repos">Manage repository access</string>
 </resources>

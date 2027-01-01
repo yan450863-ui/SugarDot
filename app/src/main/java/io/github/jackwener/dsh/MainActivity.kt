@@ -106,6 +106,7 @@ class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: S
 class MainActivity : ComponentActivity() {
     @Inject lateinit var account: AccountRepository
     @Inject lateinit var providerSettings: SettingsRepository
+    @Inject lateinit var repositoryAccess: io.github.jackwener.dsh.core.feedback.RepositoryAccess
     @Inject lateinit var mcpLogin: io.github.jackwener.dsh.core.extensions.AgentsAnywhereConnection
     @Inject lateinit var extensions: io.github.jackwener.dsh.core.extensions.ExtensionsRepository
     @Inject lateinit var updater: io.github.jackwener.dsh.core.update.AppUpdater
@@ -264,6 +265,12 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleAppLink(intent: Intent?) {
         val callback = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && callback?.scheme == "https" &&
+            callback.host == "jian.sugardot.top" && callback.path == "/auth/github") {
+            intent.data = null
+            repositoryAccess.receiveWeb(callback.toString())
+            return
+        }
         if (intent != null && intent.action == Intent.ACTION_VIEW && callback != null &&
             callback.scheme == "dsh-android" && callback.host == "agents-anywhere") {
             intent.data = null
