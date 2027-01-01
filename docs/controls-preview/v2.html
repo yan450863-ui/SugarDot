@@ -72,10 +72,12 @@ nav button:active { transform:scale(.86) }
   position:relative; touch-action:pan-y; cursor:pointer; user-select:none;
   -webkit-user-select:none; -webkit-tap-highlight-color:transparent;
 }
-.strip { width:182px; min-width:0; background:var(--track); padding:3px; display:flex;
+.strip { --pad:3px; width:182px; min-width:0; background:var(--track); padding:var(--pad); display:flex;
   height:42px; border-radius:15px; isolation:isolate }
 .thumb, .knob { position:absolute; pointer-events:none; left:0; will-change:transform }
-.thumb { top:3px; bottom:3px; border-radius:12px; background:var(--tile);
+.thumb { --unit:calc((100% - 2 * var(--pad)) / var(--units));
+  width:calc(var(--unit) * var(--span)); left:calc(var(--pad) + var(--unit) * var(--offset));
+  top:var(--pad); bottom:var(--pad); border-radius:12px; background:var(--tile);
   box-shadow:0 1px 4px #192d5221,0 0 0 1px #25335609 }
 .option { position:relative; flex:1; justify-content:center; gap:6px; font-size:14px;
   white-space:nowrap; color:var(--dim) }
@@ -282,20 +284,26 @@ function createControl({id,label,symbol,initial,choices,text}) {
   const options = [...el.querySelectorAll('.option')];
   const count = isSwitch ? 2 : options.length;
   const pad = parseFloat(getComputedStyle(el).paddingLeft);
-  const step = () => (el.clientWidth - 2*pad) / count;
+  // 选中项占 1.5 份，其余各占 1 份。二选一时为 60% / 40%。
+  const extra = .5;
+  const units = count + extra;
+  if (!isSwitch) marker.style.setProperty('--units',units);
   let value = initial, position = value, frame, down;
 
-  // 分段保留轻弹拉伸，开关圆钮只平移。
-  function paint(x, pulse=0) {
+  function paint(x) {
     position = x;
     if (isSwitch) {
       el.style.setProperty('--p',clamp(x));
     } else {
-      const scale = down && !reduced.matches ? .975 : 1;
-      const width = step()*scale + pulse*9;
-      const left = clamp(pad + step()*(x+.5) - width/2, el.clientWidth-width);
-      marker.style.width = width+'px';
-      marker.style.transform = 'translateX('+left+'px) scaleY('+scale+')';
+      const p = clamp(x,count-1);
+      options.forEach((option,i)=>{
+        const share = Math.max(0,1-Math.abs(p-i));
+        option.style.flexGrow = 1 + extra*share;
+      });
+      // 白块在两栏之间轻收，到位时与变宽的选中项对齐。
+      const inset = .09*Math.sin(Math.PI*p)**2;
+      marker.style.setProperty('--span',1+extra-2*inset);
+      marker.style.setProperty('--offset',p+(x-p)*.6+inset);
     }
   }
   function settle() {
@@ -307,7 +315,7 @@ function createControl({id,label,symbol,initial,choices,text}) {
       const t = clamp((now-t0)/ms);
       if (t===1) return paint(value);
       const ease = isSwitch ? t*t*(3-2*t) : 1-Math.exp(-7*t)*(Math.cos(7*t)+Math.sin(7*t));
-      paint(start+delta*ease, Math.sin(Math.PI*clamp(ease))*clamp(Math.abs(delta)));
+      paint(start+delta*ease);
       frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
@@ -323,7 +331,7 @@ function createControl({id,label,symbol,initial,choices,text}) {
   function replay() {
     highlight((isSwitch ? row.firstElementChild : options[value]).querySelector('svg'));
     if (isSwitch && value) animate(marker.firstElementChild,{strokeDashoffset:[1,0]},240,50);
-    if (!isSwitch) animate(marker,{scale:['.97 1','1.06 .96','1 1']},320);
+    if (!isSwitch) animate(marker,{scale:['.97 1','1.025 .98','1 1']},320);
   }
   function choose(next, repeat=false) {
     const changed = value!==next;
@@ -343,12 +351,12 @@ function createControl({id,label,symbol,initial,choices,text}) {
       toast(key,name);
     }
   }
-  function point(e) {
-    return clamp((e.clientX-el.getBoundingClientRect().left-pad)/step()-.5,count-1);
-  }
   el.onpointerdown = e => {
     if (e.button!==0 || !e.isPrimary) return;
-    down = {id:e.pointerId,x:e.clientX,drag:false};
+    // 按下时按实际分界取值，避免宽栏越过中线的部分误选另一栏。
+    const target = isSwitch ? 1-value : options.findIndex(b=>e.clientX<b.getBoundingClientRect().right);
+    const step = isSwitch ? el.clientWidth-el.clientHeight : (el.clientWidth-2*pad)/units;
+    down = {id:e.pointerId,x:e.clientX,drag:false,target:target<0 ? count-1 : target,step,start:isSwitch ? value : position};
     el.setPointerCapture(e.pointerId);
     cancelAnimationFrame(frame);
     paint(position);
@@ -358,13 +366,13 @@ function createControl({id,label,symbol,initial,choices,text}) {
     const dx = e.clientX-down.x;
     if (!down.drag && Math.abs(dx)<4) return;
     down.drag = true;
-    paint(isSwitch ? clamp(value+dx/(el.clientWidth-el.clientHeight)) : point(e));
+    paint(clamp(down.start+dx/down.step,count-1));
   };
   el.onpointerup = e => {
     if (e.pointerId!==down?.id) return;
-    const dragged = down.drag;
+    const {drag,target} = down;
     down = null;
-    choose(dragged ? Math.round(position) : isSwitch ? 1-value : Math.round(point(e)), !dragged);
+    choose(drag ? Math.round(position) : target, !drag);
   };
   el.onpointercancel = el.onlostpointercapture = e => {
     if (down?.id===e.pointerId) { down = null; settle(); }
@@ -387,7 +395,6 @@ function createControl({id,label,symbol,initial,choices,text}) {
   };
   mark();
   paint(value);
-  new ResizeObserver(()=>paint(position)).observe(el);
   return replay;
 }
 const replays = controls.map(createControl);
