@@ -170,7 +170,7 @@ class RepositoryUpgradeTest {
         assertTrue(next.renewal == result('b').renewal && next.token == id('b'))
     }
 
-    @Test fun filtersPrivateResponseFieldsAndPullRequests() {
+    @Test fun filtersPrivateResponseFieldsAndPullRequests() = runBlocking {
         val api = RepositoryApi(client { request ->
             assertEquals("api.github.com", request.url.host)
             assertEquals("/repos/a/b/issues", request.url.encodedPath)

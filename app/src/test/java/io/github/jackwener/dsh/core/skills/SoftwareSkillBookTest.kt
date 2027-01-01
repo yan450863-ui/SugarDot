@@ -94,7 +94,7 @@ class SoftwareSkillBookTest {
         val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
         val guide = checkNotNull(softwareSkillFor("github_release", null))
         assertEquals(GITHUB_SKILL, guide.id)
-        for (tool in listOf("github_account", "service_cli", "github_release_upload")) {
+        for (tool in listOf("github_account", "github_work", "service_cli", "github_release_upload")) {
             assertEquals(GITHUB_SKILL, softwareSkillFor(tool, null)?.id)
             assertNotEquals(GITHUB_SKILL, softwareSkillFor(tool, "cancelled")?.id)
         }

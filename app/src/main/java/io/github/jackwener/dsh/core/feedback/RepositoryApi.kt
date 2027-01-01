@@ -7,6 +7,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.ByteString.Companion.decodeBase64
 
 /** No arbitrary URLs, headers, or shell commands. Only return the selected fields. */
 internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
@@ -14,7 +17,7 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
         .retryOnConnectionFailure(false).callTimeout(25, TimeUnit.SECONDS).build()
 
     private fun request(token: String, path: String, upload: RequestBody? = null, asset: String? = null): JsonElement {
-        val host = if (upload == null) "api.github.com" else "uploads.github.com"
+        val host = if (asset == null) "api.github.com" else "uploads.github.com"
         val url = "https://$host/$path".toHttpUrl().newBuilder().apply {
             if (asset != null) addQueryParameter("name", asset)
         }.build()
@@ -23,7 +26,7 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
             .header("X-GitHub-Api-Version", "2022-11-28").header("Authorization", "Bearer $token")
             .apply { if (upload != null) post(upload) }.build()
         val call = client.newCall(request)
-        if (upload != null) call.timeout().timeout(5, TimeUnit.MINUTES)
+        if (asset != null) call.timeout().timeout(5, TimeUnit.MINUTES)
         return call.execute().use { response ->
             if (response.code != (if (upload == null) 200 else 201)) throw GitHubFeedbackApi.Rejected(response.code)
             val source = checkNotNull(response.body).source()
@@ -31,6 +34,14 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
             Json.parseToJsonElement(source.readUtf8())
         }
     }
+    fun development(token: String, repo: String, allowed: suspend () -> Boolean): RepositoryWork {
+        require(RepositoryAccess.validRepo(repo))
+        return RepositoryWork(repo) { route, data ->
+            check(allowed())
+            request(token, "repos/$repo/$route", data?.toString()?.toRequestBody("application/json".toMediaType()))
+        }
+    }
+
     private fun JsonObject.fields(vararg names: String) = buildJsonObject {
         for (key in names) {
             val value = this@fields[key] as? JsonPrimitive ?: continue
@@ -46,16 +57,44 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
     }
     private fun JsonObject.assetInfo() = fields("id", "name", "size", "state", "digest", "browser_download_url")
 
-    fun read(token: String, args: JsonObject): JsonObject {
+    suspend fun read(token: String, args: JsonObject): JsonObject {
         require(validQuery(args))
         val action = args.str("action")!!
         val repo = args.str("repo")
         if (action == "repo") return request(token, "repos/$repo").jsonObject.listing(action)
         if (action == "release") return release(token, repo!!, args.str("tag")!!)
+        val branch = args.str("branch")
+        val number = args.str("number")
+        if (action == "branch") return buildJsonObject {
+            put("branch", branch)
+            put("sha", request(token, "repos/$repo/git/ref/heads/$branch").jsonObject.getValue("object").jsonObject.str("sha"))
+        }
+        if (action == "contents") {
+            val path = "https://api.github.com".toHttpUrl().newBuilder().addPathSegments(args.str("path").orEmpty()).build().encodedPath
+            val row = request(token, "repos/$repo/contents$path" + (branch?.let { "?ref=$it" } ?: ""))
+            return buildJsonObject {
+                if (row is JsonArray) {
+                    putJsonArray("entries") { row.take(150).forEach { add(it.jsonObject.fields("name", "type", "sha", "size")) } }
+                    put("truncated", row.size > 150)
+                } else {
+                    val file = row.jsonObject
+                    put("sha", file.str("sha")); put("size", file["size"]!!)
+                    val bytes = file.str("content")?.decodeBase64()
+                    if (file.str("encoding") == "base64" && bytes != null && 0.toByte() !in bytes.toByteArray()) {
+                        put("text", bytes.utf8().take(48000)); put("truncated", bytes.utf8().length > 48000)
+                    }
+                }
+            }
+        }
+        if (action == "pr") return development(token, repo!!) { true }.pull(number!!.toInt())
+        if (action == "issue") {
+            val issue = request(token, "repos/$repo/issues/$number").jsonObject
+            return JsonObject(issue.listing(action) + ("body" to JsonPrimitive(issue.str("body").orEmpty().take(12000))))
+        }
         val page = args["page"]?.jsonPrimitive?.int ?: 1
         val endpoint = when (action) {
             "repos" -> "user/repos?sort=pushed"
-            "prs" -> "repos/$repo/pulls?state=open"
+            "prs" -> "repos/$repo/pulls?state=open" + (branch?.let { "&head=" + repo!!.substringBefore('/') + ":$it" } ?: "")
             "issues" -> "repos/$repo/issues?state=open"
             else -> "repos/$repo/releases?"
         }
@@ -98,12 +137,12 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
     }
 
     companion object {
-        val actions = listOf("status", "repos", "repo", "issues", "prs", "releases", "release")
+        val actions = listOf("status", "repos", "repo", "issues", "prs", "releases", "release", "branch", "contents", "pr", "issue")
         fun validTag(value: String) = value.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._+-]{0,126}")) &&
             ".." !in value && !value.endsWith(".")
         fun validQuery(args: JsonObject): Boolean {
             val action = args.str("action") ?: return false
-            if (action !in actions || args.any { (k,v) -> v !is JsonPrimitive || v == JsonNull || v.isString == (k == "page") }) return false
+            if (action !in actions || args.any { (k,v) -> v !is JsonPrimitive || v == JsonNull || v.isString == (k in setOf("page", "number")) }) return false
             val allowed = mutableSetOf("action")
             if (action != "repos" && action != "status") {
                 if (!RepositoryAccess.validRepo(args.str("repo").orEmpty())) return false
@@ -112,6 +151,18 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
             if (action == "release") {
                 if (!validTag(args.str("tag").orEmpty())) return false
                 allowed += "tag"
+            }
+            if (action == "branch" || action in setOf("contents", "prs") && "branch" in args) {
+                if (!RepositoryWork.branch(args.str("branch").orEmpty())) return false
+                allowed += "branch"
+            }
+            if (action == "contents" && "path" in args) {
+                if (!RepositoryWork.path(args.str("path").orEmpty())) return false
+                allowed += "path"
+            }
+            if (action in setOf("pr", "issue")) {
+                if ((args["number"]?.jsonPrimitive?.intOrNull ?: 0) <= 0) return false
+                allowed += "number"
             }
             if (action in listOf("repos", "issues", "prs", "releases") && "page" in args) {
                 if ((args["page"]?.jsonPrimitive?.intOrNull ?: 0) !in 1..100) return false

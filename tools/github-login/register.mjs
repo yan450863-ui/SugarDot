@@ -18,7 +18,7 @@ const manifest = {
   name: 'SugarDot Mobile', url: home, public: true,
   redirect_url: origin + '/complete', callback_urls: [home + '/auth/github'],
   hook_attributes: { active: false },
-  default_permissions: { contents: 'write', issues: 'read', pull_requests: 'read', metadata: 'read' },
+  default_permissions: { contents: 'write', issues: 'write', pull_requests: 'write', metadata: 'read' },
 }
 let busy = false
 const server = createServer(async (req, res) => {
