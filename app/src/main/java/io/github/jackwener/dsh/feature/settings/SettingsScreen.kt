@@ -1005,7 +1005,7 @@ private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
 }
 
 @Composable
-private fun projectLink(): () -> Unit {
+internal fun projectLink(): () -> Unit {
     val uri = LocalUriHandler.current
     val feedback = rememberFeedback()
     val error = stringResource(R.string.optimization_open_error)

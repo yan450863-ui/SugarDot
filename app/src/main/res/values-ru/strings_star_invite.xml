@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="star_invite_title">Нравится SugarDot?</string>
+    <string name="star_invite_body">Нажмите «★ Star» на GitHub, чтобы о SugarDot узнало больше людей.</string>
+    <string name="star_invite_skip">Нет, спасибо</string>
+    <string name="star_invite_open">На GitHub</string>
+</resources>
