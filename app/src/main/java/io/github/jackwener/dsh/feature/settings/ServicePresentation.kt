@@ -47,8 +47,8 @@ internal fun ServiceEntry(name: String, icon: String, detail: String?, divider: 
                     color = if (enabled == false) serviceMuted else serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ServiceDot(when { enabled && connected == true -> c.success; enabled && connected == false -> c.error; else -> serviceMuted.copy(.5f) })
             }
-            if (!detail.isNullOrBlank()) Text(detail, Modifier.fillMaxWidth().padding(vertical = 4.5.dp), style = DshType.xxs12,
-                fontSize = 6.sp, color = c.labelTertiary.copy(alpha = .72f),
+            if (!detail.isNullOrBlank()) Text(detail, Modifier.fillMaxWidth().padding(vertical = 1.5.dp), style = DshType.tiny10,
+                color = c.labelTertiary.copy(alpha = .72f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (signedIn != null) Text(stringResource(if (signedIn) R.string.deepseek_official_signed_in else R.string.ms_signed_out),
