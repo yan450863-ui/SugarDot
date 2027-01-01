@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.core.remote.RemoteKind
+import io.github.jackwener.dsh.feature.settings.HostTrustCheck
+import io.github.jackwener.dsh.feature.settings.RemoteViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.github.jackwener.dsh.core.remote.RemoteState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -80,6 +83,7 @@ internal fun PeerPanel(vm: HomeViewModel, id: String) {
         Text(if (link == null) "跨设备协作" else link.title + if (online) " · 通道已连接" else " · 连接已断开")
     }
     if (!open) return
+    val remote: RemoteViewModel = hiltViewModel()
     var selected by remember { mutableStateOf(available.firstOrNull()?.id) }
     val host = available.find { it.id == selected }
     var mcp by remember { mutableStateOf(true) }
@@ -90,6 +94,9 @@ internal fun PeerPanel(vm: HomeViewModel, id: String) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (link != null) {
                 Text(link.title)
+                available.find { it.id == link.host.id }?.let { current ->
+                    HostTrustCheck(current.coopTrusted, !busy) { remote.trust(current, it) }
+                }
                 Text(when {
                     link.phoneTools -> "本对话在前台且空闲时，可查询手机状态和应用版本、在辅助屏打开应用或滚动。操作遵循对话权限。"
                     link.mode == "mcp" -> "当前助手仅支持协作消息。"
@@ -112,6 +119,7 @@ internal fun PeerPanel(vm: HomeViewModel, id: String) {
                         Text(h.endpoint, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                if (host != null) HostTrustCheck(host.coopTrusted, !busy) { remote.trust(host, it) }
                 if (host?.coopOnly != true) io.github.jackwener.dsh.core.designsystem.Segmented(listOf("原生派工", "MCP 收件箱"), if (mcp) 1 else 0, { if (!busy) mcp = it == 1 })
                 if (mcp) {
                     val invalid = agent.isNotEmpty() && !agent.matches(peerNamePattern)

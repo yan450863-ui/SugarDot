@@ -425,6 +425,27 @@ func (Masker) JSON(body []byte) ([]byte, int) {
 
 func (Masker) Text(s string) (string, int) { return redact.Mask(s, options()) }
 
+// PeerText handles message bodies only. Protocol fields never enter the masker.
+func PeerText(ctx context.Context, scope, text string, reply bool) (string, error) {
+	var blocked bool
+	out, err := gwmw.Safely(func() string {
+		o := optionsCtx(ctx)
+		if !o.Secrets && !o.Personal && len(o.Words) == 0 {
+			return text
+		}
+		if reply {
+			return redact.Peer(scope).Restore(text)
+		}
+		o.Seen = func(h redact.Hit) { blocked = blocked || h.Action == redact.Block }
+		masked, _ := redact.Peer(scope).Mask(text, o)
+		return masked
+	})
+	if blocked {
+		return "", errors.New("peer message blocked")
+	}
+	return out, err
+}
+
 // JSONHits is JSON, with what it masked (gwmw.Teller).
 func (m Masker) JSONHits(body []byte) ([]byte, []gwmw.Hit) {
 	return m.JSONHitsContext(context.Background(), body)

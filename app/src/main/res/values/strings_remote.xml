@@ -139,4 +139,8 @@
     <string name="remote_web_disconnected">仅断开手机连接，远端任务继续运行</string>
     <string name="remote_web_transport">HTTP 明文连接</string>
     <string name="remote_first_auth">首次连接需配对码、登录链接或主机授权。已有设备直接点名称连接。</string>
+    <string name="remote_trust_new">信任新主机</string>
+    <string name="remote_coop_trust">协作信任</string>
+    <string name="remote_trusted">可信</string>
+    <string name="remote_untrusted">不可信</string>
 </resources>

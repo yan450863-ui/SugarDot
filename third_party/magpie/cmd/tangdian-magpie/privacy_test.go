@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,63 @@ import (
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/settings"
 )
+
+func TestMobilePeerPrivacy(t *testing.T) {
+	useFixtureStore(t)
+	const word = "orchard-canary"
+	if err := settings.Save(settings.Settings{RedactWords: []string{word}, RedactModelOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "privacy.json")
+	config := startup{Management: "test-management", Model: "test-model", PrivacyConfig: path}
+	h := surface(config, http.NotFoundHandler(), http.NotFoundHandler())
+	send := func(scope, text string, reply bool, auth string, want int) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"scope": scope, "text": text, "reply": reply})
+		r := httptest.NewRequest(http.MethodPost, "/android/privacy/peer", strings.NewReader(string(body)))
+		r.Host = "dsh-magpie.internal"
+		r.Header.Set("Authorization", "Bearer "+auth)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("status %d, want %d", w.Code, want)
+		}
+		if want != 200 {
+			return ""
+		}
+		var result struct{ Text string }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Text
+	}
+	const scope = "host:SHA256:sample/+"
+	auth := config.Management
+	send(scope, word, false, config.Model, 401)
+	send(scope, word, false, auth, 503)
+	set := func(enabled bool) {
+		b, _ := json.Marshal(map[string]any{"version": 3, "enabled": enabled, "personal": false})
+		if err := os.WriteFile(path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(true)
+	for _, invalid := range []string{"", "host:two words", "room:" + strings.Repeat("x", 124)} {
+		send(invalid, word, false, auth, 400)
+	}
+	tag := send(scope, word, false, auth, 200)
+	if tag == "" || strings.Contains(tag, word) || send(scope, tag, true, auth, 200) != word || send("room:b", tag, true, auth, 200) != tag {
+		t.Fatal("peer round trip failed")
+	}
+	if err := settings.Save(settings.Settings{RedactWords: []string{word}, RedactModelOff: true, RedactActions: map[string]string{"TERM": "block"}}); err != nil {
+		t.Fatal(err)
+	}
+	send(scope, word, false, auth, 503)
+	set(false)
+	if send(scope, word, false, auth, 200) != word || send(scope, tag, true, auth, 200) != tag {
+		t.Fatal("disabled privacy altered text")
+	}
+}
 
 func TestMobilePrivacyAppliesAtModelBoundary(t *testing.T) {
 	useFixtureStore(t)

@@ -21,7 +21,7 @@
     <string name="privacy_image_brush_size">%1$d px</string>
     <string name="privacy_image_local_note">本机检查草稿图片。关闭后保留已有遮盖，发送前请核对。</string>
     <string name="privacy_image_scan_failed">本机图片脱敏失败。请检查识别模型或重试。</string>
-    <string name="privacy_scope">覆盖已接入的模型和搜索文本请求，规则可能漏识别或误判。图片内文字、网页访问、Shell 和插件自行发出的网络请求需要单独保护。模型分类缓存最长保留 1 天，并限制缓存容量；只保存文本哈希和分类位置，不保存原文。设置从下一次请求生效。</string>
+    <string name="privacy_scope">覆盖已接入的模型、搜索和跨设备协作文本。可信主机按电脑复用占位词，不可信主机仅在同一次协作绑定内复用。协作映射仅存内存，使用后续期 7 天，服务重启后清空。分类缓存最长 1 天，只存文本哈希和分类位置。规则可能漏识别或误判。图片、网页、Shell 和插件直连需单独保护。设置从下次请求生效。</string>
     <string name="privacy_loading">正在读取设置…</string>
     <string name="privacy_saving">正在保存设置…</string>
     <string name="privacy_read_error">无法读取隐私设置，请重试。已保存的配置将保留。</string>

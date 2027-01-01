@@ -186,16 +186,24 @@ func knownSpans(s string, o Options) []span {
 	}
 	mu.RLock()
 	defer mu.RUnlock()
+	return matchKnown(s, o, known, scores, &knownBits, minKnown)
+}
+
+func matchKnown(s string, o Options, known map[string][]knownValue, scores map[string]float64, bits *[1 << 14]uint64, prefix int) []span {
 	if len(known) == 0 {
 		return nil
 	}
 	var out []span
-	for i := 0; i+minKnown <= len(s); i++ {
-		if g := gram(s, i); knownBits[g/64]&(1<<(g%64)) == 0 {
-			continue
+	for i := 0; i+prefix <= len(s); i++ {
+		if bits != nil {
+			g := gram(s, i)
+			if bits[g/64]&(1<<(g%64)) == 0 {
+				continue
+			}
 		}
 		var best *knownValue
-		for j, k := range known[s[i:i+minKnown]] {
+		candidates := known[s[i:i+prefix]]
+		for j, k := range candidates {
 			if !o.coversKind(k.kind) {
 				continue
 			}
@@ -217,7 +225,10 @@ func knownSpans(s string, o Options) []span {
 				// on X)
 				continue
 			}
-			if best != nil && len(k.v) <= len(best.v) || !strings.HasPrefix(s[i:], k.v) || !standsAlone(k.kind, s, i, i+len(k.v)) {
+			if best != nil && (len(k.v) < len(best.v) || len(k.v) == len(best.v) && k.p >= best.p) {
+				continue
+			}
+			if !strings.HasPrefix(s[i:], k.v) || !standsAlone(k.kind, s, i, i+len(k.v)) {
 				continue
 			}
 			if packageAt(s, i, i+len(k.v)) {
@@ -226,7 +237,7 @@ func knownSpans(s string, o Options) []span {
 				// secret (dniray, v0.1.1965)
 				continue
 			}
-			best = &known[s[i:i+minKnown]][j]
+			best = &candidates[j]
 		}
 		if best != nil {
 			out = append(out, span{i, i + len(best.v), best.kind, ByKnown, 0, false})

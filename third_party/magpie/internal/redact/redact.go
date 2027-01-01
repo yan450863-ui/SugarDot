@@ -102,6 +102,7 @@ type Options struct {
 	// before on Route has the model's finds and the known values it had
 	// then (sentSpans)
 	sent bool
+	peer *PeerScope
 }
 
 // covers says o masks what a rule of category cat finds: "" are the
@@ -832,7 +833,11 @@ var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 // value sent as written (Warn) is named by it in the record of what was
 // found, and a preview names each value by it.
 func tag(kind, v string) string {
-	h := hmac.New(sha256.New, key())
+	return keyedTag(key(), kind, v)
+}
+
+func keyedTag(k []byte, kind, v string) string {
+	h := hmac.New(sha256.New, k)
 	h.Write([]byte(kind + "\x00" + v))
 	return "{{" + kind + "_" + strings.ToLower(b32.EncodeToString(h.Sum(nil))[:8]) + "}}"
 }
@@ -1077,7 +1082,7 @@ func Preview(s string, o Options) string {
 // longer, and Ollama Cloud turned away every turn that replayed the call
 // with 400 "invalid tool call arguments" (#3022).
 func mask(raw string, o Options, put func(kind, v string) string, escaped bool) (string, int) {
-	if len(raw) < 3 {
+	if len(raw) < 3 && !(o.peer != nil && len(raw) == 2 && len(o.Words) > 0) {
 		return raw, 0
 	}
 	s := raw // what the finders read: as long as raw, a place in one is the same in the other
@@ -1127,7 +1132,10 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 	found = append(found, ruleSpans(s, o)...)
 	// after the rules', so where a rule finds the same value it keeps the
 	// kind it has always had
-	if o.sent {
+	if o.peer != nil {
+		found = append(found, modelSpans(raw, o)...)
+		found = append(found, o.peer.knownSpans(s, o)...)
+	} else if o.sent {
 		// the model was asked about raw
 		now := modelSpans(raw, o)
 		kept := sentSpans(sentModel, raw, o, func() []span { return now })
@@ -1629,7 +1637,9 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		return s, 0
 	}
 	// nothing inside a placeholder already there, or a made-up key
-	found = outsideShapes(s, found)
+	if o.peer == nil {
+		found = outsideShapes(s, found)
+	}
 	if strings.Contains(s, "{{") {
 		for _, p := range placeholderRe.FindAllStringIndex(s, -1) {
 			found = slices.DeleteFunc(found, func(f span) bool { return f.start < p[1] && f.end > p[0] })
@@ -1684,13 +1694,21 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		h.Head, h.Len = Hint(f.kind, v)
 		if act == Warn {
 			if o.Seen != nil {
-				h.Placeholder = tag(f.kind, v)
+				if o.peer != nil {
+					h.Placeholder = keyedTag([]byte(o.peer.key), f.kind, v)
+				} else {
+					h.Placeholder = tag(f.kind, v)
+				}
 				o.Seen(h)
 			}
 			continue
 		}
 		b.WriteString(s[last:f.start])
-		h.Placeholder = put(f.kind, v)
+		if o.peer != nil {
+			h.Placeholder = o.peer.put(f.kind, v, f)
+		} else {
+			h.Placeholder = put(f.kind, v)
+		}
 		if f.bare {
 			b.WriteString(`"` + h.Placeholder + `"`)
 		} else {
@@ -1811,7 +1829,13 @@ func restore(s string, escaped bool, put map[string]int) string {
 	if len(values) == 0 {
 		return s
 	}
-	s = restoreShapes(s, put)
+	return restoreTags(restoreShapes(s, put), escaped, put, func(p string) (string, bool) {
+		v, ok := values[p]
+		return v, ok
+	})
+}
+
+func restoreTags(s string, escaped bool, put map[string]int, lookup func(string) (string, bool)) string {
 	if !strings.Contains(s, "_") {
 		return s
 	}
@@ -1826,7 +1850,7 @@ func restore(s string, escaped bool, put map[string]int) string {
 			continue
 		}
 		p := canonical(s[a:z])
-		v, ok := values[p]
+		v, ok := lookup(p)
 		if !ok {
 			continue
 		}

@@ -72,6 +72,7 @@ internal fun RemoteComputerCard(
                 if (primary.workspaceHost) DSwitch(active.isNotEmpty(), toggle)
                 else DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
             })
+        SettingsRow(stringResource(R.string.remote_coop_trust)) { HostTrustSwitch(primary, vm) }
         if (missing.size < services.size) {
             SettingsRow(stringResource(R.string.device_use_remote),
                 if (missing.isEmpty()) stringResource(R.string.device_registered) else null) {

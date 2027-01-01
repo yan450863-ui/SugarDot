@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/middleware"
 	"github.com/yetone/magpie/internal/netproxy"
@@ -191,6 +192,7 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	}
 	manage := func(pattern string, handler http.HandlerFunc) { locked(pattern, &edits, handler) }
 	manage("GET /android/settings", mobileSettings)
+	mux.Handle("POST /android/privacy/peer", authenticated(cfg.Management, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(mobilePeerPrivacy))))
 	mux.Handle("POST /android/privacy/scan", authenticated(cfg.Model, withMobileImagePrivacy(cfg.PrivacyConfig, http.HandlerFunc(mobilePrivacyScan))))
 	manage("POST /android/function", saveFunction)
 	manage("POST /android/settings", updatePreferences)
@@ -248,6 +250,30 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 		mux.Handle(pattern, authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, search)))
 	}
 	return mux
+}
+
+var peerScopePattern = lazyre.New(`^(host|room):[A-Za-z0-9:+/_-]{1,123}$`)
+
+func mobilePeerPrivacy(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Scope string `json:"scope"`
+		Text  string `json:"text"`
+		Reply bool   `json:"reply"`
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if !peerScopePattern.MatchString(in.Scope) {
+		http.Error(w, "invalid peer scope", http.StatusBadRequest)
+		return
+	}
+	text, err := masking.PeerText(r.Context(), in.Scope, in.Text, in.Reply)
+	if err != nil {
+		http.Error(w, "peer privacy check failed", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"text": text})
 }
 
 func mobilePrivacyScan(w http.ResponseWriter, r *http.Request) {

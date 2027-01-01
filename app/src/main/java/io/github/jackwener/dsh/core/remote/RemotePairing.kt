@@ -21,9 +21,10 @@ internal class RemotePairing(
     val label: String get() = if (workspaceTools) "电脑工具" else if (filesOnly) "局域网文件" else if (coopOnly) "MCP" else if (kind == RemoteKind.CodexBridge) "Codex" else "DSH NEXT"
 
     fun pairedHost(id: String, username: String, key: String, previous: RemoteHost?): RemoteHost {
-        val saved = previous?.takeIf { it.displayKind == kind && it.filesOnly == filesOnly && it.workspaceTools == workspaceTools && it.coopOnly == coopOnly && it.id == id && it.hostKeyFingerprint == fingerprint }
+        val saved = previous?.takeIf { it.id == id && matches(it) }
         val customName = saved?.name?.takeUnless { it == "$label · ${saved.host}" }
         return RemoteHost(id, customName ?: "$label · $host", host, port, username, shareApiKey = false,
+            coopTrusted = saved?.coopTrusted ?: true, coopIdentity = saved?.peerIdentity.orEmpty(),
             hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, keepAlive = saved?.keepAlive == true, coopOnly = coopOnly, filesOnly = filesOnly, workspaceTools = workspaceTools, lastProject = saved?.lastProject.orEmpty())
     }
 

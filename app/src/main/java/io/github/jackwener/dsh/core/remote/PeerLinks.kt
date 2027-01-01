@@ -11,6 +11,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
+internal suspend fun JsonObject.restorePeerText(restore: suspend (String) -> String): JsonObject {
+    val key = if ("rows" in this) "rows" else "messages"
+    val rows = this[key] as? JsonArray ?: return this
+    val restored = rows.map { item ->
+        val row = item.jsonObject
+        val text = row["text"]?.jsonPrimitive?.contentOrNull
+        if (text == null || '_' !in text) row
+        else JsonObject(row + ("text" to JsonPrimitive(restore(text))))
+    }
+    return JsonObject(this + (key to JsonArray(restored)))
+}
+
 /** One explicit endpoint per local chat. Never switch workspace or accept a remote thread from the model. */
 internal class PeerLinks(private val remotes: RemoteEngines) {
     internal class Link(val host: RemoteHost, val agent: String, val mode: String, val room: String = UUID.randomUUID().toString()) {
@@ -24,9 +36,11 @@ internal class PeerLinks(private val remotes: RemoteEngines) {
     private val locks = Array(16) { Mutex() }
     private fun lock(id: String) = locks[id.hashCode() and 15]
     private val pending = ConcurrentHashMap<String, Link>()
-    private suspend fun rpc(link: Link, op: String, args: JsonObject = JsonObject(emptyMap()), connect: Boolean = false): JsonObject? {
+    private suspend fun rpc(link: Link, op: String, args: JsonObject = JsonObject(emptyMap()), connect: Boolean = false,
+                            scope: String? = null): JsonObject? {
         val engine = remotes.engine(link.host.id)
-        if (!engine.matchesPeer(link.host)) return null
+        val saved = engine.currentPeer(link.host) ?: return null
+        if (scope != null && scope != saved.peerScope(link.room)) return null
         return try {
             withTimeoutOrNull(45000L) {
                 val peer = if (connect) engine.sdk() else engine.sdkIfReady() ?: return@withTimeoutOrNull null
@@ -77,12 +91,28 @@ internal class PeerLinks(private val remotes: RemoteEngines) {
         }
     }
     suspend fun close(id: String) { forget(id)?.let { rpc(it, "close") } }
-    suspend fun exchange(id: String, link: Link, op: String, args: JsonObject): String? = lock(id).withLock {
+    suspend fun exchange(id: String, link: Link, op: String, args: JsonObject,
+                         transform: suspend (String, String, Boolean) -> String): String? = lock(id).withLock {
         if (active.value[id] !== link || op !in setOf("info","read","task","send","cancel")) return@withLock null
-        val response = rpc(link, op, args) ?: return@withLock null
+        val engine = remotes.engine(link.host.id)
+        val scope = engine.currentPeer(link.host)?.peerScope(link.room) ?: return@withLock null
+        val request = when (op) {
+            "send", "task" -> {
+                val text = args["text"]?.jsonPrimitive?.contentOrNull ?: return@withLock null
+                val masked = transform(scope, text, false)
+                if (masked.length > 8000) return@withLock null
+                buildJsonObject { put("request", args.getValue("request")); put("text", masked) }
+            }
+            "cancel" -> JsonObject(args.filterKeys { it == "request" || it == "task" })
+            "read" -> JsonObject(args.filterKeys { it == "after" })
+            else -> JsonObject(emptyMap())
+        }
         if (active.value[id] !== link) return@withLock null
+        val response = rpc(link, op, request, scope = scope) ?: return@withLock null
+        val result = if (op == "read") response.restorePeerText { transform(scope, it, true) } else response
+        if (active.value[id] !== link || engine.currentPeer(link.host)?.peerScope(link.room) != scope) return@withLock null
         buildJsonObject {
-            put("peer", link.title); put("mode", link.mode); put("untrustedPeerData", response)
+            put("peer", link.title); put("mode", link.mode); put("untrustedPeerData", result)
         }.toString()
     }
     suspend fun nextPhoneCall(id: String, link: Link): PeerCall? {

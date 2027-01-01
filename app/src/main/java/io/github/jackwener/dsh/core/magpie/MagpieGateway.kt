@@ -200,6 +200,10 @@ class MagpieGateway @Inject constructor(
     internal suspend fun searchReady(): Boolean =
         request("/android/search", timeout = 1_500, model = true).getBoolean("ready")
 
+    internal suspend fun peerPrivacy(scope: String, text: String, reply: Boolean): String =
+        request("/privacy/peer", JSONObject().put("scope", scope).put("text", text).put("reply", reply),
+            timeout = 30_000).getString("text")
+
     internal suspend fun scanPrivateImageText(model: String, texts: List<String>): List<List<IntRange>> {
         val result = request("/android/privacy/scan", JSONObject().put("model", model).put("texts", org.json.JSONArray(texts)), timeout = 120_000, model = true)
         val spans = result.getJSONArray("spans")
