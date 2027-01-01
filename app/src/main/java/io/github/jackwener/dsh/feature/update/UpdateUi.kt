@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.update
 
 import android.content.Context
+import android.text.format.Formatter
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -154,7 +155,7 @@ private fun UpdateProgress(state: UpdateState.Downloading, c: UpdateColors) {
 
 fun failureText(context: Context, f: UpdateFailure): String = when (f) {
     is UpdateFailure.Network -> context.getString(R.string.upd_err_network, f.detail.take(200))
-    is UpdateFailure.NoSpace -> context.getString(R.string.upd_err_space, size(context, f.needed))
+    is UpdateFailure.NoSpace -> context.getString(R.string.upd_err_space, Formatter.formatShortFileSize(context, f.needed))
     UpdateFailure.UnknownSourcesDenied -> context.getString(R.string.upd_err_unknown_sources)
     is UpdateFailure.Install -> context.getString(R.string.upd_err_install, listOfNotNull("status ${f.status}", f.message).joinToString(": "))
     is UpdateFailure.InvalidPackage -> localFailureText(context, f.failure)

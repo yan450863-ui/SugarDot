@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,64 +71,68 @@ internal fun UpdatePanel(
 ) {
     val dark = Dsh.colors.isDark
     val colors = remember(dark) { UpdateColors(dark) }
-    DDialogWindow(dismiss) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val compact = maxHeight <= 490.dp
-            val narrow = maxWidth <= 370.dp
-            val inset = if (narrow) 17.dp else 22.dp
-            val entry = remember { Animatable(0f) }
-            LaunchedEffect(Unit) { entry.animateTo(1f, tween(320, easing = CubicBezierEasing(.22f, .9f, .24f, 1.14f))) }
-            val close by rememberUpdatedState(dismiss)
-            Box(Modifier.matchParentSize()
-                .then(if (dark) Modifier.background(Color(0xFF0C1423)) else Modifier.background(
-                    Brush.linearGradient(listOf(Color(0xFFD5E4FC), Color(0xFFEDF1FA), Color(0xFFCADBF9)))))
-                .background(Brush.verticalGradient(0f to Color.Transparent, .26f to Color(0x30345184),
-                    .68f to Color(0x3614244B), 1f to Color.Transparent))
-                .pointerInput(Unit) { detectTapGestures { close() } })
-            val shape = RoundedCornerShape(28.dp)
-            Column(Modifier.padding(horizontal = if (narrow) 16.dp else 24.dp)
-                .widthIn(max = 392.dp).fillMaxWidth().heightIn(max = maxHeight - if (compact) 64.dp else 116.dp)
-                .graphicsLayer {
-                    alpha = entry.value.coerceIn(0f, 1f)
-                    scaleX = .96f + .04f * entry.value
-                    scaleY = scaleX
-                    translationY = 7.dp.toPx() * (1f - entry.value)
-                }
-                .dropShadow(shape, Shadow(65.dp, Color(0x24142D60), offset = DpOffset(0.dp, 22.dp)))
-                .dropShadow(shape, Shadow(9.dp, Color(0x142B4673), offset = DpOffset(0.dp, 3.dp)))
-                .clip(shape).background(colors.paper)
-                .pointerInput(Unit) { detectTapGestures { } }) {
-                UpdateHeader(colors, version, installed, bytes, narrow, compact)
-                val change = remember { Animatable(1f) }
-                var previous by remember { mutableStateOf(phase) }
-                LaunchedEffect(phase) {
-                    if (previous != phase) {
-                        previous = phase
-                        change.snapTo(.2f)
-                        change.animateTo(1f, tween(210, easing = LinearEasing))
+    val type = LocalTextStyle.current.copy(letterSpacing = 0.sp,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
+    CompositionLocalProvider(LocalTextStyle provides type) {
+        DDialogWindow(dismiss) {
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val compact = maxHeight <= 490.dp
+                val narrow = maxWidth <= 370.dp
+                val inset = if (narrow) 17.dp else 22.dp
+                val entry = remember { Animatable(0f) }
+                LaunchedEffect(Unit) { entry.animateTo(1f, tween(320, easing = CubicBezierEasing(.22f, .9f, .24f, 1.14f))) }
+                val close by rememberUpdatedState(dismiss)
+                Box(Modifier.matchParentSize()
+                    .then(if (dark) Modifier.background(Color(0xFF0C1423)) else Modifier.background(
+                        Brush.linearGradient(listOf(Color(0xFFD5E4FC), Color(0xFFEDF1FA), Color(0xFFCADBF9)))))
+                    .background(Brush.verticalGradient(0f to Color.Transparent, .26f to Color(0x30345184),
+                        .68f to Color(0x3614244B), 1f to Color.Transparent))
+                    .pointerInput(Unit) { detectTapGestures { close() } })
+                val shape = RoundedCornerShape(28.dp)
+                Column(Modifier.padding(horizontal = if (narrow) 16.dp else 24.dp)
+                    .widthIn(max = 392.dp).fillMaxWidth().heightIn(max = maxHeight - if (compact) 64.dp else 116.dp)
+                    .graphicsLayer {
+                        alpha = entry.value.coerceIn(0f, 1f)
+                        scaleX = .96f + .04f * entry.value
+                        scaleY = scaleX
+                        translationY = 7.dp.toPx() * (1f - entry.value)
                     }
-                }
-                Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = inset)
-                    .graphicsLayer { alpha = change.value; translationY = 5.dp.toPx() * (1f - change.value) }) {
-                    content(colors)
-                }
-                Column(Modifier.fillMaxWidth().padding(horizontal = if (compact) 18.dp else inset)
-                    .padding(top = if (compact) 10.dp else inset, bottom = when {
-                        compact -> 10.dp
-                        narrow -> 17.dp
-                        skip != null -> 8.dp
-                        else -> 18.dp
-                    }), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (secondary != null) PanelButton(secondary, colors.tint, colors.ink, Modifier.weight(1f))
-                        PanelButton(primary, when {
-                            quiet -> colors.tint
-                            danger -> colors.warn
-                            else -> colors.blue
-                        }, if (quiet) colors.ink else Color.White, Modifier.weight(1.65f))
+                    .dropShadow(shape, Shadow(65.dp, Color(0x24142D60), offset = DpOffset(0.dp, 22.dp)))
+                    .dropShadow(shape, Shadow(9.dp, Color(0x142B4673), offset = DpOffset(0.dp, 3.dp)))
+                    .clip(shape).background(colors.paper)
+                    .pointerInput(Unit) { detectTapGestures { } }) {
+                    UpdateHeader(colors, version, installed, bytes, narrow, compact)
+                    val change = remember { Animatable(1f) }
+                    var previous by remember { mutableStateOf(phase) }
+                    LaunchedEffect(phase) {
+                        if (previous != phase) {
+                            previous = phase
+                            change.snapTo(.2f)
+                            change.animateTo(1f, tween(210, easing = LinearEasing))
+                        }
                     }
-                    if (skip != null) PanelButton(UpdateAction(stringResource(R.string.upd_skip), skip),
-                        Color.Transparent, colors.muted, Modifier.padding(top = if (compact) 0.dp else 7.dp), small = true)
+                    Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = inset)
+                        .graphicsLayer { alpha = change.value; translationY = 5.dp.toPx() * (1f - change.value) }) {
+                        content(colors)
+                    }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = if (compact) 18.dp else inset)
+                        .padding(top = if (compact) 10.dp else inset, bottom = when {
+                            compact -> 10.dp
+                            narrow -> 17.dp
+                            skip != null -> 8.dp
+                            else -> 18.dp
+                        }), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (secondary != null) PanelButton(secondary, colors.tint, colors.ink, Modifier.weight(1f))
+                            PanelButton(primary, when {
+                                quiet -> colors.tint
+                                danger -> colors.warn
+                                else -> colors.blue
+                            }, if (quiet) colors.ink else Color.White, Modifier.weight(1.65f))
+                        }
+                        if (skip != null) PanelButton(UpdateAction(stringResource(R.string.upd_skip), skip),
+                            Color.Transparent, colors.muted, Modifier.padding(top = if (compact) 0.dp else 7.dp), small = true)
+                    }
                 }
             }
         }
