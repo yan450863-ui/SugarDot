@@ -9,4 +9,7 @@
     <string name="runtime_yes">支持%1$s</string>
     <string name="runtime_no">不支持%1$s</string>
     <string name="runtime_unknown">%1$s · 未确认</string>
+    <string name="runtime_model_number">型号</string>
+    <string name="runtime_protocol">协议</string>
+    <string name="runtime_address">地址</string>
 </resources>

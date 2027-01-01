@@ -46,6 +46,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import io.github.jackwener.dsh.feature.conversation.ProcessKind
+import io.github.jackwener.dsh.core.provider.ModelVision
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -231,7 +234,7 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, vm: Setti
             is EngineState.Failed -> R.string.overview_error
         }
     }
-    val hostLabel = if (remote == null) stringResource(R.string.remote_this_phone) + " · " + android.os.Build.MODEL else host?.displayName.orEmpty().ifBlank { stringResource(R.string.overview_unknown) }
+    val hostLabel = if (remote == null) stringResource(R.string.remote_this_phone) else host?.displayName.orEmpty().ifBlank { stringResource(R.string.overview_unknown) }
     val modelName = if (remote != null) host?.model.orEmpty() else model.choice.let { it.provider?.modelNames?.get(it.model) ?: it.model }
     val env = when {
         remote != null -> stringResource(R.string.set_remote)
@@ -273,33 +276,51 @@ private fun RuntimeDetails(kind: RuntimePanelKind, home: HomeViewModel, vm: Sett
                 RuntimePanelKind.Device -> {
                     val hosts by home.hosts.collectAsStateWithLifecycle()
                     val options = listOf(null to stringResource(R.string.remote_this_phone)) + hosts.filter { it.workspaceHost }.map { it.id to it.displayName }
-                    options.forEach { (id, name) ->
+                    if (options.size > 1) options.forEach { (id, name) ->
                         val selected = id == remote?.hostId
                         SettingsRow(name, divider = false, onClick = {
                             if (!selected) home.setWorkspace(id)
                             close()
                         }) { if (selected) DIcon(R.drawable.dsw_check_outline, size = 20.dp, tint = c.info) }
                     }
-                }
-                RuntimePanelKind.Model -> {
-                    val settings by vm.settings.collectAsStateWithLifecycle()
-                    RuntimeValue(R.string.provider_unified_context, if (available) Fmt.tokens(choice.contextWindow) + " tokens" else "—")
-                    val tools = when {
-                        !available -> null
-                        choice.isDeepSeek || choice.provider?.verified?.contains(choice.model) == true -> true
-                        else -> null
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                        RuntimeCapability(R.drawable.sugar_runtime_image, R.string.ms_vision, if (available) choice.acceptsImages else null)
-                        RuntimeCapability(R.drawable.sugar_runtime_tool, R.string.desktop_tools, tools)
-                        RuntimeCapability(R.drawable.sugar_runtime_think, R.string.think, if (available) choice.isDeepSeek || model.reasoning(settings.reasoningCatalog) != null else null)
-                    }
-                }
-                RuntimePanelKind.Environment -> {
-                    RuntimeValue(R.string.runtime_device, device)
                     if (local) {
+                        RuntimeValue(R.string.runtime_model_number, android.os.Build.MODEL)
                         RuntimeValue(R.string.skin_system, "Android " + android.os.Build.VERSION.RELEASE)
                         RuntimeValue(R.string.runtime_arch, android.os.Build.SUPPORTED_ABIS.first())
+                    } else RuntimeValue(R.string.runtime_connection, stringResource(status))
+                }
+                RuntimePanelKind.Model -> {
+                    if (available) {
+                        val settings by vm.settings.collectAsStateWithLifecycle()
+                        val provider = choice.provider ?: vm.deepSeekProvider
+                        val protocols = (magpieKeyProtocols() + ("decide" to "System One")).toMap()
+                        val endpoints = remember(provider, choice.model) { vm.modelEndpoints(provider, choice.model) }
+                        RuntimeValue(R.string.routing_provider, provider.name)
+                        for ((key, address) in endpoints.ifEmpty { mapOf("" to "") }) {
+                            RuntimeValue(R.string.runtime_protocol, protocols[key] ?: protocols.getValue(""))
+                            val url = address.toHttpUrlOrNull()?.let {
+                                val host = it.toUri().rawAuthority.substringAfterLast('@')
+                                it.scheme + "://" + host + it.encodedPath.trimEnd('/')
+                            }
+                            RuntimeValue(R.string.runtime_address, url ?: stringResource(R.string.fr_state_missing))
+                        }
+                        RuntimeValue(R.string.provider_unified_context, Fmt.tokens(choice.contextWindow) + " tokens")
+                        val id = provider.modelNames[choice.model] ?: choice.model
+                        val limits = provider.limits[choice.model]
+                        val vision = limits?.images ?: limits?.detectedImages ?: ModelVision.guess(id).takeIf {
+                            it || choice.isDeepSeek || id.substringAfterLast('/').startsWith("deepseek-", true)
+                        }
+                        val tools = true.takeIf { choice.isDeepSeek || choice.model in provider.verified }
+                        val thinking = if (choice.isDeepSeek) true else model.reasoning(settings.reasoningCatalog)?.levels?.isNotEmpty()
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            RuntimeCapability(R.drawable.sugar_runtime_image, R.string.ms_vision, vision, c.success)
+                            RuntimeCapability(ProcessKind.Tool.icon, R.string.ms_tools, tools, c.info)
+                            RuntimeCapability(ProcessKind.Thought.icon, R.string.think, thinking, c.warn)
+                        }
+                    } else RuntimeValue(R.string.runtime_device, device)
+                }
+                RuntimePanelKind.Environment -> {
+                    if (local) {
                         RuntimeValue(R.string.overview_env, env)
                         if (installed.linux) RuntimeValue(R.string.overview_kit, stringResource(installed.message ?: if (installed.kit) R.string.module_installed else R.string.overview_none))
                     } else RuntimeValue(R.string.runtime_connection, stringResource(status))
@@ -341,15 +362,21 @@ private fun RuntimeValue(label: Int, value: String) {
 }
 
 @Composable
-private fun RuntimeCapability(icon: Int, name: Int, supported: Boolean?) {
+private fun RuntimeCapability(icon: Int, name: Int, supported: Boolean?, color: Color) {
     val feedback = LocalFeedback.current
-    val tint = if (supported == true) Dsh.colors.info else Dsh.colors.labelSecondary
-    val label = stringResource(when (supported) { true -> R.string.runtime_yes; false -> R.string.runtime_no; null -> R.string.runtime_unknown }, stringResource(name))
-    Box(Modifier.size(48.dp).background(tint.copy(.08f), Radius.lg), contentAlignment = Alignment.Center) {
-        IconBtn(icon, { feedback?.show(label) }, contentDescription = label, size = 48.dp, iconSize = 22.dp, tint = tint, shape = Radius.lg)
-        if (supported == false) Canvas(Modifier.size(22.dp)) {
-            drawLine(tint, androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, size.height), 2.dp.toPx())
+    val tint = if (supported == true) color else Dsh.colors.labelSecondary
+    val title = stringResource(name)
+    val label = stringResource(when (supported) { true -> R.string.runtime_yes; false -> R.string.runtime_no; null -> R.string.runtime_unknown }, title)
+    Column(Modifier.widthIn(min = 72.dp).clip(Radius.lg).homeClick(.94f, label) { feedback?.show(label) }
+        .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            DIcon(icon, size = 24.dp, tint = tint)
+            if (supported == false) Canvas(Modifier.size(24.dp)) {
+                val start = androidx.compose.ui.geometry.Offset(2.dp.toPx(), 2.dp.toPx())
+                drawLine(tint, start, androidx.compose.ui.geometry.Offset(size.width, size.height) - start, 2.dp.toPx(), StrokeCap.Round)
+            }
         }
+        Text(if (supported == null) label else title, color = Dsh.colors.labelSecondary, style = DshType.xxs12)
     }
 }
 

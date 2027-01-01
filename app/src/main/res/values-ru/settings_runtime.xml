@@ -9,4 +9,7 @@
     <string name="runtime_yes">%1$s поддерживается</string>
     <string name="runtime_no">%1$s не поддерживается</string>
     <string name="runtime_unknown">%1$s · Не проверено</string>
+    <string name="runtime_model_number">Модель</string>
+    <string name="runtime_protocol">Протокол</string>
+    <string name="runtime_address">Адрес</string>
 </resources>

@@ -80,6 +80,16 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     val settings: StateFlow<DshSettings> = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, DshSettings())
     val engineState: StateFlow<EngineState> = engine.state
+    internal fun modelEndpoints(provider: ProviderConfig, model: String): Map<String, String> {
+        val protocol = provider.limits[model]?.requestProtocol?.wireName
+        if (provider.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET) {
+            val endpoints = magpie.providerEndpoints(provider.id, serviceEndpoints)
+            return if (protocol == null) endpoints else mapOf(protocol to endpoints[protocol].orEmpty())
+        }
+        val api = if (provider.interfaceType == io.github.jackwener.dsh.core.provider.API_RESPONSES) "responses" else "chat"
+        return mapOf((protocol ?: api) to provider.baseUrl)
+    }
+
     internal val storageUsage = StorageUsageState(context, viewModelScope)
     internal val imageTool = engine.imageTool
     internal val videoTool = engine.videoTool

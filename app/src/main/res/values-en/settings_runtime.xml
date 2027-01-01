@@ -9,4 +9,7 @@
     <string name="runtime_yes">%1$s supported</string>
     <string name="runtime_no">%1$s unsupported</string>
     <string name="runtime_unknown">%1$s · Unverified</string>
+    <string name="runtime_model_number">Model</string>
+    <string name="runtime_protocol">Protocol</string>
+    <string name="runtime_address">Address</string>
 </resources>
