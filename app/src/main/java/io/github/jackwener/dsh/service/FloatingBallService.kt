@@ -458,7 +458,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         bubble?.cancel()
         capsule?.animate()?.cancel()
         capsule?.alpha = 1f
-        bubbleVisible = !island && statusOn && bar == null && text != R.string.float_idle
+        bubbleVisible = !island && statusOn && text != R.string.float_idle
         if (bubbleVisible) bubble = scope.launch {
             delay(2400)
             capsule?.animate()?.alpha(0f)?.setDuration(240)?.withEndAction {
