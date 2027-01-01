@@ -45,6 +45,7 @@ data class SshTarget(
     val phoneName: String? = null,
     val relayGrant: String? = null,
     val onGrant: ((String) -> Unit)? = null,
+    val pairingScan: String? = null,
 ) {
     override fun toString() = "SshTarget($user@$host:$port)" // never the secrets
 }
@@ -222,6 +223,7 @@ class SshConnection private constructor(
                 }
                 val channel = session.createExecChannel(command)
                 target.phoneName?.let { channel.setEnv("SUGARDOT_PHONE", it) }
+                target.pairingScan?.let { channel.setEnv("SUGARDOT_SCAN", it) }
                 if (terminal) channel.setRedirectErrorStream(true)
                 channel.open().verify(CONNECT_TIMEOUT)
                 if (terminal) {

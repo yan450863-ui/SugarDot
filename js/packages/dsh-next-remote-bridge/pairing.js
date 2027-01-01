@@ -29,7 +29,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   let devices = record.devices ?? []
   let closed = false
   let remoteChanged
-  const remoteGrant = username => !closed && devices.find(d => d.username === username)?.remoteGrant || undefined
+  const registration = username => !closed && devices.find(d => d.username === username)?.remoteGrant || undefined
+  const remoteGrant = username => !closed && devices.find(d => d.username === username && !d.remotePaused)?.remoteGrant || undefined
   function syncRemote() {
     remoteChanged?.(new Map(devices.filter(d => remoteGrant(d.username)).map(d => [d.username,d.remoteGrant])))
   }
@@ -105,12 +106,13 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       devices = updated
     }).catch(() => {})
   }
-  function refresh(mode) {
+  function refresh(mode, group, remote = false) {
     if (closed) return
     if (!host) return
     const token = randomSecret()
     const code = 'SugarDot/1 ' + JSON.stringify({ host, port, user, fingerprint: record.fingerprint, token })
     invite = { root, chat: mode === 'chat', hash: digest(token), expires: Date.now() + 300_000 }
+    if (/^[a-f0-9]{32}$/.test(group)) Object.assign(invite, { group, remote: remote === true })
     return code
   }
   function endpoint(address) {
@@ -139,15 +141,34 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     const device = devices.find(item => item.username === username)
     if (device && timingSafeEqual(Buffer.from(hash), Buffer.from(device.hash))) return { username }
   }
+  function registrationFor(ticket, scan, previous) {
+    if (!ticket.group || !scan) return
+    return {
+      group: digest(ticket.group + scan).slice(0, 32),
+      remoteGrant: previous?.remoteGrant || randomBytes(32).toString('base64url'),
+      remotePaused: previous ? !previous.remoteGrant || !!previous.remotePaused : !ticket.remote
+    }
+  }
   // A device that still has its original SSH credential can confirm a fresh
   // one-time QR ticket without being added to the device list again.
-  function resume(username, codeHash) {
+  function resume(username, codeHash, scan) {
     if (!paired(username) || !invite || invite.root !== root || Date.now() >= invite.expires ||
         !/^[0-9a-f]{64}$/.test(codeHash) || !timingSafeEqual(Buffer.from(codeHash), Buffer.from(invite.hash))) return false
+    const ticket = invite
     consumeInvite()
-    return true
+    if (!ticket.group || !scan) return true
+    return enqueue(async () => {
+      const previous = devices.find(d => d.username === username)
+      if (closed || !previous) return false
+      const fields = registrationFor(ticket, scan, previous)
+      const updated = devices.map(d => d === previous ? { ...d, ...fields } : d)
+      await save(updated, root)
+      devices = updated
+      syncRemote()
+      return { group: fields.group, relay: fields.remoteGrant }
+    })
   }
-  async function issue(ticket, channel, name) {
+  async function issue(ticket, channel, name, scan) {
     await enqueue(async () => {
       if (ticket.root !== root || ticket.used || Date.now() >= ticket.expires || devices.length >= 32) throw new Error('Invalid pairing request')
       ticket.used = true
@@ -157,16 +178,19 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
         ? { desktopScope: 'all', fileSharing: true, allFolders: true, uploadRoot: root, controlRoot: null, allowFull: false }
         : { ...(!filesOnly && !coopOnly ? { allFolders: true, fileSharing: true } : {}),
             ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : { desktopScope: 'all', uploadRoot: root, controlRoot: root }) }
-      const updated = [...devices, { username, hash: digest(password), name, ...access }]
+      const fields = registrationFor(ticket, scan)
+      const updated = [...devices, { username, hash: digest(password), name, ...access, ...fields }]
       await save(updated, root)
       devices = updated
-      channel.end(JSON.stringify({ username, password, key }) + '\n')
+      syncRemote()
+      channel.end(JSON.stringify({ username, password, key, group: fields?.group, relay: fields?.remoteGrant }) + '\n')
     }).catch(() => {})
     if (!channel.writableEnded) channel.end()
   }
   // Local control channel only. Never expose the stored credential or QR ticket.
   function permissions() {
-    return devices.map(({ username, name, fileSharing }) => ({
+    return devices.map(({ username, name, fileSharing, group }) => ({
+      ...(group && { group }),
       username, name: name || '手机', online: connections.has(username),
       remote: !!remoteGrant(username),
       ...(!filesOnly && !coopOnly ? {
@@ -181,8 +205,11 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       let updated
       if (permission === 'remove') updated = devices.filter(d => d.username !== username)
       else if (permission === 'remote' && typeof enable === 'boolean') {
-        const grant = enable ? remoteGrant(username) || randomBytes(32).toString('base64url') : undefined
-        updated = devices.map(d => d.username === username ? { ...d, remoteGrant: grant } : d)
+        updated = devices.map(d => {
+          if (d.username !== username) return d
+          if (d.group) return { ...d, remotePaused: !enable }
+          return { ...d, remoteGrant: enable ? d.remoteGrant || randomBytes(32).toString('base64url') : undefined }
+        })
       }
       else {
         if (filesOnly || coopOnly || typeof enable !== 'boolean') throw Error('Invalid permission')
@@ -208,7 +235,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return permissions()
     })
   }
-  return { remoteGrant, onRemoteChange, rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess, permissions, change, refresh, authenticate, issue, resume, canCooperate, canUseDesktopAll, canUseCodexAll, canUseCodex, canPreview, canControl, canFull, canUpload,
+  return { registration, remoteGrant, onRemoteChange, rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess, permissions, change, refresh, authenticate, issue, resume, canCooperate, canUseDesktopAll, canUseCodexAll, canUseCodex, canPreview, canControl, canFull, canUpload,
     filesOnly, lanEnabled, toolsEnabled, paired, endpoint, connected, get online() { return connections.size }, get root() { return root }, async close() {
     closed = true
     onRemoteChange(null)

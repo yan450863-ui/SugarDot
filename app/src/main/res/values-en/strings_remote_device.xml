@@ -1,0 +1,14 @@
+<resources>
+    <string name="device_tools">Computer tools</string>
+    <string name="device_files">File sharing</string>
+    <string name="device_lan">Local network</string>
+    <string name="device_relay">Relay</string>
+    <string name="device_use_remote">Use remote access</string>
+    <string name="device_registered">Relay registered on this phone</string>
+    <string name="device_unregistered">Relay not registered</string>
+    <string name="device_register">Scan to register relay</string>
+    <string name="device_register_hint">Scan the pairing code on this computer. The computer controls remote access.</string>
+    <string name="device_services">Services and settings</string>
+    <string name="device_paired">Paired %1$s</string>
+    <string name="device_partial">Paired %1$s. Failed to pair %2$s.</string>
+</resources>

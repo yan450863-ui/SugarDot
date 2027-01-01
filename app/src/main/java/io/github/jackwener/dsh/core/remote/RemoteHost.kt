@@ -40,6 +40,8 @@ data class RemoteHost(
     val workspaceTools: Boolean = false,
     val webRoot: String = "",
     val keepAlive: Boolean = false,
+    val deviceGroup: String = "",
+    val relayEnabled: Boolean = true,
 ) {
     val webHost: Boolean get() = kind == RemoteKind.DshWeb
     val displayKind: RemoteKind get() = when {

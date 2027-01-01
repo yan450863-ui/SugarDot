@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -34,65 +35,164 @@ partial class Bridge {
     Label Hint(Form f,string value,int y,int h){
         var label=new Label{Text=value,ForeColor=gray,UseMnemonic=false};label.SetBounds(22,y,420,h);f.Controls.Add(label);return label;
     }
-    async Task LoadPhones(ComboBox services,ComboBox phones,string username=null,string permission=null,bool enable=false){
-        int service=services.SelectedIndex;
-        phones.Items.Clear();phones.Enabled=services.Enabled=false;
-        try{
+    static bool RemoteAvailable(){
+        return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SugarDot","Connect","host.key"));
+    }
+    static readonly string[] ServiceNames={"DSH NEXT","Codex","共享","仅协作"};
+    class PhoneGrant {
+        public int Service;
+        public Dictionary<string,object> Row;
+        public string Id {get{return (string)Row["username"];}}
+        public string Suffix {get{return Id.Substring(Math.Max(0,Id.Length-6)).ToUpperInvariant();}}
+        public string Group {get{object g;return Row.TryGetValue("group",out g)?g as string:null;}}
+        public bool Legacy {get{return String.IsNullOrWhiteSpace(Group);}}
+        public string Key {get{return Legacy?Service+":"+Id:"group:"+Group;}}
+        public string Label {get{return Row["name"]+(Legacy?" · "+Suffix:"");}}
+        public bool On(string key){object value;return Row.TryGetValue(key,out value) && true.Equals(value);}
+    }
+    async Task<PhoneGrant[]> PhoneRows(int service,PhoneGrant phone=null,string permission=null,bool enable=false){
+        var username=phone==null?null:phone.Id;
+        string result;
+        if(service==0){
+            if(!DshActive())return null;
+            result=await DshRequest("permissions",username,permission,enable);
+        }else{
             var host=service==1?child:service==2?fileService:relay;
-            var result=service==0?await DshRequest("permissions",username,permission,enable):host==null?"":await Invite(host,json.Serialize(new {username,permission,enable}));
-            if(!result.StartsWith("[")){
-                phones.Items.Add(service==0?"请重载新版插件":"请先开启服务");
-                if(permission!=null)MessageBox.Show(panel,"未能确认授权变更，请刷新。",title);
-            }else{
-                foreach(var row in json.Deserialize<Dictionary<string,object>[]>(result)){
-                    var id=(string)row["username"];
-                    var label=((bool)row["online"]?"● ":"○ ")+row["name"]+" · "+id.Substring(Math.Max(0,id.Length-6)).ToUpperInvariant();
-                    phones.Items.Add(new PhoneGrant{Label=label,Row=row});
-                    if(id==username)phones.SelectedIndex=phones.Items.Count-1;
+            if(host==null || host.HasExited)return null;
+            result=await Invite(host,json.Serialize(new {username,permission,enable}));
+        }
+        if(!result.StartsWith("["))throw new IOException();
+        return json.Deserialize<Dictionary<string,object>[]>(result).Select(row=>new PhoneGrant{Service=service,Row=row}).ToArray();
+    }
+    void MyDevices(){
+        using(var f=Sheet("我的设备",460)){
+            f.ClientSize=new Size(546,460);
+            var heading=Caption(f,"我的设备",18,10,336,38,12,ink,true);
+            var list=new Panel{AutoScroll=true};list.SetBounds(16,106,522,344);f.Controls.Add(list);
+            var state=Caption(f,"",18,48,510,54,9,gray);
+            var rows=new List<PhoneGrant>();
+            string selected=null;
+            Action render=null;
+            var back=ActionButton(f,"‹ 返回",358,11,82,()=>{selected=null;render();});
+            Func<PhoneGrant[],string,bool,Task> reload=null;
+            var refresh=ActionButton(f,"刷新",448,11,80,async()=>await reload(null,null,false));
+            render=()=>{
+                var detail=rows.Where(p=>p.Key==selected).ToArray();
+                if(detail.Length==0)selected=null;
+                back.Visible=selected!=null;
+                heading.Text=selected==null?"我的设备":detail[0].Label+" · 权限管理";
+                list.SuspendLayout();list.AutoScrollPosition=Point.Empty;
+                while(list.Controls.Count>0)list.Controls[0].Dispose();
+                float scale=list.Width/522f;
+                int top=0;
+                Action<Card> append=card=>{
+                    card.Scale(new SizeF(scale,scale));card.Top=top;
+                    top=card.Bottom+(int)(10*scale);
+                };
+                if(selected!=null){
+                    foreach(var phone in detail)append(PermissionCard(f,list,phone,reload));
+                }else foreach(var group in rows.GroupBy(p=>p.Key)){
+                    var device=group.ToArray();var first=device[0];
+                    var card=Block(list,0,0,496,90);
+                    bool online=device.Any(p=>p.On("online"));
+                    Caption(card,first.Label,16,10,216,30,11,ink,true);
+                    Caption(card,online?"在线":"离线",234,10,50,30,9,online?Color.SeaGreen:gray);
+                    Caption(card,String.Join(" · ",device.Select(p=>ServiceNames[p.Service]).Distinct()),16,46,268,30,9,gray);
+                    var capable=device.Where(p=>p.Row.ContainsKey("remote")).ToArray();
+                    bool on=capable.Any(p=>p.On("remote"));
+                    bool partial=on && device.Any(p=>!p.On("remote"));
+                    bool canComplete=partial && capable.Length==device.Length && RemoteAvailable();
+                    ActionButton(card,"权限管理 ›",376,canComplete?7:27,106,()=>{selected=first.Key;render();});
+                    if(canComplete)ActionButton(card,"全部开启",376,47,106,async()=>await reload(capable.Where(p=>!p.On("remote")).ToArray(),"remote",true));
+                    string label=capable.Length==0?"不支持远程":partial?"部分远程开启":"允许远程";
+                    Caption(card,label,282,8,90,26,9,gray).TextAlign=ContentAlignment.MiddleCenter;
+                    var toggle=Switch(card,first.Label+" · "+(on?"关闭远程":"开启远程"),299,36,async()=>{
+                        var changes=capable.Where(p=>p.On("remote")==on).ToArray();
+                        await reload(changes,"remote",!on);
+                    });
+                    SetToggle(toggle,on);toggle.Enabled=capable.Length>0 && (on || RemoteAvailable());
+                    append(card);
                 }
-                if(phones.Items.Count==0)phones.Items.Add("暂无配对");
-            }
-        }catch(Exception){phones.Items.Add("读取失败，请刷新");}
-        finally{
-            if(phones.SelectedIndex<0 && phones.Items.Count>0)phones.SelectedIndex=0;
-            phones.Enabled=services.Enabled=true;
+                if(rows.Count==0){
+                    var empty=Caption(list,"未找到配对设备",0,0,496,178,11,gray);
+                    empty.TextAlign=ContentAlignment.MiddleCenter;empty.Scale(new SizeF(scale,scale));
+                }
+                list.ResumeLayout();
+            };
+            reload=async(targets,key,enable)=>{
+                refresh.Enabled=back.Enabled=list.Enabled=false;
+                state.Text=key==null?"正在读取设备…":"正在更新权限…";
+                var failed=new List<string>();
+                int scroll=-list.AutoScrollPosition.Y;
+                if(targets!=null)f.ControlBox=false;
+                if(targets!=null)foreach(var p in targets){
+                    try{
+                        if(key=="remote" && enable && !RemoteAvailable())throw new IOException();
+                        var result=await PhoneRows(p.Service,p,key,enable);
+                        var match=result==null?null:result.FirstOrDefault(r=>r.Id==p.Id);
+                        if(result==null || (key=="remove"?match!=null:match==null || !match.Row.ContainsKey(key) || match.On(key)!=enable))failed.Add(ServiceNames[p.Service]);
+                    }catch(Exception){failed.Add(ServiceNames[p.Service]);}
+                }
+                if(targets!=null)f.ControlBox=true;
+                rows.Clear();var off=new List<string>();var errors=new List<string>();
+                for(int i=0;i<ServiceNames.Length;i++){
+                    try{
+                        var result=await PhoneRows(i);
+                        if(result==null)off.Add(ServiceNames[i]);else rows.AddRange(result);
+                    }catch(Exception){errors.Add(i==0?"DSH NEXT（请更新或重载插件）":ServiceNames[i]);}
+                    if(f.IsDisposed)return;
+                }
+                var notes=new List<string>();
+                if(failed.Count>0)notes.Add((failed.Count<targets.Length?"部分已更新，":"")+String.Join("、",failed)+" 未确认，请刷新");
+                else if(key!=null)notes.Add(key=="remove"?"已解除配对":key=="remote" && enable && targets.Any(p=>p.Legacy)?"已授权，请在同一局域网重连一次":enable?"已开启":"已关闭");
+                if(errors.Count>0)notes.Add("读取失败："+String.Join("、",errors));
+                if(!RemoteAvailable())notes.Add("本机未配置远程");
+                if(rows.Any(p=>!p.Row.ContainsKey("remote")))notes.Add("部分服务不支持远程，请更新");
+                if(off.Count>0)notes.Add(String.Join("、",off)+" 未运行，授权不变");
+                state.ForeColor=failed.Count+errors.Count>0?Color.Firebrick:gray;
+                state.Text=notes.Count==0?"仅管理运行中的服务":String.Join(" · ",notes);
+                var previous=selected;
+                render();refresh.Enabled=back.Enabled=list.Enabled=true;
+                if(previous==selected)list.AutoScrollPosition=new Point(0,scroll);
+            };
+            f.Shown+=async(o,e)=>await reload(null,null,false);
+            f.ShowDialog(panel);
         }
     }
-    class PhoneGrant{
-        public string Label;
-        public Dictionary<string,object> Row;
-        public override string ToString(){return Label;}
-    }
-    void PhoneActions(ComboBox services,ComboBox phones){
-        var phone=phones.SelectedItem as PhoneGrant;
-        if(phone==null){MessageBox.Show(panel,"请先开启服务并选择已配对的手机。",title);return;}
-        var popup=new ContextMenuStrip{Font=panel.Font};
+    Card PermissionCard(Form f,Panel list,PhoneGrant phone,Func<PhoneGrant[],string,bool,Task> reload){
+        var card=Block(list,0,0,496,56);
+        string name=ServiceNames[phone.Service]+" · "+phone.Suffix;
+        Caption(card,name,16,10,252,36,10,ink,true);
+        Caption(card,phone.On("online")?"在线":"离线",286,10,68,36,9,gray);
+        int count=0;
         Action<string,string,string> add=(key,label,warning)=>{
             bool remove=key=="remove";
             if(!remove && !phone.Row.ContainsKey(key))return;
-            bool enable=!remove && !(bool)phone.Row[key];
-            var item=new ToolStripMenuItem(label){Checked=!remove && !enable};
-            if(key=="full" && !(bool)phone.Row["control"])item.Enabled=false;
-            item.Click+=async(o,e)=>{
-                if((remove||enable) && MessageBox.Show(panel,phone.Label+"\n"+warning,services.Text,MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
-                await LoadPhones(services,phones,(string)phone.Row["username"],key,enable);
+            bool enable=!remove && !phone.On(key);
+            Action change=async()=>{
+                if((remove||enable) && MessageBox.Show(f,phone.Label+"\n"+warning,name,MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+                await reload(new[]{phone},key,enable);
             };
-            popup.Items.Add(item);
+            if(remove){ActionButton(card,label,376,10,106,change).ForeColor=Color.Firebrick;return;}
+            int x=16+count%2*244,y=51+count/2*44;count++;
+            Caption(card,label,x,y,148,38,10,ink);
+            var toggle=Switch(card,name+" · "+label,x+164,y,change);
+            SetToggle(toggle,!enable);
+            if(key=="full" && !phone.On("control") || key=="remote" && enable && !RemoteAvailable())toggle.Enabled=false;
+            card.Height=y+49;
         };
         add("control","切换权限","允许这台手机切换会话权限？");
         add("full","完全访问","允许这台手机确认后使用完全访问，可执行命令和访问项目外文件？");
         add("terminal","SSH 终端","允许这台手机以当前 Windows 用户身份执行 PowerShell 命令？");
         add("files","文件共享","允许这台手机在原文件范围内浏览和收发文件？");
-        add("remote","远程协作","允许这台手机通过中继使用已授权功能？开启后请先在局域网重新连接一次。");
+        add("remote","允许远程","允许这台手机通过中继使用已授权功能？"+(phone.Legacy?"开启后请在同一局域网重连一次。":""));
         add("coop","协作","允许这台手机进行 Agent 协作？");
-        if(popup.Items.Count>0)popup.Items.Add(new ToolStripSeparator());
         add("remove","解除配对","断开并撤销这台手机对此服务的访问？");
-        popup.Closed+=(o,e)=>panel.BeginInvoke((Action)popup.Dispose);
-        popup.Show(phones,0,phones.Height);
+        return card;
     }
     void General(){
         using(var f=Sheet("设置",465)){
-            Hint(f,"扫码时可用的助手",18,27);
+            Hint(f,"扫码连接的服务",18,27);
             var c=new CheckBox{Text="Codex",Checked=useCodex,Left=24,Top=50,Width=166};
             var d=new CheckBox{Text="DSH NEXT",Checked=useDsh,Left=226,Top=50,Width=194};
             f.Controls.AddRange(new Control[]{c,d});
@@ -183,14 +283,15 @@ partial class Bridge {
         }
     }
     bool DshActive(){return Listening(2222) && !File.Exists(Path.Combine(Home,"dsh-paused.flag"));}
-    async Task<string> DshRequest(string action,string username=null,string permission=null,bool enable=false){
+    async Task<string> DshRequest(string action,string username=null,string permission=null,bool enable=false,string group=null,bool remote=false){
         var id=Guid.NewGuid().ToString("N");var path=Path.Combine(Home,"ctl-"+id);var tmp=path+".part";
         try{
             var security=new PipeSecurity();security.SetAccessRuleProtection(true,false);
             security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User,PipeAccessRights.FullControl,AccessControlType.Allow));
             using(var pipe=new NamedPipeServerStream("SugarDot-"+id,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,4096,4096,security)){
                 var wait=Task.Factory.FromAsync(pipe.BeginWaitForConnection,pipe.EndWaitForConnection,null);
-                File.WriteAllText(tmp,json.Serialize(new {action,username,permission,enable}),new UTF8Encoding(false));File.Move(tmp,path);
+                var body=group==null?json.Serialize(new {action,username,permission,enable}):json.Serialize(new {action,username,permission,enable,group,remote});
+                File.WriteAllText(tmp,body,new UTF8Encoding(false));File.Move(tmp,path);
                 if(await Task.WhenAny(wait,Task.Delay(3700))!=wait)return "";
                 await wait;
                 using(var reader=new StreamReader(pipe,Encoding.UTF8)){
@@ -214,17 +315,20 @@ partial class Bridge {
         }
         return true;
     }
-    async Task<string> Invite(Process service,string permissions=null){
+    async Task<string> Invite(Process service,string permissions=null,string group=null,bool remote=false){
         invitationId=Guid.NewGuid().ToString("N");invitation=new TaskCompletionSource<string>();
         var requestTask=invitation.Task;
-        service.StandardInput.WriteLine(permissions==null?"invite:"+invitationId:"permissions:"+invitationId+":"+Convert.ToBase64String(Encoding.UTF8.GetBytes(permissions)));
+        var suffix=group==null?"":":"+group+":"+(remote?"1":"0");
+        service.StandardInput.WriteLine(permissions==null?"invite:"+invitationId+suffix:"permissions:"+invitationId+":"+Convert.ToBase64String(Encoding.UTF8.GetBytes(permissions)));
         return await Task.WhenAny(requestTask,Task.Delay(3000))==requestTask?await requestTask:"";
     }
     PictureBox picture;
-    Label scanNote,scanHint;
+    Label scanNote,scanHint,scanScope;
     bool scanning,workReady,workStarting;
     string scanState;
-    DateTime expires, refreshAfter;
+    DateTime expires;
+    CheckBox scanRemote;
+    bool scanUsed;
     long lastScan = LastScan();
     static long LastScan(){
         long stamp=0;
@@ -232,16 +336,20 @@ partial class Bridge {
         return stamp;
     }
     void ShowScan(){
-        using(var f=Sheet("扫码连接",458)){
+        using(var f=Sheet("扫码连接",504)){
             f.BackColor=Color.White;
             picture=new PictureBox{BackColor=Color.White,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="糖点配对二维码"};
             picture.SetBounds(85,14,292,292);f.Controls.Add(picture);
-            scanNote=Caption(f,"正在查找助手…",42,74,378,172,11,gray);
+            scanNote=Caption(f,"正在查找服务…",42,74,378,172,11,gray);
             scanNote.TextAlign=ContentAlignment.MiddleCenter;scanNote.BringToFront();
-            scanHint=Caption(f,"请仅用自己的手机扫码。",22,308,418,82,10,gray);
+            scanHint=Caption(f,"请仅用自己的手机扫码。",20,344,422,99,9.5f,gray);
             scanHint.TextAlign=ContentAlignment.MiddleCenter;
-            ActionButton(f,"刷新二维码",89,400,136,ScanHosts).Tag=Color.White;
-            var close=ActionButton(f,"关闭",237,400,136,()=>f.Close(),true);
+            scanRemote=new CheckBox{Text="允许远程",ForeColor=ink,AutoSize=true,Checked=RemoteAvailable()};
+            scanRemote.Location=new Point(64,315);f.Controls.Add(scanRemote);
+            scanScope=Caption(f,"",182,310,240,32,9,gray);
+            scanRemote.Click+=(s,e)=>ScanHosts();
+            ActionButton(f,"刷新二维码",89,452,136,ScanHosts).Tag=Color.White;
+            var close=ActionButton(f,"关闭",237,452,136,()=>f.Close(),true);
             close.Tag=Color.White;f.CancelButton=close;
             f.Shown+=(s,e)=>ScanHosts();
             try{f.ShowDialog(panel);}finally{ClearScan();picture=null;}
@@ -254,7 +362,8 @@ partial class Bridge {
         scanNote.Visible=true;scanHint.Text="请仅用自己的手机扫码。";
     }
     void ScanHosts(){
-        ClearScan();
+        lastScan=LastScan();scanUsed=false;
+        ClearScan();scanNote.Text="正在生成二维码…";
         if(SharingEnabled && fileService==null)ShareFiles();
         Update();
     }
@@ -262,21 +371,25 @@ partial class Bridge {
         if(picture==null || !picture.Visible)return;
         var used=LastScan();
         if(used!=lastScan){
-            lastScan=used;
-            ClearScan();
-            // The phone pairs the selected assistant first, then the sharing service.
-            refreshAfter=DateTime.UtcNow.AddSeconds(10);
+            lastScan=used;scanUsed=true;
+            ClearScan();scanRemote.Enabled=false;
+            scanNote.Text="已扫码，请等待手机完成配对。";
+            scanHint.Text="配对完成后可在「我的设备」查看权限。";
         }
-        if(DateTime.UtcNow<refreshAfter){scanNote.Text="二维码已使用，正在准备新二维码…";return;}
+        if(scanUsed)return;
+        bool available=RemoteAvailable();
+        scanRemote.Enabled=available;
+        scanScope.Text=available?"仅新配对生效":"本机未配置远程";
+        if(!available && scanRemote.Checked){scanRemote.Checked=false;ClearScan();}
         if(scanning)return;
         if(workStarting || (useCodex && child!=null && (status=="" || status=="starting"))){
-            ClearScan();scanNote.Text="正在查找助手…";return;
+            ClearScan();scanNote.Text="正在查找服务…";return;
         }
         var state=(codexReady?"c":"")+(dshReady?"d":"")+(workReady?SharingName():"");
         if(state==scanState && DateTime.UtcNow<expires)return;
         ClearScan();scanState=state;
         if(!codexReady && !dshReady){
-            scanNote.Text=child==null && Listening(2223)?"请先关闭旧版连接助手，再开启 Codex。":"暂无可连接的助手。请返回主窗口开启助手，或检查电脑网络。";
+            scanNote.Text=child==null && Listening(2223)?"请先关闭旧版连接助手，再开启 Codex。":"请先开启 Codex 或 DSH NEXT，并检查电脑网络。";
             return;
         }
         GenerateScan(codexReady,dshReady);
@@ -285,17 +398,19 @@ partial class Bridge {
         scanning=true;scanNote.Text="正在生成二维码…";
         expires=DateTime.UtcNow.AddSeconds(15);
         try{
+            var group=Guid.NewGuid().ToString("N");
+            bool remote=scanRemote.Checked && RemoteAvailable();
             var codes=new List<string>();var names=new List<string>();
-            if(codexReady){var code=await Invite(child);if(exiting || scanState==null)return;if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("Codex");}}
-            if(dshReady){var code=await DshRequest("chat");if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("DSH NEXT");}}
+            if(codexReady){var code=await Invite(child,null,group,remote);if(exiting || scanState==null)return;if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("Codex");}}
+            if(dshReady){var code=await DshRequest("chat",null,null,false,group,remote);if(code.StartsWith("SugarDot/1 ")){codes.Add(code);names.Add("DSH NEXT");}}
             if(exiting || !panel.Visible || scanState==null)return;
             if(codes.Count==0){scanNote.Text="暂时无法连接。请检查网络或更新 DSH NEXT 插件。";return;}
             Func<string,string> host=code=>json.Deserialize<Dictionary<string,object>>(code.Substring(11))["host"].ToString();
             if(codes.Count==2 && host(codes[0])!=host(codes[1])){
-                scanNote.Text="两个助手使用不同网络，请先关闭其中一个。";return;
+                scanNote.Text="服务不在同一网络，请检查电脑网络后刷新。";return;
             }
             if(workReady && fileService!=null){
-                var work=await Invite(fileService);
+                var work=await Invite(fileService,null,group,remote);
                 if(exiting || scanState==null)return;
                 if(!work.StartsWith("SugarDot/1 ") || host(work)!=host(codes[0])){
                     scanNote.Text="共享服务尚未就绪，请检查网络后刷新。";return;
@@ -305,9 +420,11 @@ partial class Bridge {
             if(exiting || !panel.Visible || scanState==null)return;
             picture.Image=RenderCode(codes.Count==1?codes[0]:"SugarDotPair/1 "+json.Serialize(codes.ToArray()));
             scanNote.Visible=false;expires=DateTime.UtcNow.AddSeconds(285);
-            scanHint.Text=(names.Count==2?"扫码后在手机上选择助手。":"扫码连接 "+names[0]+"。")+"仅限本人扫码。新设备可续聊全部未归档对话。"+
-                (codes.Count>names.Count?SharingName()+"已开启。":SharingEnabled?"共享服务未就绪，请检查局域网共享。":"")+
-                (fileSharing?"可浏览本机磁盘。":"");
+            scanHint.Text=String.Join(" · ",names)+(codes.Count>names.Count?" · "+SharingName():"")+"\n"+
+                "仅限本人扫码。新设备可续聊全部未归档对话。"+(fileSharing?"可浏览本机磁盘。":"")+
+                (SharingEnabled && codes.Count==names.Count?"共享未就绪。":"")+
+                (codexReady && !names.Contains("Codex")?"Codex 未就绪。":"")+
+                (dshReady && !names.Contains("DSH NEXT")?"DSH 未就绪，请更新插件。":"");
         }catch{if(!exiting && scanState!=null)scanNote.Text="生成失败，请刷新二维码。";}
         finally{scanning=false;}
     }

@@ -1,6 +1,6 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.13.0-lan.16",
+  "version": "1.13.0-lan.17",
   "description": "使用糖点连接助手扫码连接手机。",
   "skills": "./skills/",
   "interface": {

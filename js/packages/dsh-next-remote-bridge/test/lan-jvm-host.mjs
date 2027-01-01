@@ -1,5 +1,6 @@
 // Ephemeral integration fixture. The invitation goes only to the child pipe read by LanTransferTest.
 import ssh2 from 'ssh2'
+import { randomBytes } from 'node:crypto'
 import {realpath} from 'node:fs/promises'
 import {createAccessRecord,connectClient,privateAddresses,isPrivateIpv4} from '../transport.js'
 import {installCodex} from '../codex-host.js'
@@ -23,7 +24,9 @@ const tools=process.env.SUGARDOT_TEST_RECIPES==='1'
 const manager=pairingManager({record,host,port:server.address().port,user:tools?'sugardot-work':'sugardot-files',key,root,
   save:async()=>{},fixedRoot:true,disconnect:username=>{void registry.disconnect(username)}})
 if(tools)manager.jobs=await lanJobs(root,manager.paired)
-process.stdout.write(manager.refresh()+'\n')
+const invite = () => process.stdout.write(manager.refresh(undefined,randomBytes(16).toString('hex'),false)+'\n')
+invite()
+process.stdin.once('data',invite)
 process.stdin.resume()
 process.stdin.once('end',()=>process.exit(0))
 setTimeout(()=>process.exit(2),60000).unref()

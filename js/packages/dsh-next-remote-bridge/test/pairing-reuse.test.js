@@ -8,6 +8,41 @@ import {pairingManager} from '../pairing.js'
 import {loadPairing,pairingScope} from '../codex-host.js'
 const digest = value => createHash('sha256').update(value).digest('hex')
 const scan = m => JSON.parse(m.refresh().slice('SugarDot/1 '.length))
+test('one scan groups services, pause survives rescan and unpair clears registration', async () => {
+  const group = 'a'.repeat(32), nonce = 'b'.repeat(32)
+  for (const remote of [false, true]) {
+    const record = {devices: []}
+    const boot = () => pairingManager({record, root: process.cwd(), host:'192.168.1.2', user:'test',
+      fixedRoot: remote, save: async devices => { record.devices = devices }})
+    let m = boot(), phone, listening
+    const code = () => JSON.parse(m.refresh('chat', group, remote).slice('SugarDot/1 '.length))
+    await m.issue(m.authenticate('test', code().token).ticket,
+      { writableEnded: true, end(line) { phone = JSON.parse(line) } }, 'Redmi', nonce)
+    const {username, relay} = phone
+    assert.match(relay, /^[A-Za-z0-9_-]{43}$/)
+    assert.equal(phone.group, digest(group + nonce).slice(0, 32))
+    assert.equal(m.remoteGrant(username), remote ? relay : undefined)
+    const toggle = enable => m.change({username, permission:'remote', enable})
+    await toggle(false)
+    m = boot()
+    m.onRemoteChange(devices => { listening = devices })
+    const next = code()
+    const reply = await m.resume(username, digest(next.token), 'c'.repeat(32))
+    assert.equal(reply.relay, relay)
+    assert.equal(m.permissions()[0].group, reply.group)
+    assert.equal(m.permissions().length, 1)
+    assert.equal(m.permissions()[0].remote, false)
+    assert.equal(listening.size, 0)
+    assert.ok(m.authenticate(username, phone.password))
+    await toggle(true)
+    assert.equal(listening.get(username), relay)
+    await toggle(false)
+    assert.equal(listening.size, 0)
+    assert.equal(m.registration(username), relay)
+    await m.change({username, permission:'remove'})
+    assert.equal(m.registration(username), undefined)
+  }
+})
 for (const fixedRoot of [false, true]) test((fixedRoot ? 'Codex' : 'DSH') + ' chat invites share all sessions without granting control', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'scan-agent-'))
   const previous = process.env.LOCALAPPDATA

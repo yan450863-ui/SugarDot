@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.22")]
+[assembly: AssemblyVersion("1.13.0.23")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -287,7 +287,7 @@ partial class Bridge : ApplicationContext {
         }
         bool ready=DshActive();
         if(models!=null && models.HasExited)StopModels();
-        dsh.Text=controlling?"正在更新…":dshTimeout?"请更新或重载插件":ready?"已就绪":"未连接";
+        dsh.Text=controlling?"正在更新…":dshTimeout?"请更新或重载插件":ready?"服务已开启":"服务未开启";
         dsh.ForeColor=ready && !dshTimeout?Color.SeaGreen:gray;
         dshSwitch.Text=ready?"关闭连接":"启动连接"; SetToggle(dshSwitch,ready);
         dshSwitch.Enabled=dshItem.Enabled=!controlling;
@@ -303,7 +303,7 @@ partial class Bridge : ApplicationContext {
             status=="busy"?"端口被占用，正在重试":status=="offline"?"等待局域网连接":
             writerConflict?(needsRestart?"对话被占用，需重启 Codex":"对话被占用，请先释放 · 草稿已保留"):
             needsRestart?"桌面未接入，需重启 Codex · "+online+" 台在线":
-            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"手机服务已就绪")+" · "+online+" 台在线":"正在启动服务…";
+            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"服务已开启")+" · "+online+" 台在线":"正在启动服务…";
         codex.ForeColor=afterExit || pending?blue:problem?Color.Firebrick:needsRestart?Color.FromArgb(165,84,0):connected?Color.SeaGreen:gray;
         desktopLink.Visible=afterExit || (connected && !linked && terminalPort==0 && !pending);
         desktopLink.Text=afterExit?"取消等待":needsRestart?"重启接入":"接入桌面";
@@ -399,7 +399,7 @@ partial class Bridge : ApplicationContext {
             }
             if(parts[0]=="terminal" && session!=null && int.TryParse(parts[1],out terminalPort)){StartTerminal();return;}
             if(parts[0]=="access"){
-                tray.ShowBalloonTip(5000,"手机申请切换权限","请在高级设置核对 Codex 手机尾号 "+parts[1]+" 的授权。",ToolTipIcon.Info);return;
+                tray.ShowBalloonTip(5000,"手机申请切换权限","请在「我的设备」核对 Codex 手机尾号 "+parts[1]+" 的授权。",ToolTipIcon.Info);return;
             }
             if(parts[0]=="missing"){failure="未检测到 Codex，请先安装并登录";if(pendingShow)Show();return;}
             if(parts[0]!="ready" && parts[0]!="busy" && parts[0]!="offline" && parts[0]!="starting")return;

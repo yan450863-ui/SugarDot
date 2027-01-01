@@ -23,7 +23,7 @@ private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 private val hostList = ListSerializer(RemoteHost.serializer())
 
 /** The secrets of one host entry, as edited (null = unchanged when saving). */
-data class RemoteSecrets(val password: String? = null, val privateKey: String? = null, val passphrase: String? = null, val env: String? = null)
+data class RemoteSecrets(val password: String? = null, val privateKey: String? = null, val passphrase: String? = null, val env: String? = null, val relay: String? = null)
 
 /**
  * Remote hosts (#51) and the workspace the home screen shows: null = this phone (本机), else a host id.
@@ -99,6 +99,13 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         }
     }
 
+    internal suspend fun setRelayEnabled(ids: Set<String>, enabled: Boolean) {
+        context.remoteStore.edit { prefs ->
+            val updated = decode(prefs[K.hosts]).map { if (it.id in ids) it.copy(relayEnabled = enabled) else it }
+            prefs[K.hosts] = json.encodeToString(hostList, updated)
+        }
+    }
+
     fun newId(): String = UUID.randomUUID().toString().take(8)
 
     internal suspend fun saveWeb(host: RemoteHost, web: DshWeb) {
@@ -113,8 +120,9 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
             if (v == null) return
             if (v.isEmpty()) secrets.clear(host.secretName(kind)) else secrets.write(host.secretName(kind), v)
         }
-        if (!s.password.isNullOrEmpty() || !s.privateKey.isNullOrEmpty()) secrets.clear(host.secretName(RemoteHost.Secret.Relay))
+        if (s.relay == null && (!s.password.isNullOrEmpty() || !s.privateKey.isNullOrEmpty())) secrets.clear(host.secretName(RemoteHost.Secret.Relay))
         put(RemoteHost.Secret.Password, s.password)
+        put(RemoteHost.Secret.Relay, s.relay)
         put(RemoteHost.Secret.Key, s.privateKey)
         put(RemoteHost.Secret.Passphrase, s.passphrase)
         put(RemoteHost.Secret.Env, s.env)
@@ -161,7 +169,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         val grant = if (paired) secrets.read(key) else null
         return SshTarget(
         host = host.host, port = host.port, user = host.user,
-        relayGrant = grant,
+        relayGrant = grant.takeIf { host.relayEnabled },
         onGrant = if (!paired) null else { value ->
             if (value.isEmpty() && grant != null) secrets.clear(key)
             else if (value != grant && value.matches(Regex("[A-Za-z0-9_-]{43}"))) secrets.write(key, value)

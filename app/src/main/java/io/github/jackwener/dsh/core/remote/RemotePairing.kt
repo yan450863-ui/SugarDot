@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.core.remote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import java.util.Timer
 import kotlin.concurrent.schedule
@@ -12,6 +13,7 @@ internal class RemotePairing(
     val host: String, val port: Int, val user: String, val fingerprint: String, val token: String,
 ) {
     init { require(!user.equals("codex", ignoreCase = true)) }
+    @Transient private var scan = java.util.UUID.randomUUID().toString().replace("-", "")
     val workspaceTools get() = user == "sugardot-work"
     val filesOnly get() = user == "sugardot-files" || workspaceTools
     val coopOnly get() = user == "sugardot-coop"
@@ -51,6 +53,7 @@ internal class RemotePairing(
                 agent.kind == RemoteKind.DshNext && agent.port == 2222)
             require(codes.all { it.host == codes.first().host })
             require(codes.distinctBy { it.fingerprint }.size == codes.size && codes.distinctBy { it.token }.size == codes.size)
+            codes.forEach { it.scan = codes.first().scan }
             return codes
         }
 
@@ -70,7 +73,28 @@ internal class RemotePairing(
     }
 
     @Serializable
-    private class Reply(val key: String, val password: String, val username: String)
+    private class Reply(val key: String = "", val password: String = "", val username: String = "",
+        val group: String = "", val relay: String? = null) {
+        init {
+            require(group.isEmpty() && relay == null || group.matches(Regex("[a-f0-9]{32}")) &&
+                relay != null && relay.matches(Regex("[A-Za-z0-9_-]{43}")))
+        }
+    }
+
+    private fun readReply(connection: SshConnection, resume: Boolean = false): Reply {
+        val bytes = ByteArray(2048)
+        var size = 0
+        while (true) {
+            val next = connection.stdout.read()
+            if (next == 10) break
+            require(next >= 0 && size < bytes.size)
+            bytes[size++] = next.toByte()
+        }
+        val line = bytes.decodeToString(0, size)
+        if (resume && line == "OK") return Reply()
+        if (resume && line == "EXPIRED") throw RemoteException(RemoteException.Kind.Auth, "Pairing code expired")
+        return Json.decodeFromString<Reply>(line)
+    }
 
     internal fun matches(saved: RemoteHost) = (saved.hostKeyFingerprint == fingerprint ||
         (saved.hostKeyFingerprint == null && saved.hostKey?.let(HostKeys::parse)?.let(HostKeys::fingerprint) == fingerprint)) && saved.displayKind == kind &&
@@ -80,38 +104,31 @@ internal class RemotePairing(
         if (previous != null && previous.id == id && matches(previous) && previous.hostKey != null &&
             previous.user.matches(Regex("sd-[a-f0-9]{16}")) && !savedPassword.isNullOrBlank()) {
             require(HostKeys.parse(previous.hostKey)?.let(HostKeys::fingerprint) == fingerprint)
-            val saved = SshTarget(host, port, previous.user, password = savedPassword, trustedHostKey = previous.hostKey, phoneName = phoneName())
+            val saved = SshTarget(host, port, previous.user, password = savedPassword, trustedHostKey = previous.hostKey, phoneName = phoneName(), pairingScan = scan)
             val receipt = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
             // Never issue a replacement device on a transport failure or use an expired invitation.
-            SshConnection.open(saved, "sugardot-resume-v1 $receipt").use { connection ->
+            val reply = SshConnection.open(saved, "sugardot-resume-v1 $receipt").use { connection ->
                 val timeout = Timer("resume-pairing", true)
                 timeout.schedule(10_000L) { connection.close() }
                 try {
-                    if (connection.stdout.readNBytes(3).decodeToString() != "OK\n")
-                        throw RemoteException(RemoteException.Kind.Auth, "Pairing code expired")
+                    readReply(connection, resume = true)
                 } finally { timeout.cancel() }
             }
             val name = if (previous.name == "$label · ${previous.host}") "$label · $host" else previous.name
-            return@runInterruptible previous.copy(host = host, port = port, name = name) to RemoteSecrets()
+            return@runInterruptible previous.copy(host = host, port = port, name = name,
+                deviceGroup = reply.group.ifEmpty { previous.deviceGroup }) to RemoteSecrets(relay = reply.relay)
         }
-        val target = SshTarget(host, port, user, password = token, pairingFingerprint = fingerprint, phoneName = phoneName())
+        val target = SshTarget(host, port, user, password = token, pairingFingerprint = fingerprint, phoneName = phoneName(), pairingScan = scan)
         SshConnection.open(target, "sugardot-pair-v1").use { connection ->
             val timer = Timer("pairing-timeout", true)
             timer.schedule(15_000L) { connection.close() }
             try {
-                val bytes = ByteArray(2048)
-                var size = 0
-                while (true) {
-                    val next = connection.stdout.read()
-                    if (next == 10) break
-                    require(next >= 0 && size < bytes.size)
-                    bytes[size++] = next.toByte()
-                }
-                val reply = Json.decodeFromString<Reply>(bytes.decodeToString(0, size))
+                val reply = readReply(connection)
                 require(reply.username.matches(Regex("sd-[a-f0-9]{16}")))
                 require(reply.password.matches(Regex("[A-Za-z0-9_-]{32}")))
                 require(HostKeys.parse(reply.key)?.let(HostKeys::fingerprint) == fingerprint)
-                pairedHost(id, reply.username, reply.key, previous) to RemoteSecrets(password = reply.password)
+                pairedHost(id, reply.username, reply.key, previous).copy(deviceGroup = reply.group,
+                    relayEnabled = previous?.relayEnabled ?: true) to RemoteSecrets(password = reply.password, relay = reply.relay)
             } finally {
                 timer.cancel()
             }
