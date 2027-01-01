@@ -814,6 +814,10 @@
     <string name="upd_notif_title">SugarDot %1$s is available</string>
     <string name="upd_notif_text">Tap to see what\'s new and update in the app</string>
     <string name="upd_title">Update available: %1$s</string>
+    <string name="upd_latest_title">Latest version %1$s</string>
+    <string name="upd_current_version">Current version %1$s</string>
+    <string name="upd_older_versions">Earlier versions</string>
+    <string name="upd_latest_installed">You are on the latest version. Scroll for release history.</string>
     <string name="upd_sizes">Installed %1$s · download %2$s</string>
     <string name="upd_update">Update</string>
     <string name="upd_later">Later</string>

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
@@ -85,13 +87,14 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
         is UpdateState.Verifying -> stringResource(R.string.upd_verifying)
         is UpdateState.Ready, is UpdateState.Installing, is UpdateState.AwaitingUnknownSources -> stringResource(R.string.upd_ready_title, m.versionName)
         is UpdateState.Failed -> stringResource(R.string.upd_failed_title)
+        is UpdateState.Available, is UpdateState.History -> stringResource(R.string.upd_latest_title, m.versionName)
         else -> stringResource(
             if (io.github.jackwener.dsh.core.update.UpdatePolicy.isPatchRelease(BuildConfig.VERSION_NAME, m.versionName))
                 R.string.upd_patch_title else R.string.upd_full_title, m.versionName,
         )
     }
     val dismiss: () -> Unit = if (state is UpdateState.Available) updater::later else updater::hidePrompt
-    DDialog(dismiss, title, buttons = {
+    DDialog(dismiss, title, titleOverline = stringResource(R.string.upd_current_version, BuildConfig.VERSION_NAME), buttons = {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (state) {
@@ -100,6 +103,7 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
                     DButton(stringResource(R.string.upd_later), updater::later, variant = BtnVariant.Outline, size = BtnSize.Sm)
                     if (state.signerOk) DButton(stringResource(R.string.upd_update), updater::startDownload, size = BtnSize.Sm)
                 }
+                is UpdateState.History -> DButton(stringResource(R.string.close), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
                 is UpdateState.Downloading -> {
                     DButton(stringResource(R.string.upd_cancel), updater::cancelDownload, variant = BtnVariant.Outline, size = BtnSize.Sm)
                     DButton(stringResource(R.string.upd_background), updater::hidePrompt, size = BtnSize.Sm)
@@ -122,6 +126,7 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
                     style = DshType.xs13m, color = c.labelSecondary)
                 if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.error)
             }
+            is UpdateState.History -> Text(stringResource(R.string.upd_latest_installed), style = DshType.xs13, color = c.labelSecondary)
             is UpdateState.Downloading -> UpdateProgress(state)
             is UpdateState.Verifying -> Busy(size(context, m.apk.size))
             is UpdateState.Ready -> Text(stringResource(if (state.cancelled) R.string.upd_install_cancelled else R.string.upd_ready_body), style = DshType.s14, color = c.labelSecondary)
@@ -130,7 +135,7 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
             is UpdateState.Failed -> Text(failureText(context, state.failure), style = DshType.s14, color = c.error)
             UpdateState.None -> {}
         }
-        if (state is UpdateState.Available) {
+        if (state is UpdateState.Available || state is UpdateState.History) {
             Notes(m)
         }
     }
@@ -138,11 +143,36 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
 
 @Composable
 private fun Notes(m: UpdateManifest) {
-    val notes = m.notesFor(LocalConfiguration.current.locales[0].language)
-    if (notes.isNullOrBlank()) Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-    else DshMarkdown(notes)
+    val language = LocalConfiguration.current.locales[0].language
+    val releases = (m.earlierChanges + UpdateManifest.ReleaseChange(m.versionCode, m.versionName, m.notes))
+        .sortedByDescending { it.versionCode }
+        .distinctBy { it.versionCode }
+    if (releases.isEmpty()) {
+        Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+        return
+    }
+    Column(Modifier.fillMaxWidth()) {
+        releases.forEachIndexed { index, release ->
+            if (index > 0) ReleaseBoundary(showOlderLabel = index == 1)
+            val notes = release.notes[language] ?: release.notes["en"] ?: release.notes.values.firstOrNull()
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(release.versionName, style = DshType.base16m, color = Dsh.colors.labelPrimary)
+                if (notes.isNullOrBlank()) Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                else DshMarkdown(notes, compact = true)
+            }
+        }
+    }
 }
 
+@Composable
+private fun ReleaseBoundary(showOlderLabel: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider(Modifier.weight(1f), color = Dsh.colors.borderL4)
+        if (showOlderLabel) Text(stringResource(R.string.upd_older_versions), style = DshType.xxs12, color = Dsh.colors.labelTertiary)
+        HorizontalDivider(Modifier.weight(1f), color = Dsh.colors.borderL4)
+    }
+}
 @Composable
 internal fun UpdateProgress(state: UpdateState.Downloading) {
     val context = LocalContext.current

@@ -795,6 +795,10 @@
     <string name="upd_notif_title">Доступно обновление SugarDot %1$s</string>
     <string name="upd_notif_text">Нажми, чтобы посмотреть, что нового, и установить из приложения</string>
     <string name="upd_title">Доступна новая версия %1$s</string>
+    <string name="upd_latest_title">Последняя версия %1$s</string>
+    <string name="upd_current_version">Текущая версия %1$s</string>
+    <string name="upd_older_versions">Предыдущие версии</string>
+    <string name="upd_latest_installed">Установлена последняя версия. Прокрутите ниже, чтобы увидеть историю.</string>
     <string name="upd_sizes">Текущая версия %1$s · установочный пакет %2$s</string>
     <string name="upd_update">Обновить</string>
     <string name="upd_later">Позже</string>

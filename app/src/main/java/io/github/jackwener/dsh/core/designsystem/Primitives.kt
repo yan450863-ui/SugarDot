@@ -519,12 +519,14 @@ internal fun DDialogFrame(onDismiss: () -> Unit, content: @Composable ColumnScop
 fun DDialog(
     onDismiss: () -> Unit,
     title: String,
+    titleOverline: String? = null,
     buttons: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Dsh.colors
     DDialogFrame(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (!titleOverline.isNullOrBlank()) Text(titleOverline, style = DshType.xxs12, color = c.labelSecondary)
             Text(title, style = DshType.l20, color = c.labelPrimary)
             // Long content (e.g. the skills found in a repository, #76) scrolls between the fixed title and buttons.
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {

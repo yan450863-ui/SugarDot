@@ -815,6 +815,10 @@
     <string name="upd_notif_title">SugarDot %1$s 可以更新了</string>
     <string name="upd_notif_text">点按查看更新内容，在应用内下载安装</string>
     <string name="upd_title">发现新版本 %1$s</string>
+    <string name="upd_latest_title">最新版 %1$s</string>
+    <string name="upd_current_version">当前版本 %1$s</string>
+    <string name="upd_older_versions">以下是旧版本</string>
+    <string name="upd_latest_installed">已是最新版，向下查看更新记录</string>
     <string name="upd_sizes">当前版本 %1$s · 安装包 %2$s</string>
     <string name="upd_update">更新</string>
     <string name="upd_later">稍后</string>

@@ -45,6 +45,8 @@ import javax.inject.Singleton
 sealed interface UpdateState {
     /** No newer release known. */
     data object None : UpdateState
+    /** The manual check found the installed build is already the latest release. */
+    data class History(val m: UpdateManifest) : UpdateState
     /** [signerOk] false: the release is signed by another key than this install (a self-built / debug build): manual download only. */
     data class Available(val m: UpdateManifest, val signerOk: Boolean) : UpdateState
     data class Downloading(val m: UpdateManifest, val done: Long, val total: Long,
@@ -61,7 +63,7 @@ sealed interface UpdateState {
 
     val manifest: UpdateManifest? get() = when (this) {
         None -> null
-        is Available -> m; is Downloading -> m; is Verifying -> m; is Ready -> m
+        is Available -> m; is History -> m; is Downloading -> m; is Verifying -> m; is Ready -> m
         is AwaitingUnknownSources -> m; is Installing -> m; is Failed -> m
     }
 }
@@ -221,6 +223,11 @@ class AppUpdater @Inject constructor(
             val cur = _state.value
             if (cur.transferring || cur is UpdateState.Installing || cur is UpdateState.AwaitingUnknownSources) return
             if (offer != Offer.Offer) {
+                if (manual && offer == Offer.NotNewer) {
+                    _state.value = UpdateState.History(m)
+                    _prompt.value = true
+                    return
+                }
                 if (cur.manifest?.matchesOffer(m) == false) {
                     prefs.edit().remove(KEY_MANIFEST).apply()
                     _state.value = UpdateState.None
