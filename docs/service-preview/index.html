@@ -175,7 +175,12 @@ aside{display:flex;flex-direction:column}#vendors{z-index:1}.land{flex:none;marg
 .vendor{display:flex;align-items:center;gap:9px;padding:0 10px 0 13px;min-height:72px;position:relative;transition:background .2s}
 .vendor+.vendor:before{content:'';position:absolute;left:62px;right:14px;top:0;height:1px;background:var(--line)}
 .vendor.selected{background:linear-gradient(95deg,var(--pick),var(--panel))}.vendor.selected:after{content:'';position:absolute;left:0;height:26px;width:3px;border-radius:0 4px 4px 0;background:var(--primary)}
-.identity{display:flex;text-align:left;gap:11px;justify-content:flex-start;align-self:stretch;padding:10px 0}.identity b{font-size:15px;display:block}.identity small{display:block;font-size:12px;margin-top:3px;line-height:1.45;overflow-wrap:anywhere}.identity .indicator{margin-left:6px;vertical-align:middle;width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 8%,transparent)}
+.identity{display:flex;text-align:left;gap:11px;justify-content:flex-start;align-self:stretch;padding:10px 0}.identity b{font-size:15px;display:block}.identity small{display:block;font-size:12px;margin-top:3px;line-height:1.45;overflow-wrap:anywhere}.identity .indicator{margin-left:6px;vertical-align:middle}.identity .indicator,.m-title .indicator{width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 8%,transparent)}
+.model-counts,.model-counts span{display:flex;align-items:center;gap:3px}
+.model-counts{margin-top:3px;gap:12px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.model-counts .ico{width:14px;height:14px;stroke-width:2.6;color:var(--good)}
+.model-counts .cross{color:var(--bad)}
+.login-state{flex:none;font-size:12px;color:var(--dim)}
 .vendor .money{font-size:13px;font-weight:600}.vendor .arrow{height:48px;width:20px;flex:none}.vendor.paused .identity{color:var(--dim)}.vendor .logo,.picker .logo{background:none;box-shadow:none}
 .logo{width:38px;height:38px;font-size:32px;border-radius:12px;overflow:hidden;color:var(--ink)}.logo img{width:100%}.hero{background:linear-gradient(115deg,var(--panel),color-mix(in srgb,var(--panel),var(--primary) 12%));padding:15px 16px;min-height:80px;border-radius:20px;margin-bottom:6px;gap:12px}.hero .logo{width:43px;height:43px;font-size:36px}.hero h2{font-size:20px}.hero .meta{font-size:13px;margin-top:3px}.hero .meta button{padding:0;border:0;min-height:22px}
 .line{font-size:14px;min-height:56px;padding:0 14px;gap:10px}.line+.line:before{left:44px}.line .value{font-size:13px}.line .flat{margin-right:-6px}.rowEdit{display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:10px;font-size:13px;color:var(--dim);position:relative}
@@ -203,6 +208,17 @@ dialog .notice{margin:12px 0}dialog h2{margin-bottom:14px}dialog .bodyText{font-
 #m-page .search{margin:10px 0;background:var(--panel)}
 #m-page .search input{min-width:0}
 .m-tools{display:flex;align-items:center;gap:4px}.m-tools .flat{min-height:38px;padding-inline:11px}.m-tools .icon{width:38px;height:38px}
+#m-page.selecting .subhead{position:sticky;top:0;z-index:2;background:var(--canvas);box-shadow:0 -14px var(--canvas);border-radius:0 0 14px 14px}
+#m-page.selecting .subhead h2{font-size:17px}
+#m-list .model{user-select:none;-webkit-touch-callout:none;transition:background-color .16s}
+.m-pick{flex:none;width:52px;min-height:44px;color:transparent}
+.m-pick:active{transform:none}
+.m-pick::after{content:'';position:absolute;inset:0}
+.m-pick .ico{width:22px;height:22px;padding:2px;border:2px solid var(--edge);border-radius:50%;stroke-width:3;transition:background-color .16s,border-color .16s,color .16s}
+.m-pick[aria-checked=true] .ico{color:white;background:var(--blue);border-color:var(--blue)}
+#m-list .model:has(.m-pick[aria-checked=true]){background:var(--pick)}
+.indicator.testing{color:var(--primary);background:currentColor;animation:testing .55s ease-in-out infinite alternate}
+@keyframes testing{to{opacity:.4;transform:scale(1.35)}}
 .m-firms{overflow-x:auto;scrollbar-width:none;gap:6px;padding-block:3px}
 .m-firms .flat{flex:none;gap:5px;padding:0 12px;font-size:13px;font-weight:500;background:var(--panel);color:var(--icon);border-radius:22px;transition:background-color .18s,color .18s,transform .18s}
 .m-firms .ico{width:16px;height:16px}
@@ -235,7 +251,7 @@ dialog .notice{margin:12px 0}dialog h2{margin-bottom:14px}dialog .bodyText{font-
 .m-window .flat{min-height:48px}
 .m-window input[aria-invalid=true],dialog input[name=modelName][aria-invalid=true]{box-shadow:inset 0 0 0 1px var(--bad)}
 .m-choice,.m-remove{margin-top:18px;font-size:14px;overflow-wrap:anywhere}
-.m-choice .segment,.m-scope,#m-tip:not(:empty){margin-top:8px}
+.m-choice .segment,#m-tip:not(:empty){margin-top:8px}
 .m-choice .segment button{font-size:13px}
 #m-tip{font-size:12px}
 dialog:has(.m-remove) .actions .primary{background:var(--bad)}
@@ -408,12 +424,14 @@ function logo(v){
  return '<span class="logo" aria-hidden="true">'+svg+'</span>';
 }
 function amount(v=p){return v.brand==='deepseek'?'¥36.80':v.brand==='qwen'?'¥18.50':'$12.60'}
-function dot(v){return '<i class="indicator '+(!v.on?'off':v.error?'fail':(v.official?!v.users.length:!v.ms)?'off':'')+'"></i>'}
+function indicator(state,title=''){return '<i class="indicator '+state+'"'+(title?' role="img" aria-label="'+title+'" title="'+title+'"':'')+'></i>'}
+function dot(v){return indicator(!v.on?'off':v.error?'fail':(v.official?!v.users.length:!v.ms)?'off':'')}
 function vendorRow(v){
  const act='vendor:'+v.id,selected=page==='plugin'?v===plugin:editing()&&p.id===v.id;
- const state=v.official?(v.users.length?'已登录':'未登录'):v.key?'已配置':'未配置';
- const summary=[v.official?'':host(v.url),v.models.length+' 个模型',!v.on?'已停用':v.error?'异常':state].filter(Boolean).join(' · ');
- return '<div class="vendor '+(selected?'selected ':'')+(!v.on?'paused':'')+'"><button class="identity grow" data-act="'+act+'">'+logo(v)+'<span class="grow"><b>'+esc(v.name)+dot(v)+'</b><small>'+esc(summary)+'</small></span></button>'+toggle('enable:'+v.id,v.name,v.on)+btn(act,'打开 '+v.name,'right','icon arrow')+'</div>';
+ const enabled=v.models.filter(m=>m.on).length, disabled=v.models.length-enabled;
+ const counts='<span class="model-counts" role="img" aria-label="已启用 '+enabled+' 个模型，未启用 '+disabled+' 个模型"><span>'+icon('check')+enabled+'</span><span>'+icon('cross')+disabled+'</span></span>';
+ const login=v.official?'<span class="login-state'+(v.users.length?' success':'')+'">'+(v.users.length?'已登录':'未登录')+'</span>':'';
+ return '<div class="vendor '+(selected?'selected ':'')+(!v.on?'paused':'')+'"><button class="identity grow" data-act="'+act+'">'+logo(v)+'<span class="grow"><b>'+esc(v.name)+dot(v)+'</b>'+counts+'</span></button>'+login+toggle('enable:'+v.id,v.name,v.on)+btn(act,'打开 '+v.name,'right','icon arrow')+'</div>';
 }
 function vendors(){
  const term=$('#query').value.trim().toLowerCase(), matches=v=>[v.name,v.brand,host(v.url),...(v.models||[]).map(m=>m.name)].join(' ').toLowerCase().includes(term);
@@ -428,7 +446,7 @@ function popup(title,content,label,apply,cancel='取消',danger=false){
 }
 function ask(title,body,yes,fn,cancel='取消',danger=false){popup(title,'<p class="bodyText">'+esc(body)+'</p>',yes,fn,cancel,danger)}
 function editing(){return ['home','models','advanced','balance'].includes(page)}
-function snapshot(){return JSON.stringify(p,(k,v)=>['error','balance','ms','testing','results','listingError','fetching','needsKey','checked','lastProbe'].includes(k)?undefined:v)}
+function snapshot(){return JSON.stringify(p,(k,v)=>['error','balance','ms','testing','results','listingError','fetching','needsKey','checked'].includes(k)?undefined:v)}
 function dirty(){return editing()&&snapshot()!==base}
 function guard(next){if(dirty())ask('尚未保存','离开后，本次修改将丢失。','放弃修改',next,'继续编辑',true);else next()}
 function openProvider(v,target='home'){
@@ -436,6 +454,7 @@ function openProvider(v,target='home'){
 }
 function leave(){go('list')}
 function back(){
+ if(page==='models'&&mPicked){mPicked=null;render();return}
  if(page==='balance')go(balanceFrom);
  else if(['models','advanced'].includes(page))go('home');
  else if(page==='home')guard(()=>p.id==null?go('add'):leave());
@@ -605,9 +624,13 @@ function advancedResetBalance(){
   p.balance=false;
 }
 
+function clearModelChecks(models){
+  for(const m of models){delete m.ms;delete m.error}
+}
 function advancedResetChecks(){
   advancedResetBalance();
   p.results=[];p.ms=0;
+  clearModelChecks(p.models);
   p.error=false;
   p.listingError='';
 }
@@ -707,7 +730,7 @@ function advancedAction(b,act,arg,extra){
     case 'a-refresh':return advancedRefresh();
   }
 }
-let mQuery = '', mCompany = null, mFilter=0;
+let mQuery = '', mCompany = null, mFilter=0, mPicked=null;
 const mPresets = [['272K',272000], ['512K',512000], ['1M',1000000]];
 const mProtocols=['跟随供应商',...protocols.slice(1)];
 const mCompanies = [
@@ -715,7 +738,7 @@ const mCompanies = [
   [/deepseek/,'DeepSeek'], [/qwen|qwq/,'Alibaba'], [/kimi|moonshot/,'Moonshot'], [/glm/,'Z.ai'],
   [/llama/,'Meta'], [/grok/,'xAI'], [/mistral/,'Mistral'], [/minimax/,'MiniMax'], [/doubao/,'ByteDance']
 ];
-function resetModels(){mQuery=''; mCompany=null; mFilter=0}
+function resetModels(){mQuery=''; mCompany=null; mFilter=0; mPicked=null}
 function mCompanyOf(name){
   const id = name.toLowerCase().split('/').pop();
   return mCompanies.find(([re])=>re.test(id))?.[1] || '';
@@ -747,7 +770,7 @@ function mWindow(m){
 function mVisible(){
   const q = mQuery.trim().toLowerCase();
   return p.models.map((m,i)=>({m,i})).filter(({m})=>m.name.toLowerCase().includes(q) &&
-    (mCompany===null || mCompanyOf(m.name)===mCompany)).map(row=>({...row,kinds:mKinds(row.m)})).filter(({m,kinds})=>!mFilter||[true,m.on,!m.on,m.missing||p.results?.some(r=>r.msg&&r.name.endsWith(m.name)),...['vision','tools','image','video','search'].map(k=>kinds.has(k))][mFilter]);
+    (mCompany===null || mCompanyOf(m.name)===mCompany)).map(row=>({...row,kinds:mKinds(row.m)})).filter(({m,kinds})=>!mFilter||[true,m.on,!m.on,m.missing||m.error,...['vision','tools','image','video','search'].map(k=>kinds.has(k))][mFilter]);
 }
 function mIsFree({name,free,pricing}){
   if (typeof free==='boolean') return free;
@@ -761,15 +784,17 @@ function mRow({m,i,kinds}){
   const chat = kinds.has('chat'), details = [];
   if (chat) details.push(mTokens(mWindow(m) ?? m.detectedContextWindow ?? mDefault(m.name)));
   for (const [k,label] of [['image','生图'],['video','视频'],['search','搜索']]) if (kinds.has(k)) details.push(label);
-  if (p.results?.some(r=>r.msg&&r.name.endsWith(m.name))) details.push('异常');
+  if (m.error) details.push('异常'); else if(m.ms) details.push(m.ms+' ms');
   if (m.manual) details.push('手动添加');
   if (m.missing) details.push('未列出');
   const badge = mIsFree(m) ? '<span class="m-free">免费</span>' : '';
-  const text = '<span class="modelname grow"><span class="m-title flex"><b>'+escapeHTML(m.name)+'</b>'+badge+'</span><small>'+details.join(' · ')+'</small></span>';
+  const lamp=m.testing?indicator('testing','测试中'):m.error||m.missing?indicator('fail','连接异常'):m.ms?indicator('','连接正常'):indicator('off','未测试');
+  const text = '<span class="modelname grow"><span class="m-title flex"><b>'+esc(m.name)+'</b>'+lamp+badge+'</span><small>'+details.join(' · ')+'</small></span>';
   const bar = abilities({...m,abilities:(kinds.has('vision')?'1':'0')+m.abilities.slice(1)},i);
-  return '<div class="line model"><div class="m-info flex grow">'+
-    (chat ? '<button class="grow flex m-edit" data-act="m-edit:'+i+'">'+text+'</button>' : text)+bar+'</div>'+
-    (m.manual || m.missing ? btn('m-delete:'+i,'删除 · '+m.name,'trash','icon danger') : '')+toggle('m-toggle:'+i,m.name,m.on)+'</div>';
+  const action=mPicked ? '<button class="m-pick" role="checkbox" aria-checked="'+mPicked.has(m)+'" aria-label="'+esc(m.name)+'" data-act="m-pick:'+i+'">'+icon('check')+'</button>' :
+    (m.manual || m.missing ? btn('m-delete:'+i,'删除 · '+m.name,'trash','icon danger') : '')+toggle('m-toggle:'+i,m.name,m.on);
+  return '<div class="line model" data-index="'+i+'"><div class="m-info flex grow"'+(mPicked?' inert':'')+'>'+
+    (chat && !mPicked ? '<button class="grow flex m-edit" data-act="m-edit:'+i+'">'+text+'</button>' : text)+bar+'</div>'+action+'</div>';
 }
 function mList(rows){
   if (!rows.length) return p.listingError || p.fetching ? '' : p.models.length ? '<p class="empty">没有匹配的项目</p>' :
@@ -786,23 +811,46 @@ function modelsPage(){
   const rows = mVisible();
   const filters = firms.length<2 ? '' : '<div class="m-firms flex" role="group" aria-label="模型厂商">'+[null,...firms].map(f=>
     '<button class="flat" aria-pressed="'+(f===mCompany)+'" data-act="m-company:'+(f===null?'*':f)+'">'+(f===null?icon('grid')+'全部':f||icon('more')+'其他')+'</button>').join('')+'</div>';
-  const batch = '<button class="flat" data-act="m-batch" '+(rows.some(r=>r.kinds.has('chat'))?'':'hidden')+'>批量操作</button>';
+  const select = p.models.length ? btn('m-select','多选','','flat') : '';
   const add = btn('m-add','添加模型','plus','icon primary');
   const refresh = btn('fetch','刷新模型','refresh','icon '+(p.fetching?'busy':''));
   const search = p.models.length ? '<label class="search flex grow">'+icon('search')+'<input id="m-query" type="search" aria-label="搜索模型" placeholder="搜索模型" value="'+escapeHTML(mQuery)+'"></label>' : '';
-  return '<section id="m-page">'+subHeader('管理模型','<div class="m-tools">'+batch+refresh+add+'</div>')+
+  const tools = mPicked ? btn('m-setup','统一设置','','flat')+btn('m-test','测试连接','','flat') : select+refresh+add;
+  return '<section id="m-page"'+(mPicked?' class="selecting"':'')+'>'+subHeader(mPicked?'已选 '+mPicked.size:'管理模型','<div class="m-tools">'+tools+'</div>')+
     (search?'<div class="flex">'+search+btn('m-filter',mFilters[mFilter],'sliders','flat')+'</div>':'')+filters+(p.listingError?'<small class="danger">'+escapeHTML(p.listingError)+'</small>':p.fetching?'<small>获取中…</small>':'')+
     '<div id="m-list">'+mList(rows)+'</div></section>';
 }
 function mRefresh(){
   const rows = mVisible();
   $('#m-list').innerHTML = mList(rows);
-  $('#m-page [data-act="m-batch"]').hidden = !rows.some(r=>r.kinds.has('chat'));
   modelsInit();
 }
+function mSyncSelection(){
+  $('#m-page h2').textContent='已选 '+mPicked.size;
+  $('#m-page .m-tools').querySelectorAll('button').forEach(b=>b.disabled=!mPicked.size);
+}
+function mSelect(first){
+  mPicked=new Set(first?[first]:[]);
+  render();
+}
+let mHold, mHeld=false;
+main.addEventListener('pointerdown',e=>{
+  mHeld=false;
+  const row=e.target.closest('#m-list .model');
+  if(!row||mPicked||p.testing||p.fetching||e.button!==0||e.target.closest('.switch,.danger'))return;
+  mHold=setTimeout(()=>{mHeld=true;mSelect(p.models[row.dataset.index])},450);
+  main.onpointermove=ev=>{
+    if(Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)>10)cancelHold();
+  };
+});
+function cancelHold(){clearTimeout(mHold);main.onpointermove=null}
+main.onpointerup=main.onpointercancel=main.onpointerleave=cancelHold;
+main.addEventListener('click',e=>{if(mHeld&&e.detail)e.stopPropagation()});
 function modelsInit(){
   const root = $('#m-page');
   if (!root) return;
+  if(mPicked)mSyncSelection();
+  $('#m-list').oncontextmenu=e=>{if(e.target.closest('.model'))e.preventDefault()};
   if ($('#m-query')) $('#m-query').oninput = e=>{mQuery=e.target.value; mRefresh()};
   if (p.fetching || p.testing) root.querySelectorAll('button:not([data-act="back"],[data-act^="m-company"])').forEach(b=>b.disabled=true);
 }
@@ -839,6 +887,8 @@ function mParse(raw){
   return /^[+]?\d+$/.test(s) && +s>=4096 && +s<=10000000 ? +s : NaN;
 }
 function mApply(m,windowSize,images,enabled,batch){
+  if (enabled!==null) m.on = enabled;
+  if (batch && !mKinds(m).has('chat')) return;
   if (batch ? windowSize!==null : windowSize!==mWindow(m)) {
     m.contextWindow = windowSize;
     m.context = mTokens(windowSize ?? m.detectedContextWindow ?? mDefault(m.name));
@@ -848,47 +898,47 @@ function mApply(m,windowSize,images,enabled,batch){
     m.images = images;
     m.abilities = (images?'1':'0')+m.abilities.slice(1);
   }
-  if (enabled!==null) m.on = enabled;
 }
 function mChoice(action,label,choices){
   return '<div class="m-choice" role="group" aria-label="'+label+'"><small>'+label+'</small>'+segment(action,choices,0)+'</div>';
 }
 function openModel(index){
-  if (index==='new') return mAdd();
-  const batch = index==='all';
-  const targets = batch ? mVisible().filter(row=>row.kinds.has('chat')).map(row=>row.m) : [p.models[index]];
-  const m = targets[0];
-  if (!m || !mKinds(m).has('chat')) return;
-  const original = batch ? null : mWindow(m), fallback = mDefault(m.name);
+  const batch = index==='picked';
+  const targets = batch ? [...mPicked] : [p.models[index]];
+  const chats = targets.filter(row=>mKinds(row).has('chat')), m = chats[0];
+  const scope = chats.length!==targets.length ? ' · 对话 '+chats.length : '';
+  const original = batch ? null : mWindow(m), fallback = m && mDefault(m.name);
   let modelProto = batch ? 0 : (m.proto ?? 0);
   const hint = batch ? '保持原值' : fallback===272000 ? fallback : m.detectedContextWindow ?? fallback;
-  const scope = mQuery.trim() || mCompany!==null || mFilter ? '当前筛选的对话模型' : '全部对话模型';
-  const html = (batch?'<p class="muted m-scope">'+scope+' · '+targets.length+'</p>':'')+
+  const settings = m ?
     (batch?'':'<div class="flex m-choice"><span class="grow">通信协议</span><button type="button" class="flat" data-act="m-protocol:'+index+'"><span>'+escapeHTML(mProtocols[modelProto]||mProtocols[0])+'</span>'+icon('right')+'</button></div>')+
-    '<div class="flex m-window">'+field('context','上下文（Token）',original??'','text','inputmode="numeric" placeholder="'+hint+'" aria-describedby="m-tip"')+
+    '<div class="flex m-window">'+field('context','上下文（Token）'+scope,original??'','text','inputmode="numeric" placeholder="'+hint+'" aria-describedby="m-tip"')+
     '<button type="button" class="flat" data-act="m-presets"><span></span>'+icon('right')+'</button></div><p class="muted" id="m-tip" aria-live="polite"></p>'+
-    (batch ? mChoice('m-images','图片输入',['保持原值','开启','关闭'])+mChoice('m-state','启用状态',['保持原值','已启用','未启用']) :
-      '<div class="flex m-choice"><span class="grow">图片输入</span>'+toggle('m-vision','图片输入',mKinds(m).has('vision'))+'</div>');
-  popup(batch?'统一设置':m.name,html,'确定',data=>{
-    const n = mParse(data.get('context'));
+    (batch ? mChoice('m-images','图片输入'+scope,['保持原值','开启','关闭']) :
+      '<div class="flex m-choice"><span class="grow">图片输入</span>'+toggle('m-vision','图片输入',mKinds(m).has('vision'))+'</div>') : '';
+  const html = settings+(batch ? mChoice('m-state','启用状态',['保持原值','已启用','未启用']) : '');
+  popup(batch?'统一设置 · '+targets.length:m.name,html,'确定',data=>{
+    const n = mParse(data.get('context')||'');
     if (Number.isNaN(n) || mConfirm().disabled) return false;
     targets.forEach(row=>{mApply(row,n,images,enabled,batch);if(!batch)row.proto=modelProto?modelProto:null});
+    if(batch)mPicked=null;
     mDone(batch?'已更新 '+targets.length+' 个模型':'已更新');
   });
   const input = dialog.querySelector('[name=context]'), tip = $('#m-tip');
   dialog.modelProtocol=value=>{modelProto=value;const target=dialog.querySelector('[data-act^="m-protocol"] span');if(target)target.textContent=mProtocols[value]};
   let images=null, enabled=null, preset=true;
   function update(){
+    if(!input){mConfirm().disabled=enabled===null;return}
     const n = mParse(input.value), invalid = Number.isNaN(n);
     const chosen = preset && mPresets.find(item=>item[1]===n);
     dialog.querySelector('[data-act="m-presets"] span').textContent = chosen ? chosen[0] : input.value.trim()?'手动':'预设';
     input.setAttribute('aria-invalid',invalid);
     tip.classList.toggle('danger',invalid);
-    tip.textContent = invalid ? '请输入 4096 到 10000000 之间的整数' : n!==original ? targets.length+' 个模型的输出上限和压缩阈值将恢复自动，保存后生效。' : '';
+    tip.textContent = invalid ? '请输入 4096 到 10000000 之间的整数' : n!==original ? chats.length+' 个模型的输出上限和压缩阈值将恢复自动，保存后生效。' : '';
     mConfirm().disabled = invalid || (batch && n===null && images===null && enabled===null);
   }
-  input.oninput = ()=>{preset=false; update()};
-  input.mChange = (act,value)=>{
+  if(input)input.oninput = ()=>{preset=false; update()};
+  dialog.changeModel = (act,value)=>{
     if (act==='m-preset') {preset=true; input.value = mPresets[value][1]}
     if (act==='m-state') enabled = value===0 ? null : value===1;
     if (act==='m-images' || act==='m-vision') images = value===0 ? null : value===1;
@@ -923,19 +973,26 @@ function modelsAction(b,act,arg,extra){
       updateSwitch(b,m.on);
       mRefresh();
       const next = $('#m-list [data-act="m-toggle:'+i+'"]');
-      next.classList.add('m-switched');
-      next.focus({preventScroll:true}); break;
+      next?.classList.add('m-switched');
+      next?.focus({preventScroll:true}); break;
     }
-    case 'm-batch': batchMenu(b); break;
+    case 'm-select': mSelect(); break;
+    case 'm-pick': {
+      const model=p.models[i];
+      if(mPicked.has(model))mPicked.delete(model);else mPicked.add(model);
+      b.setAttribute('aria-checked',mPicked.has(model));mSyncSelection();break;
+    }
+    case 'm-setup': openModel('picked'); break;
+    case 'm-test': confirmProbe([...mPicked]); break;
     case 'm-edit': openModel(i); break;
     case 'm-presets': mMenu(b,'m-preset',mPresets.map(item=>item[0]),mPresets.findIndex(item=>item[0]===b.textContent)); break;
     case 'm-preset': case 'm-images': case 'm-state':
       if (act!=='m-preset') selectSegment(b,i);
-      dialog.querySelector('[name=context]').mChange(act,i); break;
+      dialog.changeModel(act,i); break;
     case 'm-vision': {
       const on = b.getAttribute('aria-checked')!=='true';
       b.setAttribute('aria-checked',on);
-      dialog.querySelector('[name=context]').mChange(act,on?1:2); break;
+      dialog.changeModel(act,on?1:2); break;
     }
     case 'm-protocol': mMenu(b,'m-set-model-protocol',mProtocols,Math.max(0,mProtocols.indexOf(b.querySelector('span')?.textContent))); break;
     case 'm-set-model-protocol': if(dialog.modelProtocol)dialog.modelProtocol(i); break;
@@ -1001,20 +1058,31 @@ function confirmProbe(models){
  if(p.official&&!p.users.length)return toast('请先登录 '+p.name);
  const issue=validation();if(issue)return toast(issue);
  const can=!!(p.addresses[1]||p.addresses[2]);
- let message=models?'正式版将检测选中的 '+models.length+' 个模型，可能产生费用。':'正式版会向供应商发送测试请求，可能产生费用。';
- popup(models?'模型测试':'检测连接','<p class="bodyText">'+message+'</p>'+(models?'<div class="line"><span class="grow">用 Codex 测试</span>'+toggle('codex','用 Codex 测试',false)+'</div><small>'+(can?'仅本次生效，优先使用 Responses。':'需支持 Responses 或 Chat Completions。')+'</small>':''),'开始检测',()=>runTest(models,$('[data-act="codex"]')?.ariaChecked==='true'));
+ const message=models?'正式版将测试已选的 '+models.length+' 个模型，可能产生费用。':'正式版会向供应商发送测试请求，可能产生费用。';
+ popup(models?'测试连接':'检测连接','<p class="bodyText">'+message+'</p>'+(models?'<div class="line"><span class="grow">用 Codex 测试</span>'+toggle('codex','用 Codex 测试',false)+'</div><small>'+(can?'仅本次生效，优先使用 Responses。':'需支持 Responses 或 Chat Completions。')+'</small>':''),models?'开始测试':'开始检测',()=>runTest(models,$('[data-act="codex"]')?.ariaChecked==='true'));
  if(models&&!can)$('[data-act="codex"]').disabled=true;
 }
 function runTest(models,codex){
- const v=p;v.lastProbe=models?.map(m=>m.name);v.results=[];v.testing=true;v.error=false;v.ms=0;render();
+ const v=p;
+ if(models){mPicked=null;models.forEach(m=>m.testing=true)}
+ else {v.results=[];v.error=false;v.ms=0}
+ v.testing=true;render();
  setTimeout(()=>{
   v.testing=false;if(v!==p)return;
   const urls=codex?[[p.addresses[2]?2:1,p.addresses[2]||p.addresses[1]]]:p.protocol?[[p.protocol,p.url]]:Object.entries(p.addresses).filter(r=>r[1]);
   const targets=models?models.map(m=>[m.name,urls[0]?.[1],m.missing]):urls.map(([i,url])=>[p.official?p.name:protocols[i],url]);
-  p.results=targets.map(([name,url,missing],i)=>({name:(codex?'Codex · ':'')+name,msg:queryError(p.key,url)||(missing||/invalid|unavailable|missing|error/i.test(name)?'模型不可用':''),ms:168+i*41}));
-  const failed=p.results.filter(r=>r.msg).length;
-  p.error=!!failed;p.ms=p.results.find(r=>!r.msg)?.ms||0;
-  if(saved()&&!dirty())Object.assign(saved(),{ms:p.ms,error:p.error});
+  const results=targets.map(([name,url,missing],i)=>({name:(codex?'Codex · ':'')+name,msg:queryError(p.key,url)||(missing||/invalid|unavailable|missing|error/i.test(name)?'模型不可用':''),ms:168+i*41}));
+  const failed=results.filter(r=>r.msg).length;
+  if(models){
+   models.forEach((m,i)=>{
+    delete m.testing;
+    m.error=!!results[i].msg;m.ms=m.error?0:results[i].ms;
+   });
+   if(saved()&&!dirty())saved().models=copy(p.models);
+  }else{
+   p.results=results;p.error=!!failed;p.ms=results.find(r=>!r.msg)?.ms||0;
+   if(saved()&&!dirty())Object.assign(saved(),{ms:p.ms,error:p.error});
+  }
   render();toast(!failed?'检测通过':failed<targets.length?'部分异常':'检测失败');
  },720);
 }
@@ -1022,14 +1090,6 @@ function probeResults(){
  if(p.testing)return '<div class="statusLine flex">'+icon('refresh')+'检测中…</div>';
  if(!p.results?.length)return '';
  return '<div class="card" style="margin-top:12px">'+p.results.map(r=>'<div class="statusLine flex"><span class="grow wrap">'+esc(r.name)+'</span><span class="'+(r.msg?'danger':'success')+'">'+(r.msg||r.ms+' ms')+'</span></div>').join('')+(p.error?btn('retry','重试','refresh','flat actionRow'):'')+'</div>';
-}
-function batchMenu(b){
-  floating(b,btn('batch:settings','统一设置','sliders','item')+btn('batch:on','启用筛选结果','check','item')+btn('batch:off','停用筛选结果','cross','item'));
-}
-function batchAction(arg){
- if(arg==='settings')return openModel('all');
- const rows=mVisible().filter(r=>r.kinds.has('chat')).map(r=>r.m);
- rows.forEach(m=>m.on=arg==='on');render();toast('已'+(arg==='on'?'启用 ':'停用 ')+rows.length+' 个模型');
 }
 function iconEditor(){
  const choices=[['openai','OpenAI'],['deepseek-color','DeepSeek'],['qwen-color','通义千问'],['claude-color','Claude'],['gemini-color','Gemini'],['grok','Grok'],['kimi','Kimi'],['doubao-color','豆包'],['zhipu-color','智谱'],['magpie','Magpie']];
@@ -1046,6 +1106,7 @@ function accountLogin(b){
 }
 function setAccounts(users,message){
  p.users=users;advancedResetChecks();
+ clearModelChecks(saved().models);
  Object.assign(saved(),{users,ms:0,error:false});
  base=JSON.stringify({...JSON.parse(base),users});
  render();toast(message);
@@ -1108,9 +1169,8 @@ document.addEventListener('click',e=>{
  case 'advanced':case 'models':go(act);break;
  case 'balance':balanceFrom=page;go('balance');break;
  case 'test':confirmProbe(null);break;
- case 'retry':confirmProbe(p.lastProbe?p.models.filter(m=>p.lastProbe.includes(m.name)):null);break;
+ case 'retry':confirmProbe(null);break;
  case 'codex':b.ariaChecked=String(b.ariaChecked!=='true');break;
- case 'batch':batchAction(arg);break;
  case 'fetch':fetchModels();break;
  case 'cap':floating(b,esc(b.ariaLabel),true);break;
  case 'iconMenu':floating(b,btn('iconEdit','更换','edit','item')+btn('iconRefresh','刷新','refresh','item'));break;
