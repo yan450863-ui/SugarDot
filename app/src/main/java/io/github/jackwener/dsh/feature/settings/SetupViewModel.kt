@@ -48,6 +48,7 @@ internal class SetupViewModel @Inject constructor(
     private val gateway: MagpieGateway,
     private val sessions: SessionStore,
 ) : ViewModel() {
+    var lastStep = 1
     val catalog = gateway.catalog
     var address by mutableStateOf("")
         private set

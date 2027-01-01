@@ -78,6 +78,12 @@ private fun SetupGem(width: Dp) {
 private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> Unit, back: (() -> Unit)?,
                       enabled: Boolean, next: () -> Unit, later: (() -> Unit)? = null,
                       content: @Composable ColumnScope.() -> Unit) {
+    val from = remember(step) { vm.lastStep }
+    val slide = remember(step) { Animatable(0f) }
+    LaunchedEffect(step) {
+        vm.lastStep = step
+        slide.animateTo(1f, tween(310, easing = CubicBezierEasing(.22f, .76f, .28f, 1f)))
+    }
     LaunchedEffect(vm.finished) { if (vm.finished) finish() }
     BackHandler(vm.canCancelFetch) { vm.cancelFetch() }
     BoxWithConstraints(Modifier.fillMaxSize().drawBehindSetup()) {
@@ -89,14 +95,16 @@ private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> U
         Column(Modifier.align(Alignment.TopCenter).width(w).fillMaxHeight().statusBarsPadding()
             .navigationBarsPadding().imePadding()) {
             Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                if (back != null) IconBtn(R.drawable.dsw_chevron_left_outline, back,
+                if (back != null) IconBtn(R.drawable.setup_back, back,
                     Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
-                    contentDescription = stringResource(R.string.back), size = 48.dp, iconSize = 24.dp, enabled = !vm.busy)
+                    contentDescription = stringResource(R.string.back), size = 48.dp, iconSize = 24.dp, tint = Color(0xFF142542), enabled = !vm.busy)
                 Row(Modifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo(step.toFloat(), 1f..4f, 2) },
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (i in 1..4) {
-                        val color = when { i == step -> blue; i < step -> Color(0xFF73A2FF); else -> Color(0xFFB9CBE5) }
-                        Box(Modifier.size(if (i == step) 25.dp else 7.dp, 7.dp).background(color, CircleShape))
+                        fun color(n: Int) = when { i == n -> blue; i < n -> Color(0xFF73A2FF); else -> Color(0xFFB9CBE5) }
+                        val t = slide.value
+                        val width = 7f + (if (i == from) 18f * (1 - t) else 0f) + (if (i == step) 18f * t else 0f)
+                        Box(Modifier.size(width.dp, 7.dp).background(androidx.compose.ui.graphics.lerp(color(from), color(step), t), CircleShape))
                     }
                 }
                 if (step == 1) Box(Modifier.align(Alignment.CenterEnd).size(64.dp, 48.dp)
@@ -104,7 +112,10 @@ private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> U
                     Text(stringResource(R.string.setup_skip), color = Color(0xFF345278), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            Column(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                alpha = slide.value
+                translationX = (if (from > step) -18 else 18).dp.toPx() * (1 - slide.value)
+            }.verticalScroll(rememberScrollState())
                 .padding(horizontal = pad).padding(bottom = 12.dp)) {
                 Box(Modifier.fillMaxWidth().height(cap), contentAlignment = Alignment.CenterStart) {
                     Text(stringResource(title), fontSize = (w.value * .078f).coerceIn(26f, 32f).sp,
