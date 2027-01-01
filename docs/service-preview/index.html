@@ -176,10 +176,6 @@ aside{display:flex;flex-direction:column}#vendors{z-index:1}.land{flex:none;marg
 .vendor+.vendor:before{content:'';position:absolute;left:62px;right:14px;top:0;height:1px;background:var(--line)}
 .vendor.selected{background:linear-gradient(95deg,var(--pick),var(--panel))}.vendor.selected:after{content:'';position:absolute;left:0;height:26px;width:3px;border-radius:0 4px 4px 0;background:var(--primary)}
 .identity{display:flex;text-align:left;gap:11px;justify-content:flex-start;align-self:stretch;padding:10px 0}.identity b{font-size:15px;display:block}.identity small{display:block;font-size:12px;margin-top:3px;line-height:1.45;overflow-wrap:anywhere}.identity .indicator{margin-left:6px;vertical-align:middle}.identity .indicator,.m-title .indicator{width:6px;height:6px;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 8%,transparent)}
-.model-counts,.model-counts span{display:flex;align-items:center;gap:3px}
-.model-counts{margin-top:3px;gap:12px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
-.model-counts .ico{width:14px;height:14px;stroke-width:2.6;color:var(--good)}
-.model-counts .cross{color:var(--bad)}
 .login-state{flex:none;font-size:12px;color:var(--dim)}
 .vendor .money{font-size:13px;font-weight:600}.vendor .arrow{height:48px;width:20px;flex:none}.vendor.paused .identity{color:var(--dim)}.vendor .logo,.picker .logo{background:none;box-shadow:none}
 .logo{width:38px;height:38px;font-size:32px;border-radius:12px;overflow:hidden;color:var(--ink)}.logo img{width:100%}.hero{background:linear-gradient(115deg,var(--panel),color-mix(in srgb,var(--panel),var(--primary) 12%));padding:15px 16px;min-height:80px;border-radius:20px;margin-bottom:6px;gap:12px}.hero .logo{width:43px;height:43px;font-size:36px}.hero h2{font-size:20px}.hero .meta{font-size:13px;margin-top:3px}.hero .meta button{padding:0;border:0;min-height:22px}
@@ -428,8 +424,8 @@ function indicator(state,title=''){return '<i class="indicator '+state+'"'+(titl
 function dot(v){return indicator(!v.on?'off':v.error?'fail':(v.official?!v.users.length:!v.ms)?'off':'')}
 function vendorRow(v){
  const act='vendor:'+v.id,selected=page==='plugin'?v===plugin:editing()&&p.id===v.id;
- const enabled=v.models.filter(m=>m.on).length, disabled=v.models.length-enabled;
- const counts='<span class="model-counts" role="img" aria-label="已启用 '+enabled+' 个模型，未启用 '+disabled+' 个模型"><span>'+icon('check')+enabled+'</span><span>'+icon('cross')+disabled+'</span></span>';
+ const enabled=v.models.filter(m=>m.on).length;
+ const counts='<small>'+v.models.length+' 个模型，'+enabled+' 个启用</small>';
  const login=v.official?'<span class="login-state'+(v.users.length?' success':'')+'">'+(v.users.length?'已登录':'未登录')+'</span>':'';
  return '<div class="vendor '+(selected?'selected ':'')+(!v.on?'paused':'')+'"><button class="identity grow" data-act="'+act+'">'+logo(v)+'<span class="grow"><b>'+esc(v.name)+dot(v)+'</b>'+counts+'</span></button>'+login+toggle('enable:'+v.id,v.name,v.on)+btn(act,'打开 '+v.name,'right','icon arrow')+'</div>';
 }
