@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
@@ -35,18 +34,19 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
     val scroll = rememberLazyListState()
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) scroll.scrollToItem(messages.lastIndex) }
     val prompt = stringResource(R.string.temporary_instruction)
-    val bubbleWidth = (LocalConfiguration.current.screenWidthDp * .82f).dp
+    val skin = LocalSkin.current
+    val bubbleWidth = skin.userMaxWidth
     Column(Modifier.fillMaxSize().chatBackground().statusBarsPadding().navigationBarsPadding().imePadding()) {
         ChatTopBar(stringResource(R.string.temporary_chat_title), onMenu, onTitle = { editing = !editing })
-        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = skin.margin.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (messages.isEmpty() || editing) Text(restriction, style = DshType.xs13, color = Dsh.colors.labelSecondary)
             if (editing) DInput(chat.instruction, { chat.instruction = it }, placeholder = prompt, singleLine = false)
-            LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy((skin.gap + 4).dp)) {
                 itemsIndexed(messages) { index, (role, text) ->
-                    if (role == "user") Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    if (role == "user") Column(Modifier.fillMaxWidth(), horizontalAlignment = skin.userAlignment) {
                         UserBubble(text, Modifier.widthIn(max = bubbleWidth), onDisclosure = {})
                     } else Column {
-                        ReplyLinkPreview { SelectionContainer { ReplyMarkdown(text) } }
+                        ReplySurface { ReplyLinkPreview { SelectionContainer { ReplyMarkdown(text) } } }
                         ReadAloudButton(readAloud, index.toString()) { speechPlainText(text) }
                     }
                 }
@@ -62,7 +62,7 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) {
                     DInput(chat.input, { chat.input = it }, placeholder = stringResource(R.string.sugar_composer_hint),
-                        singleLine = false, inputStyle = DshType.chatInput)
+                        singleLine = false, inputStyle = skin.chatStyle(DshType.chatInput))
                 }
                 DButton(stringResource(R.string.send_message), send, enabled = !chat.busy && chat.input.isNotBlank())
             }

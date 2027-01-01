@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.R
@@ -33,13 +34,47 @@ import java.util.UUID
 
 internal val LocalSkin = compositionLocalOf { Skin() }
 internal val LocalThemeLibrary = compositionLocalOf<ThemeLibrary?> { null }
+internal data class SkinTrial(val skin: Skin, val saved: Skin?, val image: Bitmap?)
+internal val LocalSkinTrial = compositionLocalOf<MutableState<SkinTrial?>> { error("Missing DshTheme") }
 internal val Skin.cardShape get() = RoundedCornerShape(corner.dp)
+internal fun Skin.controlShape(default: Shape) = controlRadius?.let { RoundedCornerShape(it.dp) } ?: default
 internal fun String.skinColor() = Color(0xff000000L or drop(1).toLong(16))
 internal fun Color.contrastInk() = if (luminance() > .179f) Color.Black else Color.White
-internal fun Skin.chatStyle(original: TextStyle) = if (id == "glow" && this == Skin(mode = mode)) original else original.copy(
-    fontFamily = when (face) { "mono" -> FontFamily.Monospace; "serif" -> FontFamily.Serif; else -> FontFamily.Default },
-    fontSize = size.sp, lineHeight = (size * leading / 100f).sp,
-)
+internal val LocalThemeFont = compositionLocalOf<FontFamily?> { null }
+
+@Composable
+internal fun themeFont(face: String): FontFamily? {
+    if (face in themeFaces) return null
+    val context = LocalContext.current
+    return key(face) {
+        produceState<FontFamily?>(null) {
+            value = withContext(Dispatchers.IO) {
+                val file = context.themeFontFile(face)
+                if (file.isFile) android.graphics.Typeface.Builder(file).build()?.let { FontFamily(it) } else null
+            }
+        }.value
+    }
+}
+
+@Composable
+internal fun Skin.chatStyle(original: TextStyle) = chatStyle(original, LocalThemeFont.current)
+
+internal fun Skin.chatStyle(original: TextStyle, installed: FontFamily?): TextStyle {
+    val defaults = themePresets.getValue("glow")
+    val keepSize = size == defaults.size && leading == defaults.leading
+    if (keepSize && face == defaults.face && weight == defaults.weight && tracking == defaults.tracking) return original
+    return original.copy(
+        fontFamily = when (face) {
+            "mono" -> FontFamily.Monospace
+            "serif" -> FontFamily.Serif
+            "system" -> original.fontFamily
+            else -> installed ?: original.fontFamily
+        },
+        fontSize = if (keepSize) original.fontSize else size.sp,
+        lineHeight = if (keepSize) original.lineHeight else (size * leading / 100f).sp,
+        fontWeight = FontWeight(weight), letterSpacing = tracking.sp,
+    )
+}
 
 internal fun Skin.palette(c: DshColors): DshColors {
     var tint = accent.skinColor()
@@ -50,14 +85,9 @@ internal fun Skin.palette(c: DshColors): DshColors {
         tint = lerp(tint, ink, .12f)
     }
     return c.copy(brandPrimary = tint, labelOnPrimary = tint.contrastInk(), business = tint, info = tint,
+        controlTint = if (accent == themePresets.getValue("glow").accent) Color.Unspecified else tint,
         link = tint, bubble = bubble.skinColor(), selector = lerp(c.bgLayer1, tint, .12f),
         bgBase = lerp(c.bgBase, tint, .035f), borderL2 = tint.copy(alpha = maxOf(.16f, c.borderL2.alpha)))
-}
-
-@Composable
-internal fun Modifier.replyBubble(): Modifier {
-    val skin = LocalSkin.current
-    return if (!skin.boxed) this else clip(RoundedCornerShape(skin.radius.dp)).background(Dsh.colors.bgLayer1.copy(alpha = .94f)).padding(12.dp)
 }
 
 private val scenic = mapOf("meadow" to R.drawable.theme_v3_meadow, "lake" to R.drawable.theme_v3_lake,
@@ -75,13 +105,14 @@ internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap
     withContext(Dispatchers.IO) {
         var staged: File? = null
         try {
-            val record = if (skin.wall != "photo") skin.copy(photo = "") else if (image == null) skin else {
+            val record = if (skin.wall != "photo") skin.copy(photo = "") else if (image == null && skin.photo == expected?.photo) skin else {
                 val key = UUID.randomUUID().toString()
                 val file = wallFile(key)
                 file.parentFile?.mkdirs()
                 check(file.createNewFile())
                 staged = file
-                file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 93, it)) }
+                if (image != null) file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 93, it)) }
+                else wallFile(skin.photo).inputStream().use { source -> file.outputStream().use { source.copyTo(it) } }
                 skin.copy(photo = key)
             }
             withContext(NonCancellable) {
@@ -105,15 +136,32 @@ internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap
     false
 }
 
+private fun neutralWall(dark: Boolean) = if (dark) Color(0xff111523) else Color(0xfff8faff)
+
+internal fun Skin.wallColor(dark: Boolean, position: Float = .5f): Color {
+    if (imageWall && wallFill.isNotEmpty()) return wallFill.skinColor()
+    val neutral = neutralWall(dark)
+    val strength = opacity / 100f
+    val start = base.skinColor()
+    return when {
+        wall == "plain" -> lerp(neutral, start, strength)
+        wall == "glow" && gradientEnd.isNotEmpty() ->
+            lerp(neutral, lerp(start, gradientEnd.skinColor(), position), strength)
+        else -> lerp(neutral, start, (if (dark) .2f else .42f) * strength)
+    }
+}
+
 @Composable
 internal fun SkinBackdrop(skin: Skin, dark: Boolean, draft: Bitmap? = null, edge: Int = 1800) {
     val context = LocalContext.current
-    val neutral = if (dark) Color(0xff111523) else Color(0xfff8faff)
-    val base = lerp(neutral, skin.base.skinColor(), (if (dark) .2f else .42f) * skin.opacity / 100f)
+    val base = skin.wallColor(dark, 0f)
     Box(Modifier.fillMaxSize().background(base)) {
-        if (skin.wall == "glow") {
+        if (skin.wall == "glow" && skin.gradientEnd.isNotEmpty()) {
+            val end = skin.wallColor(dark, 1f)
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(base, end))))
+        } else if (skin.wall == "glow") {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
-                lerp(base, Color(0xffa6deff), skin.opacity / 250f), base, neutral))))
+                lerp(base, Color(0xffa6deff), skin.opacity / 250f), base, neutralWall(dark)))))
         } else if (skin.wall != "plain") {
             key(skin.wall, skin.photo, draft, edge) {
                 val original by produceState<Bitmap?>(null) {
@@ -135,7 +183,7 @@ internal fun SkinBackdrop(skin: Skin, dark: Boolean, draft: Bitmap? = null, edge
                     }
                     Image(image.asImageBitmap(), null, Modifier.fillMaxSize().blur(blur.dp),
                         contentScale = ContentScale.Crop, alignment = BiasAlignment(skin.position / 50f - 1f, 0f),
-                        alpha = skin.opacity / 100f * (if (skin.boxed) .9f else .21f) * (if (dark && skin.wall != "night") .55f else 1f))
+                        alpha = skin.opacity / 100f * (if (skin.showReplyBox && skin.showUserBox && minOf(skin.userAlpha, skin.replyAlpha) >= 85) .9f else .21f) * (if (dark && skin.wall != "night") .55f else 1f))
                 }
             }
         }
@@ -148,35 +196,52 @@ internal fun SkinPreview(skin: Skin, image: Bitmap?, modifier: Modifier, editor:
     var large by remember { mutableStateOf(false) }
     val dark = skin.mode.useDarkPalette(isSystemInDarkTheme())
     val colors = skin.palette(if (dark) NightSugar else SugarDsh)
-    val shape = RoundedCornerShape(skin.radius.dp)
     Box(modifier.clip(skin.cardShape), contentAlignment = Alignment.Center) {
         Box(Modifier.matchParentSize()) { SkinBackdrop(skin, dark, image, 720) }
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (editor) {
-                CompositionLocalProvider(LocalDshColors provides colors) {
-                    Row(Modifier.fillMaxWidth().background(colors.floating, Radius.lg),
+        CompositionLocalProvider(LocalDshColors provides colors, LocalSkin provides skin, LocalThemeFont provides themeFont(skin.face)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (editor) {
+                    val title = skin.titleColor(colors, skin.header == "plain")
+                    Row(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 10.dp).titleWidth(skin.header)
+                        .background(title, skin.controlShape(Radius.lg)),
                         verticalAlignment = Alignment.CenterVertically) {
                         ChoiceStrip(listOf(stringResource(R.string.skin_chat), stringResource(R.string.skin_home)),
                             if (home) 1 else 0, Modifier.weight(1f), compact = true) { home = it == 1 }
                         IconBtn(if (large) R.drawable.dsw_close_outline else R.drawable.dsw_fullscreen_outline, { large = !large },
                             contentDescription = stringResource(if (large) R.string.skin_shrink else R.string.skin_expand),
-                            size = 48.dp, tint = colors.labelPrimary)
+                            size = 48.dp, tint = skin.barPalette(colors, title).labelPrimary)
+                    }
+                } else TitleCapsule(stringResource(R.string.app_name), Modifier.align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 12.dp).titleWidth(skin.header).height(32.dp), plain = skin.header == "plain")
+                if (large) Spacer(Modifier.height(110.dp))
+                if (home) {
+                    DIcon(R.drawable.sugar_mascot, Modifier.align(Alignment.CenterHorizontally), size = 96.dp, tint = Color.Unspecified)
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = skin.margin.dp),
+                        verticalArrangement = Arrangement.spacedBy(skin.gap.dp)) {
+                        Box(Modifier.align(skin.userAlignment).fillMaxWidth(if (skin.reading) 1f else skin.userWidth / 100f),
+                            contentAlignment = if (skin.layout == "chat") Alignment.CenterEnd else Alignment.CenterStart) {
+                            Text(stringResource(R.string.skin_hello), Modifier.userSurface(skin, colors), maxLines = 1,
+                                style = skin.chatStyle(DshType.chatBody), color = skin.messageInk(true, skin.userFill(), colors))
+                        }
+                        if (skin.timeline) Text(stringResource(R.string.sugar_activity_tool),
+                            Modifier.processIndent(true, false, colors.labelSecondary), style = DshType.xs13, color = colors.labelSecondary)
+                        ReplySurface {
+                            Text(stringResource(R.string.skin_reply), maxLines = 1,
+                                style = skin.chatStyle(DshType.chatBody), color = Dsh.colors.labelPrimary)
+                        }
                     }
                 }
-            }
-            if (large) Spacer(Modifier.height(110.dp))
-            if (home) {
-                DIcon(R.drawable.sugar_mascot, Modifier.align(Alignment.CenterHorizontally), size = 96.dp, tint = Color.Unspecified)
-            } else {
-                Text(stringResource(R.string.skin_hello), Modifier.align(Alignment.End).background(colors.bubble, shape).padding(10.dp),
-                    style = skin.chatStyle(DshType.chatBody), color = colors.bubble.contrastInk())
-                Text(stringResource(R.string.skin_reply), Modifier.background(if (skin.boxed) colors.bgLayer1 else Color.Transparent, shape).padding(10.dp),
-                    style = skin.chatStyle(DshType.chatBody), color = colors.labelPrimary)
-            }
-            if (large) Spacer(Modifier.height(110.dp))
-            if (editor) Row(Modifier.fillMaxWidth().background(colors.floating, skin.cardShape).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(" ＋  " + stringResource(R.string.skin_input), Modifier.weight(1f), color = colors.labelSecondary, style = skin.chatStyle(DshType.chatInput))
-                DIcon(R.drawable.sugar_send_arrow, size = 20.dp, tint = colors.brandPrimary)
+                if (large) Spacer(Modifier.height(110.dp))
+                Box(Modifier.padding(horizontal = if (skin.input == "docked") 0.dp else 10.dp)) {
+                    ComposerSurface {
+                        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(" ＋  " + stringResource(R.string.skin_input), Modifier.weight(1f), maxLines = 1,
+                                color = Dsh.colors.labelSecondary, style = skin.chatStyle(DshType.chatInput))
+                            DIcon(R.drawable.sugar_send_arrow, size = 20.dp, tint = Dsh.colors.info)
+                        }
+                    }
+                }
             }
         }
     }

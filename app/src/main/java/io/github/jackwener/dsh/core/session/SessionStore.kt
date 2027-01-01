@@ -22,6 +22,8 @@ import io.github.jackwener.dsh.core.data.RuleDao
 import io.github.jackwener.dsh.core.data.SessionDao
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.SettingsRepository
+import io.github.jackwener.dsh.core.data.promptStyle
+import io.github.jackwener.dsh.core.data.skinBooks
 import io.github.jackwener.dsh.core.engine.EngineBackgroundStartException
 import io.github.jackwener.dsh.core.engine.EngineDiagnostics
 import io.github.jackwener.dsh.core.engine.EngineManager
@@ -835,9 +837,11 @@ class SessionStore @Inject constructor(
             }
             mark("resume")
             if (model != null) {
-                val access = if (live.hostId == null && !appPrompt && existing?.parentId == null &&
+                val personalChat = live.hostId == null && !appPrompt && existing?.parentId == null &&
                     existing?.hostId == null && existing?.ruleId == null && ruleId == null &&
-                    ruleIdOfSession(sessionId) == null && ChatRecords.readable(context)) {
+                    ruleIdOfSession(sessionId) == null
+                val theme = if (personalChat) context.skinBooks().first()?.current?.promptStyle() else null
+                val access = if (personalChat && ChatRecords.readable(context)) {
                     workspaces.state.value.memorySpace(sessionId, workspaceAttempt)
                 } else null
                 val notes = if (access != null) try {
@@ -849,6 +853,7 @@ class SessionStore @Inject constructor(
                 val active = access?.takeIf { ChatRecords.readable(context) && workspaces.state.value.memorySpace(sessionId, workspaceAttempt) == it }
                 sdk.request("android/session/memory", buildJsonObject {
                     put("sessionId", sessionId)
+                    if (!theme.isNullOrEmpty()) put("theme", theme)
                     put("readable", active != null)
                     put("project", active?.projectId != null)
                     if (active != null && active.projectId != null) put("projectRoot", active.rootPath)

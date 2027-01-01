@@ -696,7 +696,7 @@ internal fun DesktopMessages(chat: DesktopChat, id: String, page: DesktopReply, 
     } }
     Box(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize().nestedScroll(track), state = scroll, reverseLayout = true, verticalArrangement = Arrangement.Top,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            contentPadding = PaddingValues(horizontal = LocalSkin.current.margin.dp, vertical = 8.dp)) {
             if (outgoing != null) item(key = "outgoing") {
                 DesktopUserBubble(outgoing.prompt, failed = if (outgoing.accepted) null else !sending)
             }

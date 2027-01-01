@@ -7,7 +7,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -28,7 +27,7 @@ internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: 
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = if (streaming) 2.dp else 16.dp)) {
             DesktopProcessSummary(row, active, streaming, open, toggle)
             if (row.processOnly) return@Column
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).replyBubble()) {
+            ReplySurface(Modifier.padding(vertical = LocalSkin.current.gap.dp)) {
                 ReplyLinkPreview { AssistantMarkdown(item.text, streaming, offline = true) }
             }
             if (streaming) return@Column
@@ -47,8 +46,9 @@ internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: 
 
 @Composable
 internal fun DesktopUserBubble(prompt: DesktopPrompt, failed: Boolean? = null) {
-    val width = (LocalConfiguration.current.screenWidthDp * .82f).dp
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.End,
+    val skin = LocalSkin.current
+    val width = skin.userMaxWidth
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = skin.userAlignment,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (failed != null) OutgoingBubble(prompt.body, failed, desktopFiles = prompt.files)
         else {
@@ -126,7 +126,7 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
         if (!web && !codex && enabled && !hasFile) add(ComposerCommand("commands", stringResource(R.string.desktop_command),
             R.drawable.sugar_command_symbol, run = onCommands))
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 8.dp)) {
+    Box(Modifier.fillMaxWidth().composerPadding(LocalSkin.current).padding(top = 6.dp)) {
         SugarComposerFrame(
             value = value, onChange = { next ->
                 if (!busy && next.text.length <= 32_000) {

@@ -362,7 +362,6 @@ internal fun SugarComposerFrame(
     imagesReady: @Composable (Boolean) -> Boolean = { true },
     trailing: @Composable () -> Unit = {}, popup: @Composable (Int) -> Unit = {},
 ) {
-    val colors = Dsh.colors
     val motion = rememberHomeMotion()
     var focused by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -424,15 +423,12 @@ internal fun SugarComposerFrame(
         }
     }
 
-    Surface(
+    ComposerSurface(
         modifier = Modifier.onGloballyPositioned { outsideTap?.bounds = it.boundsInRoot() }
             .editorFlash(editing || focused, motion),
-        shape = LocalSkin.current.cardShape,
-        color = ChatPalette.composer,
-        contentColor = colors.labelPrimary,
-        shadowElevation = 2.dp,
-        border = androidx.compose.foundation.BorderStroke(Hairline, if (editing || focused) colors.info.copy(alpha = .4f) else colors.borderL1),
+        active = editing || focused,
     ) {
+        val colors = Dsh.colors
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             header()
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {

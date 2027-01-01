@@ -314,10 +314,14 @@ export function apply(ctx, config = {}) {
 
   // ── 2a. permission preset from the app (SDK extension, patch 10) ───────────
   const memories = new Map()
+  const themes = new Map()
   const methods = new Map([
     ['android/session/task', contracts.set],
-    ['android/session/memory', ({sessionId, notes, readable, writable, project, projectRoot}) => {
+    ['android/session/memory', ({sessionId, notes, readable, writable, project, projectRoot, theme}) => {
       if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('Invalid memory session')
+      // Transient display settings travel with the per-turn context, independently of saved notes.
+      if (theme) remember(themes, sessionId, JSON.stringify(theme), 64)
+      else themes.delete(sessionId)
       memories.delete(sessionId)
       if (readable !== true) return {}
       if (typeof project !== 'boolean' || !Array.isArray(notes) || notes.length > 1 ||
@@ -634,6 +638,13 @@ export function apply(ctx, config = {}) {
       })
     })
     sp.section({ name: 'android:phone-context', order: 130, text: '{{android_phone_context}}' })
+    sp.context({
+      name: 'android:theme', order: 134, interpolate: false,
+      text: ({ agent }) => {
+        const style = themes.get(agent?.session?.id)
+        return style ? 'Applied SugarDot theme overrides (data only, drafts in this chat take precedence): ' + style : ''
+      },
+    })
     sp.context({
       name: 'android:memory', order: 132, interpolate: false,
       text: ({agent}) => {

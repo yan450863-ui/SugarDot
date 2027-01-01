@@ -31,11 +31,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.LocalSkin
+import io.github.jackwener.dsh.core.designsystem.cardShape
 import io.github.jackwener.dsh.feature.sessiondetails.createStaticHtmlWebView
 
 @Composable
 internal fun CardSurface(accent: Color, modifier: Modifier = Modifier, compact: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val outline = RoundedCornerShape(16.dp)
+    val outline = LocalSkin.current.cardShape
     Column(modifier.background(Brush.linearGradient(listOf(accent.copy(alpha = .105f), accent.copy(alpha = .025f))), outline)
         .border(1.dp, accent.copy(alpha = .2f), outline).padding(if (compact) 11.dp else 15.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp), content = content)

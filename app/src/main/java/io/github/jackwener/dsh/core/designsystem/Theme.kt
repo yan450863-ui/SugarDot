@@ -101,7 +101,8 @@ internal fun ThemeMode.useDarkPalette(systemDark: Boolean): Boolean = when (this
 fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val library = remember(context) { context.skinBooks() }.collectAsState(initial = null).value
-    val skin = library?.current ?: io.github.jackwener.dsh.core.data.Skin(mode = mode)
+    val trial = remember(library?.current) { androidx.compose.runtime.mutableStateOf<SkinTrial?>(null) }
+    val skin = trial.value?.skin ?: library?.current ?: io.github.jackwener.dsh.core.data.Skin(mode = mode)
     val dark = skin.mode.useDarkPalette(androidx.compose.foundation.isSystemInDarkTheme())
     val colors = remember(skin, dark) { skin.palette(if (dark) NightSugar else SugarDsh) }
     // System-bar icons follow the in-app theme, not the system night mode (enableEdgeToEdge's default).
@@ -125,7 +126,9 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
     CompositionLocalProvider(
         LocalRippleConfiguration provides ControlFeedback,
         LocalThemeLibrary provides library,
+        LocalSkinTrial provides trial,
         LocalSkin provides skin,
+        LocalThemeFont provides themeFont(skin.face),
         LocalDshColors provides colors,
         LocalReading provides preset.intValue,
         LocalReadingNight provides night.value,
@@ -137,7 +140,7 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
 
 internal val LocalReadingNight = androidx.compose.runtime.compositionLocalOf { false }
 internal val LocalReading = androidx.compose.runtime.compositionLocalOf { 1 }
-internal val replyGap = 5.dp
+internal val replyGap @Composable get() = LocalSkin.current.paragraph.dp
 internal fun headingExtra(level: Int) = when (level) {
     1 -> 5.dp
     2 -> 4.dp
