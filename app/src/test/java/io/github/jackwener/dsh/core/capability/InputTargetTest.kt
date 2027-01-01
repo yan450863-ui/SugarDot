@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Point
+import android.graphics.Bitmap
+import io.github.jackwener.dsh.core.capability.tools.ScreenTools
 import android.graphics.Rect
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -45,6 +47,16 @@ class InputTargetTest {
 
     private fun page(vararg nodes: AccessibilityNodeInfo) = ScreenSnapshot(7, nodes.first().packageName.toString(),
         nodes.map { UiElement("View", null, null, null, 0, 0) }, nodes.toList(), nodes.first().windowId)
+
+    @Test fun screenshotIgnoresCaretAndDistantChangesButStopsOnMovedRow() {
+        val old = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val now = old.copy(Bitmap.Config.ARGB_8888, true)!!
+        for (y in 0..63) now.setPixel(32, y, -1)
+        for (x in 0..63) now.setPixel(x, 0, -1)
+        assertTrue(ScreenTools.sameRegion(old, now, 32, 32))
+        for (y in 26..38) for (x in 24..40) now.setPixel(x, y, -1)
+        assertFalse(ScreenTools.sameRegion(old, now, 32, 32))
+    }
 
     @Test fun soleFocusedAndExplicitTargets() {
         val a = node()
@@ -142,8 +154,13 @@ class InputTargetTest {
         assertEquals("旧草稿", editor.text.toString())
         assertEquals(1, writes)
         shadowOf(editor).setOnPerformActionListener { _, _ -> editor.text = "部分"; false }
-        assertNull(input.type(service, editor, "更多", true, 7) { true })
+        assertNull(requireNotNull(input.type(service, editor, "更多", true, 7) { true }).fieldText)
         assertEquals(1, writes)
+    }
+
+    @Test fun wrongDraftInSameWindowCannotBeReplaced() = withEditor { _, service, _ ->
+        val ime = bind(service, { "另一个草稿" }) { fail() }
+        assertNull(ime.write(service, owner, "123", false, "旧") { true })
     }
 
     @Test fun focusChangeCannotReusePreviousFieldConnection() = withEditor { input, service, editor ->
@@ -156,18 +173,67 @@ class InputTargetTest {
         assertTrue(editor.isFocused)
     }
 
-    @Test fun noNodeInputCanReplaceAndRepeatWithoutReadingBack() = withEditor { _, service, editor ->
+    @Test fun noNodeReplacementAndAppendAreReadBackOnce() = withEditor { _, service, editor ->
         editor.isEditable = false
+        var value = "旧"
+        var start = 1
         val writes = mutableListOf<String>()
-        val selections = mutableListOf<Pair<Int, Int>>()
         val ime = BackgroundIme(owner, info, "a11y_ime", { true }, {
-            SurroundingText("旧", 1, 1, 0)
-        }, { a, b -> selections.add(a to b) }, { writes.add(it) })
+            SurroundingText(value, start, value.length, 0)
+        }, { a, _ -> start = a }, {
+            writes.add(it)
+            value = value.take(start) + it
+            start = value.length
+        })
         ReflectionHelpers.setField(service, "backgroundIme", ime)
-        repeat(2) { assertNotNull(ime.write(service, owner, "新67890", false) { true }) }
-        assertNotNull(ime.write(service, owner, "追加", true) { true })
-        assertEquals(listOf("新67890", "新67890", "追加"), writes)
-        assertEquals(listOf(0 to 1, 0 to 1), selections)
+        repeat(2) { assertEquals("新67890", ime.write(service, owner, "新67890", false) { true }?.fieldText) }
+        assertEquals("新67890🌿", ime.write(service, owner, "🌿", true) { true }?.fieldText)
+        assertEquals(listOf("新67890", "🌿"), writes)
+    }
+
+    @Test fun noNodePartialOrLostConnectionNeverRetries() = withEditor { _, service, _ ->
+        for (lost in listOf(false, true)) {
+            var writes = 0
+            val ime = bind(service, { if (writes == 0) "" else "草" }) {
+                writes++
+                if (lost) ReflectionHelpers.setField(service, "backgroundIme", null)
+            }
+            assertNull(requireNotNull(ime.write(service, owner, "草稿", false) { true }).fieldText)
+            assertEquals(1, writes)
+        }
+    }
+
+    @Test fun delayedReadbackDoesNotRepeatCommit() = withEditor { _, service, _ ->
+        var reads = 0
+        var writes = 0
+        val ime = bind(service, { if (++reads < 3) "" else "123" }) { writes++ }
+        assertEquals("123", ime.write(service, owner, "123", false) { true }?.fieldText)
+        assertEquals(1, writes)
+    }
+
+    @Test fun unreadableOrUnselectedDraftIsNotOverwritten() = withEditor { _, service, _ ->
+        for (value in listOf(null, SurroundingText("旧", 1, 1, 0), SurroundingText("旧", 1, 1, 3))) {
+            val ime = BackgroundIme(owner, info, "a11y_ime", { true }, { value }, { _, _ -> }, { fail() })
+            ReflectionHelpers.setField(service, "backgroundIme", ime)
+            assertNull(ime.write(service, owner, "123", false) { true })
+        }
+    }
+
+    @Test fun keysRequireUniqueFocusedEmptyEditorAndPlainText() = withEditor { input, service, editor ->
+        editor.isFocused = true
+        editor.text = ""
+        shadowOf(editor).setOnPerformActionListener { _, _ -> false }
+        var writes = 0
+        suspend fun type(text: String) = input.type(service, editor, text, false, 7, keys = {
+            assertEquals(pkg, it)
+            writes++
+            editor.text = text
+            true
+        }) { true }
+        assertNull(type("中文"))
+        assertEquals("Ab123", type("Ab123")?.fieldText)
+        assertNull(type("456"))
+        assertEquals(1, writes)
     }
 
     @Test fun mainWindowCanLoseFocusDuringBackgroundEditing() = withEditor { _, service, _ ->

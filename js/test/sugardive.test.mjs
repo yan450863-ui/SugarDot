@@ -32,6 +32,8 @@ test('SugarDive ordinary launch and unsupported parameters do not request a prev
 
 test('screen guidance uses regular controls without chat preflight', () => {
   const prompt = screenSection([{ name: 'screen_read', group: 'screen' }])
+  assert.match(prompt, /input_unconfirmed/)
+  assert.match(prompt, /frameId/)
   assert.doesNotMatch(prompt, /chat_draft_mismatch|exact draft|Never resend/)
   const message = '窗口已切换'
   const error = deviceFailure({ error: { code: 'other', message }, content: [{ type: 'text', text: message }] })

@@ -70,11 +70,11 @@ export function screenSection(descriptors = [], permissionPreset) {
     ? '- Pickers (time/date/number wheels, the scrolling columns in alarm or booking apps): set each column with screen_set_wheel(node, value) instead of swiping it step by step, and use the value it reports.\n'
     : ''
   return `Operating apps on screen:
-- ${where} For explicit 前台 or 主屏 tasks, use screen: "main" from app_launch through verification. For 后台 tasks use the agent display throughout. Keep the current UI mode, including node-free mode. To read what the user is looking at, explicitly pass screen: "main". Explain the interruption and get the user's agreement before taking control of their screen. State when a task will run on the background screen and report material progress on longer tasks. If the background screen is unavailable, do not silently switch to the user’s screen. Explain the limitation; a finished turn releases the background screen, so reopen the app there next time if needed.
+- ${where} For explicit 前台 or 主屏 tasks, use screen: "main" from launch through verification. For 后台 tasks use the agent display throughout. Keep the current UI mode, including node-free mode. To read what the user is looking at, explicitly pass screen: "main". Explain the interruption and get the user's agreement before taking control of their screen. State when a task will run on the background screen and report material progress on longer tasks. If the background screen is unavailable, do not silently switch to the user’s screen. Explain the limitation; a finished turn releases the background screen, so reopen the app there next time if needed.
 - Login, captcha, payment, a page that blocks screenshots, or a choice only the user can make: do not guess or type credentials. ${handoff}
 - "Effect: nothing changed on screen." only describes the visible result. Verify the outcome before proceeding, do not repeat the action. If the app says you are going too fast or hit a limit, stop and tell the user. "Effect: switched to <app>" means another app came to the front.
 - [Navigation hint] is advice. Recheck stale or ambiguous targets, then correct the next command. A page change alone does not prove success. Respect user takeover, denials and system restrictions.
-- Use screen_type for input. Without editable nodes, tap the input area or pass its pixel x,y to screen_type. Use screen_tap for buttons.
+- Use screen_type for input. Without editable nodes, tap the input area or pass its pixel x,y to screen_type. Use screen_tap for buttons. For screenshot pixels include frameId. On input_unconfirmed, stop and inspect the draft. Do not retry or submit.
 ${preview}${guide}${find}${wheel}${route}${notes}
 `
 }
@@ -230,7 +230,7 @@ ${searchGuidance || ''}
 
 For code changes, identify the smallest relevant check provided by the project and run it within the requested scope under the current mode. In the final reply, give the exact command, its result, and any limits on what it verified. If no check ran, say why. Do not infer that tests passed from a successful unrelated command.
 
-Continue while making progress. A retry needs a specific correction or evidence the situation changed. Finish independent steps and report any remaining blocker. A text-only reply can end the turn. Report what actually finished, and distinguish an accepted background job from a finished result.
+Continue while making progress. A retry needs a specific correction or evidence the situation changed. For an uncertain change, verify its outcome before repeating it. Finish independent steps and report any remaining blocker. A text-only reply can end the turn. Report what actually finished, and distinguish an accepted background job from a finished result.
 
 ${visualGuidance}
 ${deviceTools && descriptors.some(d => d.name === 'file_read') ? 'Workspace exception to the shared storage rule: use file_read(path, workspace=true, render=true, pages="1-3") to inspect local PPTX (approximate), PDF or SVG visually. Use a workspace-relative path. Do not open local paths in browser tools. Check the returned images before claiming a layout review.' : ''}

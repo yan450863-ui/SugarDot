@@ -77,3 +77,17 @@ internal data class CaptureArea(val x: Int, val y: Int, val width: Int, val heig
         return this
     }
 }
+
+internal data class CaptureMap(
+    val id: String, val at: Long, val display: Int, val rotation: Int, val screenWidth: Int, val screenHeight: Int,
+    val area: CaptureArea, val width: Int, val height: Int, val page: Frame,
+) {
+    fun current(token: String, now: Long, d: Int, orientation: Int, w: Int, h: Int, fresh: Frame) =
+        id == token && now - at in 0L..20_000L && display == d && rotation == orientation &&
+            screenWidth == w && screenHeight == h && page.windowId != null && SugarDive.samePage(page, fresh)
+
+    fun point(x: Int, y: Int): Pair<Int, Int> {
+        if (x !in 0 until width || y !in 0 until height) throw InvalidArgsException("Point outside screenshot")
+        return area.x + (x.toLong() * area.width / width).toInt() to area.y + (y.toLong() * area.height / height).toInt()
+    }
+}

@@ -31,6 +31,7 @@ interface IShellService {
     /** True only when the system confirms the keyboard stays on this agent display. */
     boolean hasLocalIme(int displayId) = 21;
     boolean editorFocus(int displayId, boolean acquire) = 22;
+    boolean editorKeys(int displayId, String pkg, String text) = 23;
 
     // ---- Android/data and Android/obb for FileTools (ShellFiles): java.io in this process, no shell strings.
     // Failures throw IllegalStateException / IllegalArgumentException with "<Exception>: <message>".

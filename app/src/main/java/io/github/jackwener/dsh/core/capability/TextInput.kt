@@ -16,7 +16,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Agent displays use a verified node write or a window-bound IME. Main display fallbacks require the same
+ * Agent displays use a verified node, bound IME or display and UID targeted keys. Main display fallbacks require the same
  * focused editor and unchanged content:
  *  1. AccessibilityNodeInfo ACTION_SET_TEXT (verified);
  *  2. Android 13+: the accessibility service's own input connection (flagInputMethodEditor);
@@ -37,7 +37,8 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
      * fields fail a strict check), so we stop rather than type the text a second time.
      */
     suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean,
-                     displayId: Int = Display.DEFAULT_DISPLAY, readback: Boolean = false, allowIme: suspend () -> Boolean = { false }): Typed? {
+                     displayId: Int = Display.DEFAULT_DISPLAY, keys: (suspend (String) -> Boolean)? = null,
+                     allowIme: suspend () -> Boolean = { false }): Typed? {
         if (target == null || target.isPassword) return null
         val main = displayId == Display.DEFAULT_DISPLAY
         val window = target.windowId
@@ -55,14 +56,12 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             return !focused || target.isFocused && (if (main) svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 else snap.nodes.singleOrNull { it.isEditable && it.isFocused && it.windowId == window }) == target
         }
-        suspend fun result(method: String): Typed? {
-            if (!readback) return Typed(method, null)
+        suspend fun result(method: String): Typed {
             val shown = verify(target, full, before)
             val active = svc.snapshot(displayId)
             if (active.windowId != window || active.packageName != pkg || target !in active.nodes ||
                 DshAccessibilityService.instance !== svc) return Typed(method, null)
-            if (main && canFallback(before, full, shown)) return null
-            return Typed(method, shown)
+            return Typed(method, shown?.takeIf { it == full })
         }
 
         if (!valid(false)) return null
@@ -70,9 +69,10 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         val accepted = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
             })
-        if (accepted) result("set_text")?.let { return it }
+        if (accepted) return result("set_text")
+        if (!valid(false) || !canFallback(before, full, shownText(target))) return Typed("set_text", null)
         if (!main) {
-            // Only an explicit rejection with unchanged content may fall back. Never click or send keys.
+            // Only fall back after explicit rejection and unchanged content.
             if (Build.VERSION.SDK_INT < 34 || !allowIme() || !valid(false)) return null
             val previous = if (target.isFocused) null else {
                 val old = BackgroundIme.current(svc)
@@ -82,8 +82,18 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             val owner = BackgroundIme.Owner(displayId, window, pkg)
             val ime = DiveWait(svc.diveSignals).until(350, 100, {
                 BackgroundIme.current(svc)?.takeIf { it !== previous && it.owner == owner }
-            }) { it != null } ?: return null
-            return ime.write(svc, owner, text, append) { allowIme() && valid(true) }
+            }) { it != null }
+            if (ime != null) return ime.write(svc, owner, text, append, before) {
+                allowIme() && target.refresh() && target.isFocused && target.isEditable && !target.isPassword &&
+                    target.windowId == window && target.packageName?.toString() == pkg &&
+                    svc.snapshot(displayId).nodes.singleOrNull { it.isEditable && it.isFocused } == target
+            }
+            if (previous?.owner == owner && BackgroundIme.current(svc) === previous) return null
+            if (keys != null && before == "" && simpleKeys(text) && allowIme() && valid(true)) {
+                val completed = keys(pkg)
+                return if (completed) result("display_keys") else Typed("display_keys", null)
+            }
+            return null
         }
 
         if (!target.isFocused) {
@@ -92,18 +102,18 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             if (!valid(true) && valid(false)) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
         if (!valid(true)) return null
-        if (svc.commitViaA11yInput(text, replace = !append)) result("a11y_input")?.let { return it }
+        if (svc.commitViaA11yInput(text, replace = !append)) return result("a11y_input")
         if (DshInputMethodService.isCurrent(context) && valid(true) &&
-            DshInputMethodService.instance?.commit(text, replace = !append) == true) result("dsh_ime")?.let { return it }
+            DshInputMethodService.instance?.commit(text, replace = !append) == true) return result("dsh_ime")
 
         if (shizuku.available() && valid(true)) {
             if (text.all { it.code in 0x20..0x7e }) {
                 if (!append && !before.isNullOrEmpty() && !clear(target)) return null
                 if (!valid(true)) return null
                 val command = "input -d 0 text " + shellQuote(text.replace(" ", "%s"))
-                val sent = shizuku.exec(command).code == 0
-                if (sent || !valid(true)) result("shell_input")?.let { return it }
-            } else if (viaImeSwitch(text, !append) { valid(true) }) result("shell_ime")?.let { return it }
+                shizuku.exec(command)
+                return result("shell_input")
+            } else if (viaImeSwitch(text, !append) { valid(true) }) return result("shell_ime")
         }
 
         if (valid(true)) {
@@ -130,15 +140,18 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
     private suspend fun viaImeSwitch(text: String, replace: Boolean, valid: () -> Boolean): Boolean {
         val ours = DshInputMethodService.id(context)
         val previous = DshInputMethodService.currentId(context)
-        if (shizuku.exec("ime enable $ours && ime set $ours").code != 0) return false
+        if (previous == null || previous == ours) return false
         try {
+            if (shizuku.exec("ime enable $ours && ime set $ours").code != 0) return false
             repeat(20) {
-                DshInputMethodService.instance?.let { if (!valid()) return false; if (it.commit(text, replace)) return true }
+                DshInputMethodService.instance?.let { if (!valid()) return false; return it.commit(text, replace) }
                 delay(100)
             }
             return false
         } finally {
-            if (previous != null && previous != ours) shizuku.exec("ime set ${shellQuote(previous)}")
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                if (DshInputMethodService.isCurrent(context)) shizuku.exec("ime set ${shellQuote(previous)}")
+            }
         }
     }
 
@@ -158,6 +171,8 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
     private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     companion object {
+        internal fun simpleKeys(text: String) = text.length in 1..64 && text.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }
+
         internal fun canFallback(before: String?, expected: String, shown: String?) =
             before != null && shown == before && shown != expected
 

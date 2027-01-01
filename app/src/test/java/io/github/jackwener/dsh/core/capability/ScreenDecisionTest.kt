@@ -79,4 +79,22 @@ class ScreenDecisionTest {
             assertTrue(runCatching { area.checkBounds(100,100) }.exceptionOrNull() is InvalidArgsException)
         }
     }
+
+    @Test fun cropCoordinatesStayOnTheirOriginalDisplayAndFrame() {
+        val page = Frame(1, "app", emptyList(), emptyList(), 32)
+        val map = CaptureMap("a", 100L, 7, 0, 1220, 2712, CaptureArea(200, 2200, 800, 500), 400, 250, page)
+        assertEquals(442 to 2624, map.point(121, 212))
+        assertEquals(200 to 2200, map.point(0, 0))
+        assertEquals(998 to 2698, map.point(399, 249))
+        assertTrue(runCatching { map.point(400, 50) }.isFailure)
+        assertTrue(runCatching { map.point(25, -1) }.isFailure)
+        fun current(token: String = "a", now: Long = 150, display: Int = 7, rotation: Int = 0, window: Int = 32) =
+            map.current(token, now, display, rotation, 1220, 2712, Frame(2, "app", emptyList(), emptyList(), window))
+        assertTrue(current())
+        assertFalse(current(token = "b"))
+        assertFalse(current(now = 21000))
+        assertFalse(current(display = 0))
+        assertFalse(current(rotation = 2))
+        assertFalse(current(window = 33))
+    }
 }

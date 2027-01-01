@@ -11,6 +11,7 @@ import io.github.jackwener.dsh.service.DshAccessibilityService
 import io.github.jackwener.dsh.service.DshInputMethodService
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 
 /** One onStartInput, one captured connection. Never resolve a different connection during a write. */
 @RequiresApi(34)
@@ -25,22 +26,40 @@ internal class BackgroundIme(
 ) {
     data class Owner(val display: Int, val window: Int, val pkg: String)
 
+    fun matches(svc: DshAccessibilityService, target: Owner) = owner == target && active() && current(svc) === this &&
+        DshAccessibilityService.instance === svc && owner(svc, info) == target
+
+    private fun draft(): SurroundingText? = read(8192)?.takeIf {
+        it.offset == 0 && it.selectionStart in 0..it.text.length && it.selectionEnd in 0..it.text.length &&
+            it.text.length - it.selectionEnd < 8192
+    }
+
     suspend fun write(svc: DshAccessibilityService, target: Owner, text: String, append: Boolean,
-                      allowed: suspend () -> Boolean): TextInput.Typed? {
-        suspend fun connected(): Boolean = owner == target && allowed() && active() && current(svc) === this &&
-            DshAccessibilityService.instance === svc && owner(svc, info) == target
+                      original: String? = null, allowed: suspend () -> Boolean): TextInput.Typed? {
+        suspend fun connected() = allowed() && matches(svc, target)
         if (!connected()) return null
-        // Only the selection range is needed. The editor need not expose its contents.
-        val range = read(8192)
-        if (range != null) {
-            val end = range.offset + range.text.length
-            val start = if (append) end else 0
-            if (range.offset + range.selectionStart != start || range.offset + range.selectionEnd != end)
-                select(start, end)
+        val range = draft() ?: return null
+        val before = range.text.toString()
+        if (original != null && original != before) return null
+        val expected = if (append) before + text else text
+        if (expected == before) return if (connected()) TextInput.Typed("unchanged", before) else null
+        val end = before.length
+        val start = if (append) end else 0
+        if (range.selectionStart != start || range.selectionEnd != end) {
+            if (!connected()) return null
+            select(start, end)
+            val selected = draft() ?: return null
+            if (selected.text.toString() != before || selected.selectionStart != start || selected.selectionEnd != end) return null
         }
         if (!connected()) return null
         currentCoroutineContext().ensureActive()
         commit(text)
+        // Only retry the read, never the write.
+        for (wait in listOf(0L, 45L, 90L, 160L, 300L)) {
+            if (wait > 0) delay(wait)
+            if (!connected()) break
+            if (draft()?.text?.toString() == expected && connected()) return TextInput.Typed(method, expected)
+        }
         return TextInput.Typed(method, null)
     }
 

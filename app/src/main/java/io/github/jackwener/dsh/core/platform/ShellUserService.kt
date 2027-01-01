@@ -14,6 +14,10 @@ import android.os.PowerManager
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.Display
+import android.view.InputEvent
+import io.github.jackwener.dsh.core.capability.TextInput
+import android.view.KeyCharacterMap
+import android.hardware.input.InputManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -267,6 +271,26 @@ class ShellUserService : IShellService.Stub() {
     private var keepingFocus = false
     @Volatile private var editorUntil = 0L
     private var editorDisplay = -1
+
+    // Never substitute untargeted input when the platform cannot enforce the UID.
+    @SuppressLint("PrivateApi")
+    override fun editorKeys(displayId: Int, pkg: String, text: String): Boolean = runCatching {
+        if (displayId <= 0 || !hasLocalIme(displayId) || !TextInput.simpleKeys(text)) return false
+        val top = allTasks().firstOrNull {
+            taskInfo.getField("displayId").getInt(it) == displayId && taskInfo.getField("isVisible").getBoolean(it)
+        } ?: return false
+        if ((taskInfo.getField("topActivity").get(top) as? ComponentName)?.packageName != pkg) return false
+        val uid = shellContext.packageManager.getPackageUid(pkg, 0)
+        if (uid < 0) return false
+        val keys = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) ?: return false
+        val manager = shellContext.getSystemService(InputManager::class.java) ?: return false
+        val setDisplay = InputEvent::class.java.getMethod("setDisplayId", Int::class.java)
+        val inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Int::class.java, Int::class.java)
+        keys.all { event ->
+            setDisplay.invoke(event, displayId)
+            inject.invoke(manager, event, 2, uid) == true
+        }
+    }.getOrDefault(false)
 
     // The keeper restores focus even when the client dies during an input call.
     @Synchronized override fun editorFocus(displayId: Int, acquire: Boolean): Boolean = runCatching {
