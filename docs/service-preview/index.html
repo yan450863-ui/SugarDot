@@ -179,7 +179,16 @@ aside{display:flex;flex-direction:column}#vendors{z-index:1}.land{flex:none;marg
 .vendor .money{font-size:13px;font-weight:600}.vendor .arrow{height:48px;width:20px;flex:none}.vendor.paused .identity{color:var(--dim)}.vendor .logo,.picker .logo{background:none;box-shadow:none}
 .logo{width:38px;height:38px;font-size:32px;border-radius:12px;overflow:hidden;color:var(--ink)}.logo img{width:100%}.hero{background:linear-gradient(115deg,var(--panel),color-mix(in srgb,var(--panel),var(--primary) 12%));padding:15px 16px;min-height:80px;border-radius:20px;margin-bottom:6px;gap:12px}.hero .logo{width:43px;height:43px;font-size:36px}.hero h2{font-size:20px}.hero .meta{font-size:13px;margin-top:3px}.hero .meta button{padding:0;border:0;min-height:22px}
 .line{font-size:14px;min-height:56px;padding:0 14px;gap:10px}.line+.line:before{left:44px}.line .value{font-size:13px}.line .flat{margin-right:-6px}.rowEdit{display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:10px;font-size:13px;color:var(--dim);position:relative}
-.rowEdit input,.field input:not([type=range]),.field textarea,textarea{font:inherit;color:var(--ink);font-size:14px;min-width:0;border:0;min-height:48px;padding:10px 12px;background:var(--over);border-radius:12px;width:100%}.rowEdit .icon{position:absolute;right:2px}.rowEdit input[name=key]{padding-right:42px}.nameRow{grid-template-columns:78px minmax(0,1fr) auto;gap:10px}.nameRow .nameTools{display:flex;gap:2px}.nameRow .nameTools .icon{position:static;width:34px;height:40px}.nameRow input{padding-right:4px}.iconChoices{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:12px}.iconChoices button{min-height:50px;border:0;border-radius:13px;background:var(--over);color:var(--ink)}.iconChoices button:hover,.iconChoices button:focus-visible{background:var(--pick)}.iconChoices .logo{width:28px;height:28px;margin:auto}
+.rowEdit input,.field input:not([type=range]),.field textarea,textarea{font:inherit;color:var(--ink);font-size:14px;min-width:0;border:0;min-height:48px;padding:10px 12px;background:var(--over);border-radius:12px;width:100%}.rowEdit .icon{position:absolute;right:2px}.rowEdit input[name=key]{padding-right:42px}.iconChoices{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:12px}.iconChoices button{min-height:50px;border:0;border-radius:13px;background:var(--over);color:var(--ink)}.iconChoices button:hover,.iconChoices button:focus-visible{background:var(--pick)}.iconChoices svg{width:28px;height:28px}
+.brandEdit{position:relative;flex:none;width:46px;height:46px;border-radius:14px}
+.brandEdit>.ico{position:absolute;right:-3px;bottom:-3px;box-sizing:content-box;width:12px;height:12px;padding:4px;background:var(--primary);color:var(--panel);stroke-width:2.2;border:2px solid var(--panel);border-radius:50%}
+body:has(.menu:popover-open:not(.hint)) #app{pointer-events:none}
+.menu.brandMenu:popover-open{display:flex;padding:4px;min-width:0}
+.menu.brandMenu button{width:auto;min-height:42px;padding:0 12px;gap:6px;color:var(--ink)}
+.menu.brandMenu button .ico{color:var(--primary)}
+.hero+.card{margin-top:8px}
+.account [data-act=accountLogin] .value{flex:auto}
+.account [data-act=accountLogin] .value,.account [data-act=accountLogin] .right{color:var(--primary)}
 .credentials{padding:12px;display:grid;gap:9px}.foot{position:sticky;bottom:-16px;background:var(--canvas);padding:12px 0 16px;margin:auto 0 0;display:flex;align-items:center;gap:14px;z-index:2}.foot .primary{flex:1;height:46px;border-radius:15px}.foot .flat{padding:0 18px}.foot .primary:disabled{background:var(--off);color:var(--dim);opacity:.85}
 .page{min-height:100%;display:flex;flex-direction:column}.page>*{flex-shrink:0}.page .fill{flex:1}.inner{padding:16px}.notice{margin:8px 4px;font-size:13px;color:var(--warn);overflow-wrap:anywhere}.notice:empty{display:none}.grow.text{display:block}.danger,.subhead .danger{color:var(--bad)}.actionRow{width:100%;min-height:49px}.subhead .flat{flex-shrink:0}.muted{font-weight:400}.narrowOnly{display:none}
 .picker .line{min-height:60px}.picker .logo{font-size:26px;width:30px;height:30px}.picker .line+.line:before{left:54px}.card .search{background:var(--over)}.buttonRow{display:flex;align-items:center;gap:10px;margin-top:12px}.buttonRow button{flex:1;background:var(--pick);font-size:13px}.amounts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.amounts b{font-size:21px;display:block;margin-top:5px}.keyRow+.keyRow{border-top:1px solid var(--line)}.keyRow .icon{margin-right:-10px}.keyRow .grow small{display:block;margin:3px 0}.success{color:var(--good)}.wrap{overflow-wrap:anywhere}.statusLine{padding:11px 14px;font-size:13px;overflow-wrap:anywhere}.statusLine+.statusLine{border-top:1px solid var(--line)}.statusLine small{display:block;margin-top:3px;font-size:12px}.busy{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
@@ -194,9 +203,12 @@ dialog .notice{margin:12px 0}dialog h2{margin-bottom:14px}dialog .bodyText{font-
 #m-page .search{margin:10px 0;background:var(--panel)}
 #m-page .search input{min-width:0}
 .m-tools{display:flex;align-items:center;gap:4px}.m-tools .flat{min-height:38px;padding-inline:11px}.m-tools .icon{width:38px;height:38px}
-.m-firms{overflow-x:auto;scrollbar-width:thin;gap:6px;padding-block:3px}
-.m-firms .flat{background:var(--panel);color:var(--icon);border-radius:22px;padding:0 14px;font-size:13px;flex:none}
-.m-firms [aria-pressed=true]{background:var(--pick);color:var(--primary)}
+.m-firms{overflow-x:auto;scrollbar-width:none;gap:6px;padding-block:3px}
+.m-firms .flat{flex:none;gap:5px;padding:0 12px;font-size:13px;font-weight:500;background:var(--panel);color:var(--icon);border-radius:22px;transition:background-color .18s,color .18s,transform .18s}
+.m-firms .ico{width:16px;height:16px}
+.m-firms [aria-pressed=true]{background:var(--primary);color:var(--panel)}
+.m-firms button:focus-visible{outline-offset:-3px;outline-color:currentColor}
+@media(max-width:375px){.m-firms{gap:4px}.m-firms .flat{padding:0 8px;gap:3px}}
 #m-list .modelname{justify-content:center;overflow-wrap:anywhere;padding-block:11px}
 #m-list .modelname b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #m-list .modelname small{font-size:12px}
@@ -318,6 +330,8 @@ const icons={
     '<g transform="rotate('+45*i+' 12 12)"><line x1="12" y1="1.5" x2="12" y2="4"/></g>').join(''),
   moon:'<path d="M19.6 15a8.7 8.7 0 1 1-10-11 9.1 9.1 0 0 0 10 11Z"/><path class="star" d="M16.7 2v5m-2.5-2.5h5"/><circle class="star" cx="21" cy="9.4" r=".65"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+  person:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 plus:'M5 12h14M12 5v14',search:'M17 17l4 4M18.5 10.75a7.75 7.75 0 1 1-15.5 0 7.75 7.75 0 0 1 15.5 0',right:'m9 5 7 7-7 7',left:'m15 5-7 7 7 7',
 link:'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
 key:'M14 14a6 6 0 1 0-4-4l-7 7v4h4v-3h3v-2zM16 8h.01',protocol:'M4 8h16l-4-4M20 16H4l4 4',
@@ -345,12 +359,14 @@ function subHeader(title,extra=''){return `<div class="subhead flex">${btn('back
 function field(name,title,value='',type='text',attrs=''){return `<label class="field">${title}<input name="${name}" type="${type}" value="${escapeHTML(value)}" ${attrs} autocomplete="off"></label>`}
 function floating(button,html,hint=false){
  $('#toast').textContent='';
- menu.className=hint?'menu hint':'menu';menu.innerHTML=html;
- const r=button.getBoundingClientRect();menu.showPopover();
+ const brand=button.dataset.act==='iconMenu';
+ menu.className=hint?'menu hint':brand?'menu brandMenu':'menu';menu.innerHTML=html;
+ const r=button.getBoundingClientRect();menu.showPopover({source:button});
  const w=menu.offsetWidth,h=menu.offsetHeight,above=r.bottom+h+15>innerHeight&&r.top>innerHeight-r.bottom;
- menu.style.left=Math.max(8,Math.min(innerWidth-w-8,hint?r.left+(r.width-w)/2:r.right-w-(button.classList.contains("line")?15:0)))+'px';
+ const left=brand?r.right-20:hint?r.left+(r.width-w)/2:r.right-w-(button.classList.contains("line")?15:0);
+ menu.style.left=Math.max(8,Math.min(innerWidth-w-8,left))+'px';
  menu.style.top=Math.max(8,Math.min(innerHeight-h-8,above?r.top-h-6:r.bottom+6))+'px';
- menu.style.transformOrigin=above?'bottom right':'top right';
+ menu.style.transformOrigin=(above?'bottom':'top')+(brand?' left':' right');
  if(!hint)menu.querySelector('.chosen,button')?.focus({preventScroll:true});
 }
 function updateSwitch(button,on){button.setAttribute('aria-checked',on);toast(on?'已启用':'已停用')}
@@ -362,15 +378,15 @@ const catalog={deepseek:[model('deepseek-chat'),model('deepseek-reasoner','011')
 const host=url=>URL.canParse(url)?new URL(url).hostname:'';
 const origin=url=>URL.canParse(url)?new URL(url).origin:'';
 function provider(i){
- const [brand,name,url,ids]=presets[i]||['custom','','',[]], protocol=i===3?3:2;
+ const [brand,name,url,ids]=presets[i]||['custom','','',[]], protocol=brand==='deepseek'?1:i===3?3:2;
  const base=i===3?url.replace(/\/v1$/,''):url;
  return {name,brand,url:base,addresses:{[protocol]:base},auto:protocol,protocol,key:'',on:true,header:0,mediaApi:'',customHeaders:'',balance:false,balanceMethod:'GET',balanceUrl:'',balanceToken:'',balancePath:'',modelsUrl:'',mediaUrl:'',models:ids.map(n=>model(n,mGuessVision(n)?'111':'011',i===1))};
 }
 const list=[2,0,9].map((presetIndex,id)=>{
  const v=provider(presetIndex); v.id=id; v.protocol=v.auto=1; v.addresses={1:v.url};
- v.models=copy(catalog[v.brand]?.slice(0,id===2?7:3)||[]); v.balance=id===1; v.ms=id===0?182:0;
- if(id===0){v.name='ChatGPT';v.official=true;v.mode=0;v.signed=true;v.users=['lin@example.com'];v.current=0;v.key='';}
- if(id===1){v.official=true;v.mode=0;v.signed=false;v.users=[];v.current=0;v.key='';}
+ v.models=copy(catalog[v.brand]?.slice(0,id===2?7:3)||v.models);v.ms=id===0?182:0;
+ if(id===0){v.name='ChatGPT';v.official=true;v.users=['lin@example.com'];v.models[0].on=true;}
+ if(id===1){v.official=true;v.users=[];}
  if(id===2)v.key='demo-qwen-3912';
  return v;
 });
@@ -390,17 +406,17 @@ function logo(v){
  return '<span class="logo" aria-hidden="true">'+svg+'</span>';
 }
 function amount(v=p){return v.brand==='deepseek'?'¥36.80':v.brand==='qwen'?'¥18.50':'$12.60'}
-function dot(v){return '<i class="indicator '+(!v.on?'off':v.error?'fail':!v.ms?'off':'')+'"></i>'}
+function dot(v){return '<i class="indicator '+(!v.on?'off':v.error?'fail':(v.official?!v.users.length:!v.ms)?'off':'')+'"></i>'}
 function vendorRow(v){
  const act='vendor:'+v.id,selected=page==='plugin'?v===plugin:editing()&&p.id===v.id;
- const state=v.official&&v.mode===0?(v.signed?'已登录':'未登录'):v.key?'已配置':'未配置';
- const summary=[host(v.url),v.models.length+' 个模型',!v.on?'已停用':v.error?'异常':state].filter(Boolean).join(' · ');
+ const state=v.official?(v.users.length?'已登录':'未登录'):v.key?'已配置':'未配置';
+ const summary=[v.official?'':host(v.url),v.models.length+' 个模型',!v.on?'已停用':v.error?'异常':state].filter(Boolean).join(' · ');
  return '<div class="vendor '+(selected?'selected ':'')+(!v.on?'paused':'')+'"><button class="identity grow" data-act="'+act+'">'+logo(v)+'<span class="grow"><b>'+esc(v.name)+dot(v)+'</b><small>'+esc(summary)+'</small></span></button>'+toggle('enable:'+v.id,v.name,v.on)+btn(act,'打开 '+v.name,'right','icon arrow')+'</div>';
 }
 function vendors(){
  const term=$('#query').value.trim().toLowerCase(), matches=v=>[v.name,v.brand,host(v.url),...(v.models||[]).map(m=>m.name)].join(' ').toLowerCase().includes(term);
  const a=list.filter(v=>v.official&&matches(v)), rows=list.filter(v=>!v.official&&matches(v));
- $('#vendors').innerHTML=(a.length?group('官方','<small>'+a.length+'</small>')+'<div class="card">'+a.map(vendorRow).join('')+'</div>':'')+(rows.length?group('第三方','<small>已启用 '+rows.filter(v=>v.on).length+' / '+rows.length+'</small>')+'<div class="card">'+rows.map(vendorRow).join('')+'</div>':'')+(!a.length&&!rows.length?'<div class="empty">没有匹配的项目</div>':'');
+ $('#vendors').innerHTML=(a.length?group('官方账号','<small>'+a.length+'</small>')+'<div class="card">'+a.map(vendorRow).join('')+'</div>':'')+(rows.length?group('第三方','<small>已启用 '+rows.filter(v=>v.on).length+' / '+rows.length+'</small>')+'<div class="card">'+rows.map(vendorRow).join('')+'</div>':'')+(!a.length&&!rows.length?'<div class="empty">没有匹配的项目</div>':'');
 }
 function popup(title,content,label,apply,cancel='取消',danger=false){
  if(dialog.contains(menu))document.body.insertBefore(menu,dialog);
@@ -438,23 +454,27 @@ function save(){
  base=snapshot();if(narrow())go('list');else render();toast('已保存');
 }
 function rowEdit(key,label,value,placeholder,secret=false){return '<label class="rowEdit">'+label+'<input name="'+key+'" type="'+(secret?'password':'text')+'" autocomplete="off" value="'+esc(value)+'" placeholder="'+esc(placeholder)+'" '+(key==='url'?'inputmode="url"':'')+'>'+(secret?btn('reveal','显示或隐藏密钥','eye'):'')+'</label>'}
-function nameRow(){return '<div class="rowEdit nameRow"><span>供应商名称</span><input name="name" type="text" autocomplete="off" value="'+esc(p.name)+'" placeholder="'+esc(host(p.url)||'供应商')+'"><span class="nameTools">'+btn('iconEdit','修改图标','edit','icon')+btn('iconRefresh','刷新图标','refresh','icon')+'</span></div>'}
-function authSettings(){
- if(!p.official)return '';
- const account=p.users?.[p.current]||'未登录';
- return '<div class="inner">'+segment('authmode',['账号登录','API Key'],p.mode||0)+'</div>'+(p.mode===0?'<div class="line"><span class="grow">'+esc(account)+'<small class="block">'+(p.signed?'当前账号':'未登录')+'</small></span>'+btn('accountLogin',p.signed?'切换账号':'登录','edit','flat')+'</div>':rowEdit('key','API Key',p.key,'模拟密钥',true));
+function identity(){
+ const status=!p.on?'已停用':p.error?'异常':p.official?(p.users.length?'已登录':'未登录'):p.ms?p.ms+' ms':'已启用';
+ const mark=p.official?logo(p):'<button class="brandEdit" data-act="iconMenu" aria-label="图标设置" aria-controls="floating">'+logo(p)+icon('edit')+'</button>';
+ return mark+'<div class="grow"><h2 class="text">'+esc(p.name||host(p.url)||'自定义接口')+'</h2><div class="meta flex">'+dot(p)+status+'</div></div>'+toggle('power',p.name||'启用供应商',p.on)
 }
-function identity(){const status=p.official&&p.mode===0?(p.signed?'已登录':'未登录'):(p.on?(p.error?'异常':p.ms?p.ms+' ms':'已启用'):'已停用');return logo(p)+'<div class="grow"><h2 class="text">'+esc(p.name||host(p.url)||'自定义接口')+'</h2><div class="meta flex">'+dot(p)+status+'</div></div>'+toggle('power',p.name||'启用供应商',p.on)}
+function connectionSettings(){
+ return group('连接设置','<button class="flat" data-act="a-protocol">'+protocols[p.protocol]+icon('right')+'</button>')+
+  '<div class="card credentials">'+rowEdit('name','供应商名称',p.name,host(p.url)||'供应商')+rowEdit('url','接口地址',p.url,'https://')+rowEdit('key','API Key',p.key,'模拟密钥',true)+'<div class="notice" id="warning"></div></div>';
+}
 function home(){
- const total=p.models.length;
- return subHeader(p.id==null?'添加模型服务':'供应商详情',p.id==null?'':btn('remove','删除','trash','flat danger'))+
- '<div class="hero flex">'+identity()+'</div>'+(p.id==null&&p.brand==='custom'?btn('scan','扫码连接电脑模型','scan','flat actionRow'):'')+
- group('连接设置','<button class="flat" data-act="a-protocol">'+protocols[p.protocol]+icon('right')+'</button>')+'<div class="card credentials">'+nameRow()+rowEdit('url','接口地址',p.url,'https://')+(p.official?authSettings():rowEdit('key','API Key',p.key,'模拟密钥',true))+'<div class="notice" id="warning"></div></div>'+
- '<div class="card"><div class="line">'+icon('db')+'<button class="grow" data-act="models">管理模型<span class="value">已启用 '+p.models.filter(m=>m.on).length+' / '+total+'</span>'+icon('right')+'</button></div>'+
- line('sliders','高级设置','advanced')+'</div>'+
- (p.listingError?'<div class="notice">'+esc(p.listingError)+'</div>':'')+
- '<div class="buttonRow">'+btn('test',p.testing?'检测中…':'检测连接','pulse','flat')+btn('balance','余额','wallet','flat')+'</div>'+probeResults()+
- '<div class="foot">'+btn('back','取消','','flat')+btn('save','保存','','primary')+'</div>';
+ const official=p.official,account=p.users?.[0];
+ const models=line('db','管理模型','models','已启用 '+p.models.filter(m=>m.on).length+' / '+p.models.length);
+ const test=btn('test',p.testing?'检测中…':'检测连接','pulse','flat');
+ return subHeader(p.id==null?'添加模型服务':'供应商详情',official||p.id==null?'':btn('remove','删除','trash','flat danger'))+
+  '<div class="hero flex">'+identity()+'</div>'+(p.id==null&&p.brand==='custom'?btn('scan','扫码连接电脑模型','scan','flat actionRow'):'')+
+  (official?'<div class="card account">'+line('person','账号','accountLogin',account||'登录')+
+    (account&&p.brand==='deepseek'?'<div class="line">'+icon('wallet')+'余额<span class="value">'+amount()+'</span></div>':'')+models+'</div>':
+    connectionSettings()+'<div class="card">'+models+line('sliders','高级设置','advanced')+'</div>')+
+  (p.listingError?'<div class="notice">'+esc(p.listingError)+'</div>':'')+
+  (official&&!account?'':'<div class="buttonRow">'+test+(official?'':btn('balance','余额','wallet','flat'))+'</div>')+probeResults()+
+  (official&&!dirty()?'':'<div class="foot">'+btn('back','取消','','flat')+btn('save','保存','','primary')+'</div>');
 }
 function syncHome(){
  const msg=validation();$('#warning').textContent=(/^http:\/\//i.test(p.url)?'HTTP 明文传输，仅建议在自己的局域网内使用。 ':'')+(p.url||p.needsKey?msg:advancedOtherAddresses().length?'未配置接口地址。保存后仅保留其他协议。':'');
@@ -753,8 +773,8 @@ function modelsPage(){
   const firms = [...new Set(p.models.map(m=>mCompanyOf(m.name)))].sort((a,b)=>Number(!a)-Number(!b));
   if (!firms.includes(mCompany)) mCompany = null;
   const rows = mVisible();
-  const filters = firms.length<2 ? '' : '<div class="m-firms flex">'+[null,...firms].map(f=>
-    '<button class="flat" aria-pressed="'+(f===mCompany)+'" data-act="m-company:'+(f===null?'*':f)+'">'+(f===null?'全部':f||'其他')+'</button>').join('')+'</div>';
+  const filters = firms.length<2 ? '' : '<div class="m-firms flex" role="group" aria-label="模型厂商">'+[null,...firms].map(f=>
+    '<button class="flat" aria-pressed="'+(f===mCompany)+'" data-act="m-company:'+(f===null?'*':f)+'">'+(f===null?icon('grid')+'全部':f||icon('more')+'其他')+'</button>').join('')+'</div>';
   const batch = '<button class="flat" data-act="m-batch" '+(rows.some(r=>r.kinds.has('chat'))?'':'hidden')+'>批量操作</button>';
   const add = btn('m-add','添加模型','plus','icon primary');
   const refresh = btn('fetch','刷新模型','refresh','icon '+(p.fetching?'busy':''));
@@ -916,10 +936,14 @@ function modelsAction(b,act,arg,extra){
 function addPage(){
  return subHeader('添加模型服务')+'<label class="search flex">'+icon('search')+'<input id="presetsQuery" aria-label="搜索供应商" type="search" placeholder="搜索供应商"></label><div id="presetRows">'+addRows('')+'</div>';
 }
+function presetName(brand,name){return brand==='deepseek'||brand==='openai'?name+' API':name}
 function addRows(query){
  const matches=s=>s.toLowerCase().includes(query.trim().toLowerCase());
  const row=(v,name,act)=>'<button class="line" data-act="'+act+'">'+logo(v)+'<span class="grow">'+esc(name)+'</span>'+icon('right')+'</button>';
- const common=presets.map(([brand,n,url],i)=>matches(n+' '+brand+' '+(i?'':'API'))?row({brand,url},i?n:'DeepSeek API','preset:'+i):'').filter(Boolean);
+ const common=presets.map(([brand,n,url],i)=>{
+  const name=presetName(brand,n);
+  return matches(name+' '+brand)?row({brand,url},name,'preset:'+i):'';
+ }).filter(Boolean);
  return (matches('自定义接口')?'<div class="card">'+line('plus','自定义接口','preset:-1')+'</div>':'')+
  (common.length?group('常用供应商','<small>'+common.length+'</small>')+'<div class="card picker">'+common.join('')+'</div>':'')+
  (matches('插件 WorkBuddy')?group('插件')+'<div class="card picker">'+row(plugin,plugin.name,'plugin')+'</div>':'')||'<div class="empty">没有匹配的项目</div>';
@@ -933,8 +957,9 @@ function scan(){
  });
 }
 function queryError(key=p.key,url=p.url){
+ if(p.official)return p.users.length?'':'请先登录 '+p.name;
  if(!url)return '未配置接口地址';
- if(!key&&!(p.official&&p.mode===0&&p.signed)&&!/localhost|127\.0\.0\.1/.test(url))return '请先填写 API Key';
+ if(!key&&!/localhost|127\.0\.0\.1/.test(url))return '请先填写 API Key';
  if(/invalid|error|bad|expired/i.test(key))return '密钥未通过认证';
  if(/\.invalid|offline|timeout/i.test(url))return '连接超时，请检查接口地址';
  return '';
@@ -958,6 +983,7 @@ function fetchModels(){
 }
 function confirmProbe(models){
  if(p.testing||p.fetching)return;
+ if(p.official&&!p.users.length)return toast('请先登录 '+p.name);
  const issue=validation();if(issue)return toast(issue);
  const can=!!(p.addresses[1]||p.addresses[2]);
  let message=models?'正式版将检测选中的 '+models.length+' 个模型，可能产生费用。':'正式版会向供应商发送测试请求，可能产生费用。';
@@ -969,7 +995,7 @@ function runTest(models,codex){
  setTimeout(()=>{
   v.testing=false;if(v!==p)return;
   const urls=codex?[[p.addresses[2]?2:1,p.addresses[2]||p.addresses[1]]]:p.protocol?[[p.protocol,p.url]]:Object.entries(p.addresses).filter(r=>r[1]);
-  const targets=models?models.map(m=>[m.name,urls[0]?.[1],m.missing]):urls.map(([i,url])=>[protocols[i],url]);
+  const targets=models?models.map(m=>[m.name,urls[0]?.[1],m.missing]):urls.map(([i,url])=>[p.official?p.name:protocols[i],url]);
   p.results=targets.map(([name,url,missing],i)=>({name:(codex?'Codex · ':'')+name,msg:queryError(p.key,url)||(missing||/invalid|unavailable|missing|error/i.test(name)?'模型不可用':''),ms:168+i*41}));
   const failed=p.results.filter(r=>r.msg).length;
   p.error=!!failed;p.ms=p.results.find(r=>!r.msg)?.ms||0;
@@ -997,10 +1023,22 @@ function iconEditor(){
  const file=dialog.querySelector('[name=iconFile]');
  file.onchange=()=>{const f=file.files[0];if(!f)return;const reader=new FileReader();reader.onload=()=>{p.customIcon=reader.result;dialog.close();render();toast('图标已更新')};reader.readAsDataURL(f)};
 }
-function accountLogin(b){floating(b,btn('auth:0','浏览器登录','','item')+btn('auth:1','设备码登录','','item'))}
+function accountLogin(b){
+ if(!p.users.length&&p.brand==='deepseek')return auth(0);
+ const accounts=p.users.map((user,i)=>btn('switchAccount:'+i,user,i?'':'check',i?'item':'item chosen')).join('');
+ const login=p.brand==='deepseek'?btn('auth:0','添加账号','plus','item'):btn('auth:0','浏览器登录','','item')+btn('auth:1','设备码登录','','item');
+ floating(b,accounts+login+(p.users.length?btn('logout','退出当前账号','','item danger'):''));
+}
+function setAccounts(users,message){
+ p.users=users;advancedResetChecks();
+ Object.assign(saved(),{users,ms:0,error:false});
+ base=JSON.stringify({...JSON.parse(base),users});
+ render();toast(message);
+}
 function auth(i){
  popup(i===1?'设备码登录':'浏览器登录','<p class="bodyText">等待模拟授权</p>'+(i===1?'<div class="authCode">DEMO-3824</div><button class="flat" type="button" data-act="copy">复制设备码</button>':''),'完成授权',()=>{
-  const name=(i?'codex':'account')+'-'+nextId+++'@example.com';p.users=p.users||[];p.current=p.users.push(name)-1;p.signed=true;render();toast('已登录');
+  const name=(i?'codex':'account')+'-'+nextId+++'@example.com';
+  setAccounts([name,...p.users],'已登录');
  });
 }
 function pluginPage(){return subHeader('WorkBuddy',btn('uninstall','卸载','trash','flat danger'))+'<div class="card"><div class="line">'+logo(plugin)+'<b class="grow">WorkBuddy</b>'+toggle('allplugin','WorkBuddy',plugin.on)+'</div></div>'+group('线路')+'<div class="card">'+plugin.lines.map((on,i)=>'<div class="line"><span class="grow">'+['个人账号','工作账号'][i]+'</span>'+toggle('route:'+i,'线路 '+(i+1),on)+'</div>').join('')+'</div>'}
@@ -1011,7 +1049,7 @@ function render(enter=false){
   const views={list:()=>'<div class="empty fill flex" style="flex-direction:column;justify-content:center">选择供应商'+btn('add','添加模型服务','plus','flat')+'</div>',home,add:addPage,advanced:advancedPage,balance:balancePage,models:modelsPage,plugin:pluginPage};
  main.innerHTML='<div class="page" '+(enter?'':'style="animation:none"')+'>'+views[page]()+'</div>';
  if(page==='add')$('#presetsQuery').oninput=e=>$('#presetRows').innerHTML=addRows(e.target.value);
- if(page==='home'){$('.credentials').oninput=editHome;syncHome()}
+ if(page==='home'&&!p.official){$('.credentials').oninput=editHome;syncHome()}
  if(page==='advanced'||page==='balance')advancedInit();
  if(page==='models')modelsInit();
  if(editing()&&(p.testing||p.fetching))main.querySelectorAll('button:not([data-act="back"]),input').forEach(b=>b.disabled=true);
@@ -1040,12 +1078,13 @@ document.addEventListener('click',e=>{
  case 'size':{const single=$('#app').classList.toggle('single');b.textContent=single?'双栏预览':'单栏预览';if(single&&page==='home'&&!dirty())go('list');if(!single&&page==='list'&&list.some(v=>!v.lines))openProvider(list.find(v=>!v.lines));break}
  case 'search':$('#searchBox').hidden=!$('#searchBox').hidden;$('#query').value='';vendors();if(!$('#searchBox').hidden)$('#query').focus();break;
  case 'add':guard(()=>go('add'));break;
- case 'preset':openProvider(provider(i));break;
+ case 'preset':{const v=provider(i);v.name=presetName(v.brand,v.name);openProvider(v);break}
 
  case 'scan':scan();break;
  case 'vendor':guard(()=>arg==='wb'?go('plugin'):openProvider(list.find(v=>v.id===i)));break;
  case 'enable':changeProvider(arg);break;
- case 'power':p.on=!p.on;updateSwitch(b,p.on);$('.hero').innerHTML=identity();$('.hero .switch').classList.add('m-switched');syncHome();break;
+ case 'power':if(p.official){changeProvider(String(p.id));$('.hero .switch').classList.add('m-switched');break}
+  p.on=!p.on;updateSwitch(b,p.on);$('.hero').innerHTML=identity();$('.hero .switch').classList.add('m-switched');syncHome();break;
  case 'back':back();break;
  case 'cancel':dialog.close();break;
  case 'reveal':{e.preventDefault();const x=$('[name=key]');x.type=x.type==='text'?'password':'text';b.ariaPressed=String(x.type==='text');b.innerHTML=icon(x.type==='text'?'hide':'eye');break}
@@ -1059,13 +1098,15 @@ document.addEventListener('click',e=>{
  case 'batch':batchAction(arg);break;
  case 'fetch':fetchModels();break;
  case 'cap':floating(b,esc(b.ariaLabel),true);break;
+ case 'iconMenu':floating(b,btn('iconEdit','更换','edit','item')+btn('iconRefresh','刷新','refresh','item'));break;
  case 'iconEdit':iconEditor();break;
- case 'iconRefresh':{const target=p;b.classList.add('busy');setTimeout(()=>{if(p!==target)return;delete target.customIcon;render();toast('图标已刷新')},420);break}
+ case 'iconRefresh':delete p.customIcon;render();toast('图标已刷新');break;
  case 'accountLogin':accountLogin(b);break;
+ case 'switchAccount':if(i)setAccounts([p.users[i],...p.users.filter((_,j)=>j!==i)],'已切换账号');break;
+ case 'logout':ask('退出当前账号',p.users[0],'退出',()=>setAccounts(p.users.slice(1),'已退出'),'取消',true);break;
  case 'auth':auth(i);break;
  case 'copy':navigator.clipboard?.writeText('DEMO-3824').then(()=>b.textContent='已复制',()=>b.textContent='请手动复制');break;
  case 'iconpick':p.customIcon=arg;dialog.close();render();toast('图标已更新');break;
- case 'authmode':p.mode=i;render();toast(i?'API Key':'账号登录');break;
  case 'plugin':if(!list.includes(plugin))list.push(plugin);go('plugin');break;
  case 'uninstall':ask('卸载 WorkBuddy','确认移除所有线路？','卸载',()=>{list.splice(list.indexOf(plugin),1);leave();toast('已卸载')},'取消',true);break;
  case 'route':switchPlugin(i);break;
