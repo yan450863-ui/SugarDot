@@ -611,7 +611,6 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         GitHubStarPrompt(vm.updater, idle = empty && unobstructed && view == SessionView.Chat &&
             composer.isEmpty && composer.quote == null && prefill == null && requestedFile == null)
         val headerColors = if (empty) homeColors(period) else Dsh.colors
-        if (headerColors.isDark && !Dsh.colors.isDark) NightHomeBars()
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
             .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
     val bottomSpace = composerBottomSpace(modelPicker, pickerOpen, drawerOpen)

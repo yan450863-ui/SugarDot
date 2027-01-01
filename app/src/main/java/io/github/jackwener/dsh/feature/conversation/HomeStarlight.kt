@@ -75,8 +75,6 @@ import io.github.jackwener.dsh.core.designsystem.DshColors
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.Radius
-import io.github.jackwener.dsh.core.designsystem.SugarCandy
-import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.feature.startup.LocalStartupMascotHandoff
@@ -195,25 +193,21 @@ internal fun HomeStarlight(
             val single = rememberTextMeasurer().measure(greeting, style.copy(fontSize = 21.sp),
                 softWrap = false).size.width <= available
             val text = if (!single && greeting.indexOf('，') >= 2) greeting.replace("，", "，\n") else greeting
+            val maxFontSize = if (single) style.fontSize else 21.sp
             BasicText(text, Modifier.graphicsLayer {
                 val reveal = if (revealHome) scene.greetingAlpha else 1f
                 alpha = reveal
-                translationY = (1f - reveal) * 8.dp.toPx()
+                translationY = (1f - reveal) * 8.dp.toPx() - maxFontSize.toPx() / 2f
             }, style = style.copy(color = colors.labelPrimary, textAlign = TextAlign.Center, lineBreak = LineBreak.Heading),
-                autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = if (single) style.fontSize else 21.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = maxFontSize),
                 maxLines = if (single) 1 else 2)
             recent?.let { session ->
-                val mark = when (recentStatus) {
-                    RowStatus.Running -> SugarCandy.Tool
-                    RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
-                    RowStatus.Idle -> SugarCandy.Done
-                }
                 val label = stringResource(when (recentStatus) {
                     RowStatus.Running -> R.string.reply_process_running
                     RowStatus.Approval, RowStatus.Question -> R.string.sugar_activity_attention
                     RowStatus.Idle -> R.string.sugar_home_continue
                 })
-                ResumeTaskRow("$label · ${session.title}", mark, colors,
+                ResumeTaskRow("$label · ${session.title}", colors,
                     modifier = Modifier.graphicsLayer {
                         alpha = if (revealHome) scene.rowAlpha else 1f
                     }.padding(top = if (compact) 6.dp else 14.dp).widthIn(max = 360.dp)) {
@@ -237,12 +231,11 @@ private class StarlightLayout {
 }
 
 @Composable
-private fun ResumeTaskRow(title: String, mark: SugarCandy, colors: DshColors, modifier: Modifier, onClick: () -> Unit) {
+private fun ResumeTaskRow(title: String, colors: DshColors, modifier: Modifier, onClick: () -> Unit) {
     Row(modifier.background(colors.bgLayer1, Radius.lg).border(Hairline, colors.borderL1, Radius.lg)
         .pressable(onClick, shape = Radius.lg, onClickLabel = title)
         .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SugarCandyMark(mark, 18.dp)
         Text(title, Modifier.weight(1f, fill = false), style = DshType.s14m, color = colors.labelPrimary,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary)

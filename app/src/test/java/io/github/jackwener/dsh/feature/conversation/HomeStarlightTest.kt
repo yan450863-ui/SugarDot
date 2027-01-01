@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "zh-rCN")
 class HomeStarlightTest {
-    private val last = SessionEntity("read", "整理旅行照片", 1, 2)
+    private val last = SessionEntity("read", "后台发微信表情", 1, 2)
 
     @Test fun preferViewedTaskOverBackgroundUpdates() {
         val newer = last.copy(id = "running", updatedAt = 10, running = true)
@@ -84,6 +84,7 @@ class HomeStarlightTest {
             view.setContent {
                 DshTheme {
                     CompositionLocalProvider(LocalDensity provides Density(2f, fontScale), LocalDshColors provides colors) {
+                        assertEquals(colors.isDark, homeColors(period).isDark)
                         Box {
                             HomeBackdrop(welcome = true, period = period)
                             HomeStarlight(recent, status, { opened = it }, animateHome = false, period = period)
@@ -105,7 +106,8 @@ class HomeStarlightTest {
                 view.draw(Canvas(bitmap))
                 if (period == HomePeriod.Night) {
                     val sky = bitmap.getPixel(10, 10)
-                    assertTrue(android.graphics.Color.red(sky) < 40 && android.graphics.Color.blue(sky) > 45)
+                    if (colors.isDark) assertTrue(android.graphics.Color.red(sky) < 40 && android.graphics.Color.blue(sky) > 45)
+                    else assertTrue(android.graphics.Color.red(sky) > 180)
                 }
                 File("build/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 return root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).mapNotNull { node ->
@@ -130,6 +132,13 @@ class HomeStarlightTest {
             assertTrue(layouts.single().lineCount <= 2)
             assertTrue(shown.getValue(title).config[SemanticsActions.OnClick].action!!.invoke())
             assertEquals(last.id, opened)
+            val longTitle = last.title.repeat(8)
+            recent = last.copy(title = longTitle)
+            val row = render("home-long", 640).getValue("继续上次 · $longTitle")
+            layouts.clear()
+            row.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+            assertTrue(layouts.single().isLineEllipsized(0))
+            recent = last
             status = RowStatus.Question
             val question = render("home-question", 640)
             assertTrue(question.keys.any { it.replace("\n", "") in view.resources.getStringArray(R.array.starlight_question) })
