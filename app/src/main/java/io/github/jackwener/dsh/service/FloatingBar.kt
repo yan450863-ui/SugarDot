@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,29 +41,33 @@ import io.github.jackwener.dsh.feature.quick.ScreenDraftActions
 import io.github.jackwener.dsh.feature.quick.QuickDraft
 
 @Composable
-private fun StatusMark(label: Int) {
+private fun StatusMark(label: Int, modifier: Modifier = Modifier) {
     val working = label == R.string.float_think || label == R.string.float_reply ||
         label == R.string.float_execute || label == R.string.float_control
     val opacity = if (working) rememberInfiniteTransition(label = "working").animateFloat(
         1f, .52f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "pulse").value else 1f
-    Box(Modifier.alpha(opacity)) { SugarMark(22.dp) }
+    Box(modifier.alpha(opacity)) { SugarMark(22.dp) }
 }
 
 @Composable
-private fun StatusLabel(label: Int) {
-    AnimatedContent(label, label = "status") { value ->
-        val kind = when (value) {
-            R.string.float_question, R.string.float_approval, R.string.float_access,
-            R.string.float_takeover, R.string.sidebar_paused -> DotKind.Warn
-            R.string.float_fail, R.string.float_error -> DotKind.Error
-            R.string.float_done, R.string.float_idle -> DotKind.Done
-            R.string.float_stop -> DotKind.Idle
-            else -> DotKind.Info
-        }
+private fun StatusDot(label: Int) {
+    StateDot(when (label) {
+        R.string.float_question, R.string.float_approval, R.string.float_access,
+        R.string.float_takeover, R.string.sidebar_paused -> DotKind.Warn
+        R.string.float_fail, R.string.float_error -> DotKind.Error
+        R.string.float_done, R.string.float_idle -> DotKind.Done
+        R.string.float_stop -> DotKind.Idle
+        else -> DotKind.Info
+    })
+}
+
+@Composable
+private fun StatusLabel(label: Int, showDot: Boolean = true) {
+    AnimatedContent(label, contentAlignment = Alignment.Center, label = "status") { value ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(value), Modifier.weight(1f, fill = false), color = Color.White,
                 style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            StateDot(kind)
+            if (showDot) StatusDot(value)
         }
     }
 }
@@ -74,20 +79,28 @@ private fun BarArrow(open: Boolean) {
 }
 
 @Composable
-internal fun FloatingPill(island: Boolean, label: Int, atCamera: Boolean, onOpen: () -> Unit) {
+internal fun FloatingPill(island: Boolean, label: Int, cameraHeight: Dp?, onOpen: () -> Unit) {
     if (!island) {
         Text(stringResource(label), Modifier.background(Color(0x880E1219), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
             color = Color.White, style = DshType.xxs12, maxLines = 1)
         return
     }
-    Box(Modifier.heightIn(min = 44.dp).pressable(onOpen, CircleShape),
+    val atCamera = cameraHeight != null
+    // The taller touch target must not clip the capsule's semicircular ends.
+    Box(Modifier.heightIn(min = 44.dp).pressable(onOpen, RectangleShape),
         contentAlignment = if (atCamera) Alignment.TopCenter else Alignment.Center) {
-        Row(Modifier.background(Color.Black, CircleShape).animateContentSize().padding(horizontal = 12.dp, vertical = 6.dp),
+        val body = if (cameraHeight != null) Modifier.height(cameraHeight).padding(horizontal = 10.dp)
+            else Modifier.animateContentSize().padding(horizontal = 12.dp, vertical = 6.dp)
+        Row(Modifier.background(Color.Black, CircleShape).then(body),
             verticalAlignment = Alignment.CenterVertically) {
-            val side = if (atCamera) Modifier.width(60.dp) else Modifier
-            Box(side, contentAlignment = Alignment.Center) { StatusMark(label) }
-            Spacer(Modifier.width(if (atCamera) 40.dp else 12.dp))
-            Box(side, contentAlignment = Alignment.Center) { StatusLabel(label) }
+            val side = if (atCamera) Modifier.width(52.dp) else Modifier
+            Row(side, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                StatusMark(label, if (atCamera) Modifier.offset(y = (-1.5).dp) else Modifier)
+                if (atCamera) StatusDot(label)
+            }
+            Spacer(Modifier.width(if (atCamera) 36.dp else 12.dp))
+            Box(side, contentAlignment = Alignment.Center) { StatusLabel(label, showDot = !atCamera) }
         }
     }
 }
