@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.session.LlmRetry
+import io.github.jackwener.dsh.core.session.RetryReason
 
 import android.app.Application
 import android.graphics.Bitmap
@@ -42,9 +44,12 @@ class RouteCardRenderTest {
                     CompositionLocalProvider(LocalDensity provides Density(2f, if (narrow) 1.3f else 1f), LocalDshColors provides SugarDsh) {
                         Column(Modifier.fillMaxSize().background(Dsh.colors.bgModule).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             val now = 60000L
-                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_active, RouteProgress(R.string.run_replying, 28000, 48000, receiving = true), false, 2240, 49000, now) }
-                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_active, RouteProgress(R.string.work_wait_first, 37000), false, null, 28500, now) }
-                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_active, RouteProgress(R.string.act_read_live, 55500), true, 2150, 99000, now) }
+                            val retry = LlmRetry(1, 2, 3, RetryReason.RateLimit, 429)
+                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_active, RouteProgress(R.string.work_rate_limit, 56000, retry = retry), false, null, 17000, now) }
+                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_active, RouteProgress(R.string.work_wait_first, 54000, retry = retry), false, null, 23000, now) }
+                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_active, RouteProgress(R.string.sugar_generating_thinking, 47000, 57000), false, 2240, 35000, now) }
+                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_active, RouteProgress(R.string.work_returning, 28000, 48000), false, 2240, 49000, now) }
+                            WorkCard { WorkRouteOverview("DeepSeek", R.string.work_failed, routeFailure(null, 503), false, null, 99000, now) }
                         }
                     }
                 }
@@ -54,7 +59,7 @@ class RouteCardRenderTest {
             val main = shadowOf(android.os.Looper.getMainLooper())
             for (w in listOf(780, 640)) {
                 narrow = w == 640
-                val h = if (narrow) 1900 else 1590
+                val h = if (narrow) 2900 else 2310
                 repeat(2) {
                     main.idleFor(Duration.ofMillis(32))
                     view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))

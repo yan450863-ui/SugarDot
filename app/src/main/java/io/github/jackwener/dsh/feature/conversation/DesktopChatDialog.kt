@@ -64,6 +64,7 @@ import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.remote.DesktopChat
 import io.github.jackwener.dsh.core.remote.DesktopDraft
 import io.github.jackwener.dsh.core.remote.DesktopFailure
+import io.github.jackwener.dsh.core.remote.DesktopMetrics
 import io.github.jackwener.dsh.core.remote.DesktopModel
 import io.github.jackwener.dsh.core.remote.DesktopReply
 import io.github.jackwener.dsh.core.remote.RemoteState
@@ -214,7 +215,9 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
             if (visible.messages.any { it.role == "user" && (sent.after == null || it.seq > sent.after) }) outgoing = null
             if (error == "refresh_failed") error = null
         }
-        browser.session = DesktopSummary(visible.selected, visible.running, visible.messages.size, visible.summary,
+        val metrics = if (!visible.running && visible.failure == "turn_failed")
+            (visible.summary ?: DesktopMetrics()).copy(result = "failed") else visible.summary
+        browser.session = DesktopSummary(visible.selected, visible.running, visible.messages.size, metrics,
             visible.messages.lastOrNull { it.role == "user" || it.role == "assistant" }?.stats, visible.messages, visible.more,
             visible.permissions, visible.preview, visible.folder, visible.downloads, browser.session?.progress.takeIf { visible.running })
         browser.verifiedGeneration = connection.generation

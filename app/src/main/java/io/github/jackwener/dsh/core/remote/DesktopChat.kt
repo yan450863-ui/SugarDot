@@ -64,12 +64,17 @@ internal data class DesktopStats(
 )
 
 @Serializable
+internal data class DesktopRouteIssue(val code: String? = null, val status: Int? = null,
+    val retry: Int? = null, val limit: Int? = null, val started: Boolean = false)
+
+@Serializable
 internal data class DesktopMetrics(
     val usage: DesktopUsage = DesktopUsage(), val turns: Int? = null, val calls: Int? = null,
     val tools: Int? = null, val compactions: Int? = null, val tasks: Int? = null, val done: Int? = null,
     val contextTokens: Long? = null, val window: Long? = null, val estimated: Boolean = false,
     val parts: Map<String, Long> = emptyMap(),
     val days: List<DesktopDay> = emptyList(), val route: DesktopModel? = null, val result: String? = null,
+    val issue: DesktopRouteIssue? = null, val turnStart: Long? = null, val turnEnd: Long? = null,
 )
 
 @Serializable
