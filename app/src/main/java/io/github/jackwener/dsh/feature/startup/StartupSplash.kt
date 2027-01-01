@@ -106,8 +106,9 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
             val start = withFrameMillis { it }
             while (handoff.elapsed < STARTUP_DURATION_MS) {
                 val elapsed = withFrameMillis { (it - start).toFloat().coerceIn(0f, STARTUP_DURATION_MS) }
-                // Cap software composition at approximately 30 fps, preserving wall-clock time.
-                if (elapsed - handoff.elapsed >= 32f || elapsed == STARTUP_DURATION_MS) handoff.elapsed = elapsed
+                if (elapsed - handoff.elapsed >= STARTUP_FRAME_INTERVAL_MS || elapsed == STARTUP_DURATION_MS) {
+                    handoff.elapsed = elapsed
+                }
             }
         }
         dismiss()

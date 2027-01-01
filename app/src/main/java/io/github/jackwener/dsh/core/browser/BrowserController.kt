@@ -133,6 +133,8 @@ class BrowserController private constructor(
         var used = 0L
         var operation: Job? = null
         var login: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+        var manualOrigin: String? = null
+        var awaitingReturn = false
         var controlEpoch = 0L
         var documentId: String? = null
         var navigationSequence = 0L
@@ -444,6 +446,8 @@ class BrowserController private constructor(
     }
 
     private fun destroy(tab: Tab, preserveHistory: Boolean = false) {
+        tab.manualOrigin = null
+        tab.awaitingReturn = false
         tab.login?.complete(false)
         destroyPopup(tab)
         val current = tab.web
@@ -473,11 +477,7 @@ class BrowserController private constructor(
     internal suspend fun loginHandoff(owner: String) = withContext(Dispatchers.Main.immediate) {
         val page = tabs[owner] ?: throw BrowserFailure("browser_not_open", "Open the site first.")
         val web = page.web ?: throw BrowserFailure("browser_not_open", "Open the site first.")
-        fun origin() = runCatching {
-            val uri = java.net.URI(web.url.orEmpty())
-            check(uri.scheme.equals("https", true) && uri.host != null && uri.rawUserInfo == null)
-            uri.host.lowercase() to (if (uri.port == -1) 443 else uri.port)
-        }.getOrNull()
+        fun origin() = browserLoginOrigin(web.url)
         val target = origin() ?: throw BrowserFailure("invalid_origin", "Sign-in requires HTTPS.")
         if (replyViewer || changingData || owner in releasedAgents || page.login != null ||
             page.operation != null || page.state.value.loading || page.state.value.manualControl ||
@@ -509,6 +509,8 @@ class BrowserController private constructor(
         if (sessionId in manualTabOwners) return@withContext
         val tab = tab(sessionId)
         if (tab.state.value.manualControl == enabled) return@withContext
+        tab.manualOrigin = if (enabled) browserLoginOrigin(tab.web?.url) else null
+        tab.awaitingReturn = enabled && tab.login?.isActive == true
         if (!enabled) destroyPopup(tab)
         tab.web?.settings?.setSupportMultipleWindows(enabled)
         tab.controlEpoch++
@@ -523,6 +525,22 @@ class BrowserController private constructor(
             tab.downloads.clear()
             resetAttachment(tab)
         }
+    }
+
+    private fun canResumeFromChat(tab: Tab): Boolean =
+        !replyViewer && tab.id !in manualTabOwners && !changingData && tab.id !in releasedAgents &&
+            tabLayout(tab.id).value.active == tab.id && tab.popup.value == null &&
+            jian.previews.value[tab.id]?.builtIn != false &&
+            tab.state.value.canReturnToAgent(tab.manualOrigin, tab.web?.url)
+
+    /** True only when the login tool consumed the message in the current turn. */
+    internal suspend fun resumeAgent(sessionId: String): Boolean = withContext(Dispatchers.Main.immediate) {
+        val tab = tabs[sessionId] ?: return@withContext false
+        if (!tab.awaitingReturn || !canResumeFromChat(tab)) return@withContext false
+        val waiting = tab.login?.isActive == true
+        setManualControl(sessionId, false)
+        android.widget.Toast.makeText(context, R.string.browser_control_returned, android.widget.Toast.LENGTH_SHORT).show()
+        waiting
     }
 
     suspend fun setSharedData(shared: Boolean) = withContext(Dispatchers.Main.immediate) {
@@ -925,7 +943,13 @@ class BrowserController private constructor(
             if (requestedEpoch != dataEpoch) throw BrowserFailure("browser_data_changed", "Browser data changed while this request was waiting. Read the page again")
             if (changingData) throw BrowserFailure("browser_busy", "Browser data is changing")
             if (agent && sessionId in releasedAgents) throw BrowserFailure("browser_not_open", "Open the browser task again before reading or acting.")
-            if (agent && (replyViewer || tab.state.value.manualControl || tab.login != null)) throw BrowserFailure("browser_manual_control", "The user has control of this browser. Ask them to resume AI control in the browser page")
+            if (agent && (replyViewer || tab.state.value.manualControl || tab.login != null)) {
+                val hint = if (canResumeFromChat(tab)) {
+                    tab.awaitingReturn = true
+                    "请用户在本对话发「继续」或在浏览器点「归还」。"
+                } else "请用户回到内置浏览器的任务页，确认后点「归还」。"
+                throw BrowserFailure("browser_manual_control", hint + "交还后先用 browser_read 核对页面。")
+            }
             if (agent && requestedControl != tab.controlEpoch) throw BrowserFailure("browser_control_changed", "Browser control changed while this request was waiting. Read the page again")
             val job = currentCoroutineContext()[Job]
             tab.operation = job
@@ -1055,6 +1079,13 @@ class BrowserController private constructor(
         const val ATTACHMENT_OFFER_MS = 120_000L
     }
 }
+
+internal fun browserLoginOrigin(url: String?): String? = runCatching {
+    io.github.jackwener.dsh.core.ecosystem.jianOrigin(url.orEmpty())
+}.getOrNull()
+
+internal fun BrowserPageState.canReturnToAgent(origin: String?, currentUrl: String?): Boolean =
+    manualControl && !loading && error == null && origin != null && browserLoginOrigin(currentUrl) == origin
 
 internal fun popupAddressAllowed(address: String): Boolean {
     if (address == "about:blank") return true

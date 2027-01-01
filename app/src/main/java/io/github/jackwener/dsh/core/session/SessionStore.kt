@@ -10,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.browser.BrowserAttachmentApproval
 import io.github.jackwener.dsh.core.browser.BrowserAttachmentOffer
+import io.github.jackwener.dsh.core.browser.BrowserController
 import io.github.jackwener.dsh.core.browser.BrowserFailure
 import io.github.jackwener.dsh.core.browser.DOWNLOAD_DIRECTORY
 import io.github.jackwener.dsh.core.capability.CapabilityHub
@@ -113,6 +114,11 @@ internal fun LoggedEvent.recordEngineUsage(metrics: EngineMetrics, generation: I
 /** The engine refused a conversation's model route (`android/session/model`, #53). */
 class SessionModelRefused(val label: String, message: String, cause: Throwable) : Exception(message, cause)
 
+internal fun isBrowserContinue(text: String) = when (text.trim().trimEnd('。', '.', '!', '！').lowercase()) {
+    "继续", "继续吧", "continue", "resume", "归还控制", "交还控制", "交还ai控制", "交还 ai 控制" -> true
+    else -> false
+}
+
 internal fun pendingSessionDirectory(projectRoot: String?, chosen: String?): String? {
     if (projectRoot == null) return chosen
     return chosen?.takeIf { Workspace.inside(java.io.File(projectRoot), java.io.File(it)) } ?: projectRoot
@@ -153,6 +159,7 @@ class SessionStore @Inject constructor(
     val conversationInstructions: io.github.jackwener.dsh.core.workspace.ConversationInstructions,
     private val checkpoints: SessionCheckpoints,
     private val jianBrowser: dagger.Lazy<JianBrowserClient>,
+    private val browser: BrowserController,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> android.util.Log.e(TAG, "session task crashed", e) })
     private val states = SessionStates { turnGrants.containsKey(it) }
@@ -341,8 +348,7 @@ class SessionStore @Inject constructor(
         val row = dao.get(id) ?: return null
         val live = states[id]?.value ?: return null
         if (!live.running || row.parentId != null || row.hostId != null || row.ruleId != null || ruleIdOfSession(id) != null) return null
-        val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return null
-        return textOf(user.data["content"]).takeUnless { it.startsWith(APP_PROMPT_PREFIX) }
+        return live.events.notebookPromptText()
     }
 
     internal val fastRoutes = ConcurrentHashMap<String, Pair<String, String>>()
@@ -624,6 +630,10 @@ class SessionStore @Inject constructor(
         // setPreset changes it): a caller's copy can belong to the previously shown session.
         val flow = flowOf(sessionId)
         val live = flow.value
+        if (live.hostId == null && images.isEmpty() && space == null && isBrowserContinue(text)) {
+            // browser_login is already waiting in this turn. Do not queue a second turn.
+            if (browser.resumeAgent(sessionId) && live.running) return true
+        }
         if (live.running && space != null) {
             val card = live.question?.takeIf { it.jianSpaceCard }
             if (card != null && images.isEmpty() && spaceCards[card.requestKey]?.complete(space) == true) return true
@@ -1023,7 +1033,9 @@ class SessionStore @Inject constructor(
      */
     suspend fun continueTask(sessionId: String) {
         if (missions.state(sessionId).value?.terminal == false) { toast(context.getString(R.string.pg_use)); return }
-        if (flowOf(sessionId).value.running) return
+        val live = flowOf(sessionId).value
+        if (live.running) return
+        if (live.hostId == null) browser.resumeAgent(sessionId)
         autoContinued.remove(sessionId)
         appendLocal(sessionId, "app/notice", buildJsonObject { put("kind", USER_CONTINUE); put("text", context.getString(R.string.user_continue_notice)) })
         prompt(sessionId, recoveryPrompt("continueTask"), ruleIdOfSession(sessionId))
@@ -2156,6 +2168,16 @@ class SessionStore @Inject constructor(
                 else if (!AppVisibility.isForeground) announceWaiting(sessionId, item.text, null)
             }
         }
+    }
+
+    internal suspend fun approveScreenAction(id: String, callId: String, tool: String, reason: String): Boolean {
+        if (notebookPrompt(id) == null) return false
+        return approve(buildJsonObject {
+            put("sessionId", id)
+            put("callId", callId)
+            put("toolName", tool)
+            put("reason", reason)
+        }, review = true) == "allowed-once"
     }
 
     internal suspend fun approveJianClick(sessionId: String, callId: String, origin: String, label: String): Boolean {

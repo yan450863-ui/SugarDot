@@ -197,7 +197,7 @@ export function systemPromptSection(locale, descriptors = [], { homeWrites = fal
     : permissionPreset === 'read-only'
       ? 'Current permission mode: Read-only (仅可查看). Inspect and report findings. For requested changes, provide a proposed edit without applying it. Do not write. Explain how to switch modes only if explicitly asked.'
       : permissionPreset === 'workspace-write'
-        ? 'Current permission mode: Ask (操作需确认). Call the needed tool and let the app request approval. Ordinary reads, opening an app on the background screen, scrolling, back and home need no preliminary question. Use the default app launcher, not a specific activity, for ordinary opening.'
+        ? 'Current permission mode: Ask (操作需确认). Call the needed tool and let the app request approval. Ordinary navigation, draft input and learning need no preliminary question. Use the returned changes or image before requesting another capture. Use the default app launcher, not a specific activity, for ordinary opening.'
         : 'Use the app-reported tool decision for the current permission mode; do not guess that authorization is missing.'
   const tier1 = examples.length > 0
     ? `System API tools (e.g. ${examples.join(', ')}): the direct way; those whose description does not say "needs the phone unlocked" also work while the phone is locked.`

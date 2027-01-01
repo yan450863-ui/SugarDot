@@ -410,7 +410,7 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool("browser_login", ToolGroup.Browser, Risk.sensitive, true,
-            "Open task only. Hand off built_in until Return control or release Jian tab for manual login in same space. Never supply credentials. Verify via browser_read. Stop on interruption. Never replay a submission.", {
+            "Open task only. For built_in wait for 归还 (Return control) or 继续 in chat on the original site. For Jian release the tab for login in the same space. Never supply credentials. Verify via browser_read. Stop on interruption. Never replay a submission.", {
                 string("source", "Same source", enum = listOf("built_in", "jian_browser"))
             }, timeoutMs = 180_000L) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
@@ -439,13 +439,13 @@ class BrowserTools @Inject constructor(
                         throw BrowserFailure("login_interrupted", "Stop. No login confirmed.")
                     return@result ToolResult.text("User returned. Reopen only the original safe page with jian_browser in this task and verify. Do not replay a submission or reuse old handles.")
                 }
-                call.waitFor("在原网站登录，完成后交还控制") { browser.loginHandoff(owner) }
+                call.waitFor("登录后点「归还」或发「继续」") { browser.loginHandoff(owner) }
                 if (!live.value.running || live.value.runStartedAt != started) throw BrowserFailure("login_interrupted", "Task changed. Stop.")
                 ToolResult.text("Control returned on the same origin. Verify with a fresh browser_read. Login and any further actions are not confirmed.")
             }
         },
         object : Tool("browser_show", ToolGroup.Browser, Risk.read, false,
-            "Request the AI browser popup for this conversation. For sign-in or verification, have the user tap Take over and Return control when done. Opening the popup does not verify sign-in.", {}) {
+            "Show this conversation's AI browser. Opening it does not verify sign-in. Use browser_login for sign-in when available.", {}) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
                 val owner = call.browserSession
                 if (owner.isBlank()) throw BrowserFailure("browser_session_required", "Open a local conversation to show its AI browser.")
@@ -456,7 +456,7 @@ class BrowserTools @Inject constructor(
                     return@result ToolResult.text("Gecko task preview requested. This view is read-only.")
                 }
                 browser.requestPanel(owner)
-                ToolResult.text("AI browser popup requested. It appears when this conversation is open on the phone. Control changes only when the user taps Take over or Return control.")
+                ToolResult.text("AI browser popup requested. Opening it does not change control.")
             }
         },
     )

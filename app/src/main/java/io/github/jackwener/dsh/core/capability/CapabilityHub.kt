@@ -436,7 +436,8 @@ class CapabilityHub @Inject constructor(
         val budget = requested ?: if (sessionId.isEmpty() || unattended && tool.needsUnlock) UNATTENDED_UNLOCK_WAIT_MS else tool.descriptor.timeoutMs
         // Answer a little before the engine gives up, so the model gets a clear result instead of a bare timeout.
         val budgetMs = (budget - ANSWER_MARGIN_MS).coerceAtLeast(budget / 2)
-        val call = CallContext(sessionId, callId, unattended, SystemClock.elapsedRealtime() + budgetMs, viaEngine)
+        val call = CallContext(sessionId, callId, unattended, SystemClock.elapsedRealtime() + budgetMs, viaEngine,
+            actionImage = viaEngine && !unattended && group == ToolGroup.Screen && params.bool("actionImage") == true)
         if (viaEngine && !unattended && (group == ToolGroup.Screen || group == ToolGroup.Apps))
             refreshExperience(sessionId.substringBefore('/'))
         val learningTurn = experience.tracker.token(sessionId)

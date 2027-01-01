@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.service
 
 import io.github.jackwener.dsh.core.capability.ScreenRoute
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.session.LoggedEvent
 import io.github.jackwener.dsh.core.session.SessionLive
 import kotlinx.serialization.json.buildJsonObject
@@ -25,11 +26,15 @@ class TaskIslandTest {
     }
 
     @Test fun onlyOneCollapsedEntry() {
-        assertEquals(FloatingEntry.Ball, floatingEntry(true, false, false))
-        assertEquals(FloatingEntry.Island, floatingEntry(true, false, true))
+        assertEquals(FloatingEntry.Ball, floatingEntry(true, false, Settings().taskIsland, R.string.float_idle))
+        assertEquals(null, floatingEntry(true, false, true, R.string.float_idle))
+        for (label in listOf(R.string.float_execute, R.string.float_approval, R.string.sidebar_paused, R.string.float_done)) {
+            assertEquals(FloatingEntry.Island, floatingEntry(true, false, true, label))
+            assertEquals(FloatingEntry.Ball, floatingEntry(true, false, false, label))
+        }
         for (island in listOf(true, false)) {
-            assertEquals(null, floatingEntry(true, true, island))
-            assertEquals(null, floatingEntry(false, false, island))
+            assertEquals(null, floatingEntry(true, true, island, R.string.float_execute))
+            assertEquals(null, floatingEntry(false, false, island, R.string.float_execute))
         }
     }
 

@@ -19,6 +19,19 @@ class SugarDiveTest {
 
     private fun button(text: String, y: Int = 10) = UiElement("Button", text, null, null, 5, y, flags = listOf("click"))
 
+    @Test fun imageWaitUsesQuietPeriodAfterSignalsAndKeepsSilentFallback() = runBlocking {
+        val signals = DiveSignals()
+        var now = 0L
+        val wait = DiveWait(signals, { now }, { _, timeout -> now += timeout }, {
+            now += it
+            if (now <= 180) signals.changed()
+        })
+        wait.waitForImage(false)
+        assertEquals(250L, now)
+        wait.waitForImage(false)
+        assertEquals(650L, now)
+    }
+
     @Test fun immediateConditionDoesNotWait() = runBlocking {
         val c = Clock()
         assertEquals(1L, c.wait.until(500, 250, { 1L }) { it == 1L })

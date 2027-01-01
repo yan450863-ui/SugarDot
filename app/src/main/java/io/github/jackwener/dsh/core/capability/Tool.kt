@@ -112,6 +112,7 @@ class CallContext(
     val deadlineMs: Long = Long.MAX_VALUE,
     /** From the engine (its hardline and approvals ran); false for rule "steps", which call tools directly. */
     val viaEngine: Boolean = false,
+    val actionImage: Boolean = false,
 ) {
     @Volatile var waitingFor: String? = null
 

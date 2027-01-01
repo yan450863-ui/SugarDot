@@ -47,6 +47,21 @@ internal class DiveWait(
         }
     }
 
+    // A custom view may never expose a changed tree. Wait for quiet before taking its one fresh image.
+    suspend fun waitForImage(scrolling: Boolean) {
+        val start = now()
+        val deadline = start + if (scrolling) 500L else 400L
+        val quiet = if (scrolling) 105L else 70L
+        val initial = signals.revision
+        pause(if (scrolling) 160L else 110L)
+        if (signals.revision == initial) await(initial, deadline - now())
+        while (now() < deadline) {
+            val before = signals.revision
+            pause(minOf(quiet, deadline - now()))
+            if (signals.revision == before) return
+        }
+    }
+
     /** Never assume a click event, an empty transition or an animated frame means "done".
      * Inspect at most three early samples and one final sample. */
     suspend fun <T> settled(
