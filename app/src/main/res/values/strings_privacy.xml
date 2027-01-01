@@ -6,7 +6,7 @@
     <string name="privacy_personal">个人信息</string>
     <string name="privacy_personal_description">同时处理规则识别到的邮箱、手机号、身份证号和银行卡号。</string>
     <string name="privacy_level">保护强度</string>
-    <string name="privacy_level_description">各档均检查验证码。开启个人信息保护后，均衡增加带标签的姓名、地址和账号，严格再检查口语表述。严格模式下，Magpie 本机模型未完成扫描会阻止发送。</string>
+    <string name="privacy_level_description">各档保留姓名和普通数字，保护密码和验证码。开启个人信息保护后，均衡增加带标签的地址和账号，严格再检查口语地址。严格模式下，本机模型未完成扫描时 Magpie 会阻止发送。</string>
     <string name="privacy_level_basic">轻量</string>
     <string name="privacy_level_balanced">均衡</string>
     <string name="privacy_level_strict">严格</string>

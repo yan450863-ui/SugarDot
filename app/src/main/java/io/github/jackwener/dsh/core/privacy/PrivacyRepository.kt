@@ -250,6 +250,7 @@ internal object PrivacyMaskRenderer {
             val bottom = lines[i + 1].text
             if (bottom.firstOrNull()?.isDigit() != true && !top.endsWith('@') && !bottom.startsWith('@') &&
                 !('@' in top && top.endsWith('.'))) continue
+            if (top.all { it.isDigit() || it.isWhitespace() } && bottom.firstOrNull()?.isDigit() == true) continue
             val split = top.length
             for (span in ScreenOcr.sensitiveSpans(top + bottom)) {
                 if (span.first > split || span.last < split) continue

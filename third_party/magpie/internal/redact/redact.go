@@ -1159,6 +1159,9 @@ func mask(raw string, o Options, put func(kind, v string) string, escaped bool) 
 		found = inStrings(raw, outsideEscapes(raw, found))
 	}
 	found = noNumbers(s, noIDs(s, found))
+	if o.MobileLevel > 0 {
+		found = mobileSpans(s, found)
+	}
 	if o.sent {
 		noteScores(raw, found) // what is masked for a vendor, not a preview
 	}

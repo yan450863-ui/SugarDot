@@ -21,25 +21,27 @@ const builtinRules = [
   { kind: 'TOKEN', expression: /\bBearer[ \t]+([A-Za-z0-9._~+\/-]{8,}={0,2})/gi, group: 1 },
   { kind: 'PASSWORD', expression: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:([^\s/@]+)@/gi, group: 1 },
   { kind: 'SECRET', expression: new RegExp(fieldStart + '(?:"((?:\\\\.|[^"\\\\\\r\\n])+)"|\'((?:\\\\.|[^\'\\\\\\r\\n])+)\')', 'gi'), group: [1, 2] },
-  { kind: 'SECRET', expression: new RegExp(fieldStart + '([^\\s"\'`,;<>]+)', 'gi'), group: 1 },
+  { kind: 'SECRET', expression: new RegExp(fieldStart + '([^\\s"\'`,;<>，。；！？、]+)', 'gi'), group: 1 },
 ]
 const labelSeparator = /["']?[ \t　]*(?:[:：=]|是|为)?[ \t　]*["']?/.source
 const code = /(?:验证码|校验码|动态码|短信码|一次性密码|\botp\b|\bverification[ _-]*code\b)/.source
 builtinRules.push({ kind: 'SECRET', group: 1, expression: new RegExp(code + labelSeparator + /(?:#\s*)?(\d{4,8}|\d{3}[ -]\d{3})(?!\w)/.source, 'gi') })
 
-const idLabel = /(?:订单号?|订单编号|编号|工单号?|运单号|流水号|快递单号|\b(?:order|user)[_ -]?id\b|\b(?:id|uid|order)\b)\s*(?:是|为|[:：=#])?\s*$/i
+const idLabel = /(?:订单号?|编号|工单号?|运单号|流水号|快递单号|金额|数量|版本号?|价格|\b(?:order|user)[_ -]?id\b|\b(?:id|uid|order)\b)["']?\s*(?:是|为|[:：=#])?\s*["']?$/i
+function ordinaryNumber(text, start, length) {
+  const before = text.slice(Math.max(0, start - 48), start)
+  const after = text.slice(start + length)
+  return idLabel.test(before) || /(?:\d\.|[¥￥$€£]\s*)$/.test(before) || /^\s*(?:元|件|个|次|条|万|亿|%|\.\d)/.test(after)
+    || /(?:"\s*:|\[|,)\s*$/.test(before) && /^\s*[,}\]]/.test(after)
+}
+
 const address = /([\p{Script=Han}A-Za-z0-9-]{2,48}(?:路|街|巷|弄|村|小区|大道)[\p{Script=Han}A-Za-z0-9-]{1,26}(?:号|栋|幢|楼|室|单元|层))/.source
-const person = /([\p{Script=Han}]{2,4})(?!\p{Script=Han})/.source
-const surname = /^(?:欧阳|司马|上官|诸葛|东方|皇甫|尉迟|公孙|慕容|令狐|司徒|夏侯|长孙|宇文|轩辕|端木|独孤|南宫|西门|钟离|呼延|申屠|闻人|澹台|拓跋|万俟|[王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖萧田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付傅方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤常温康施文牛樊葛邢安齐易乔伍庞颜倪庄聂章鲁岳翟殷詹申欧耿关兰焦俞左柳甘祝包宁尚符舒阮柯纪梅童凌毕单季裴霍涂成苗谷盛曲翁冉骆蓝路游辛靳管柴蒙鲍华喻祁蒲房滕屈饶解牟艾尤阳时穆农司卓古吉缪简车项连芦麦褚娄窦戚岑景党宫费卜冷晏席卫米柏宗瞿桂全佟应臧闵苟邬边卞姬师仇栾隋商刁沙荣巫寇桑郎甄丛仲虞敖巩佘池查麻苑迟邝])/
-const validName = value => surname.test(value) && !/^(?:[红橙黄绿蓝紫黑白灰褐棕粉赤]+|关键字|关键词|白名单|用户名|尚未设置)$/.test(value)
 const personalRules = [
   { kind: 'EMAIL', expression: /(?<![A-Za-z0-9.!#$%&'*+/=?^_`{|}~-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}(?![A-Za-z0-9.-])/g,
     valid: value => !/(?:@|\.)(?:example\.(?:com|org|net)|test|invalid|localhost)$/i.test(value) },
   { kind: 'PHONE', expression: /(?<![\dA-Za-z])(?:\+86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?![\dA-Za-z])/g },
-  { kind: 'PERSON', level: 2, group: 1, expression: new RegExp('(?:姓名|联系人|收件人|收货人)' + labelSeparator + person, 'gu'), valid: validName },
   { kind: 'ADDRESS', level: 2, group: 1, expression: new RegExp('(?:地址|住址|收货地)' + labelSeparator + address, 'gu') },
   { kind: 'ACCOUNT', level: 2, group: 1, expression: new RegExp('(?:账号|帐号|账户|微信号|QQ号)' + labelSeparator + /([A-Za-z0-9][\w.-]{4,31})(?![\w.@-])/.source, 'g'), valid: value => /\d/.test(value) },
-  { kind: 'PERSON', level: 3, group: 1, expression: new RegExp(/(?:我叫|他叫|她叫|名叫|我的名字是)[ \t]*/.source + person, 'gu'), valid: validName },
   { kind: 'ADDRESS', level: 3, group: 1, expression: new RegExp(/(?:住在|住址在|寄到|送到|家在)[ \t]*/.source + address, 'gu') },
   { kind: 'IDENTITY', expression: /(?<![\dA-Za-z])[1-9]\d{16}[\dXx](?![\dA-Za-z])/g, valid: validIdentity },
   { kind: 'CARD', expression: /(?<![\dA-Za-z])(?:\d[ -]?){12,18}\d(?![\dA-Za-z])/g, valid: validCard },
@@ -66,7 +68,7 @@ function validIdentity(value) {
 
 function validCard(value) {
   const digits = value.replace(/[ -]/g, '')
-  if (digits.length < 13 || digits.length > 19 || /^(\d)\1+$/.test(digits)) return false
+  if (!/^[3-6]\d{14,18}$/.test(digits) || /^(\d)\1+$/.test(digits)) return false
   let sum = 0
   for (let index = 0; index < digits.length; index++) {
     const digit = Number(digits[digits.length - 1 - index])
@@ -156,10 +158,11 @@ export function createVault(seed, limits = {}) {
     }
     for (const part of uncoveredParts(text)) {
       for (const [value, entry] of placeholders) {
-        if (!knownAllowed(entry, options, value)) continue
+        // Numeric codes need a fresh cue. Rules reuse their token when they match again.
+        if (!knownAllowed(entry, options, value) || entry.kind === 'PERSON' || /^[\d .-]+[Xx]?$/.test(value)) continue
         let position = part.text.indexOf(value)
         while (position !== -1) {
-          if (entry.kind !== 'PHONE' || !idLabel.test(part.text.slice(0, position))) {
+          if (entry.kind !== 'PHONE' || !ordinaryNumber(part.text, position, value.length)) {
             addSpan({ start: part.offset + position, end: part.offset + position + value.length, token: entry.token })
           }
           position = part.text.indexOf(value, position + value.length)
@@ -175,7 +178,7 @@ export function createVault(seed, limits = {}) {
           const value = match[group]
           if (!value || rule.valid && !rule.valid(value) || isPlaceholder(value) || rule.kind === 'SECRET' && !meaningfulSecret(value)) continue
           const local = match.index + (group === 0 ? 0 : match[0].lastIndexOf(value))
-          if (rule.kind === 'PHONE' && idLabel.test(part.text.slice(0, local))) continue
+          if (['PHONE', 'IDENTITY', 'CARD', 'ACCOUNT'].includes(rule.kind) && ordinaryNumber(part.text, local, value.length)) continue
           addSpan({ start: part.offset + local, end: part.offset + local + value.length, value, kind: rule.kind, category: options.personal && personalRules.includes(rule) ? 'personal' : 'secrets' })
         }
       }

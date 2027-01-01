@@ -32,14 +32,13 @@ type Model func(texts []string) [][]Found
 // ImageRanges supplements the model with the built-in text rules for OCR. The Android
 // renderer converts these byte offsets to UTF-16 before locating glyphs.
 func ImageRanges(text string, hits []Found, minimum float64) [][2]int {
-	spans := noIDs(text, ruleSpans(text, Options{Secrets: true, Personal: true, MobileLevel: 3}))
-	ranges := make([][2]int, 0, len(spans)+len(hits))
+	o := Options{Secrets: true, Personal: true, MobileLevel: 3}
+	spans := append(ruleSpans(text, o), modelFindings(text, o, hits)...)
+	spans = mobileSpans(text, noNumbers(text, noIDs(text, spans)))
+	ranges := make([][2]int, 0, len(spans))
 	for _, s := range spans {
-		ranges = append(ranges, [2]int{s.start, s.end})
-	}
-	for _, hit := range hits {
-		if hit.Score >= minimum && hit.End > hit.Start && !(hit.Label == "private_phone" && phoneID(text, hit.Start, hit.End)) {
-			ranges = append(ranges, [2]int{hit.Start, hit.End})
+		if s.by != ByModel || s.score >= minimum {
+			ranges = append(ranges, [2]int{s.start, s.end})
 		}
 	}
 	slices.SortFunc(ranges, func(a, b [2]int) int { return a[0] - b[0] })
@@ -95,10 +94,14 @@ func modelSpans(s string, o Options) []span {
 	if o.Model == nil || !o.covers(catPersonal) && len(o.found[s]) == 0 {
 		return nil
 	}
+	return modelFindings(s, o, o.found[s])
+}
+
+func modelFindings(s string, o Options, hits []Found) []span {
 	var out []span
-	for _, f := range o.found[s] {
+	for _, f := range hits {
 		kind := modelKinds[f.Label]
-		if kind == "" || !o.covers(modelCat(kind)) || f.Start < 0 || f.End > len(s) || f.Start >= f.End {
+		if kind == "" || o.MobileLevel > 0 && kind == "PERSON" || !o.covers(modelCat(kind)) || f.Start < 0 || f.End > len(s) || f.Start >= f.End {
 			continue
 		}
 		a, b := f.Start, f.End
@@ -119,6 +122,15 @@ func modelSpans(s string, o Options) []span {
 		for b > a && edge(s[b-1]) {
 			b--
 		}
+		if o.MobileLevel > 0 && a < b {
+			v := s[a:b]
+			if kind == "ADDRESS" && hasHan(v) && !strings.ContainsAny(v, "省市区县镇乡村街道路巷弄栋幢楼室号院寓园里") {
+				continue
+			}
+			if strings.Trim(v, digits+" .-/:()") == "" && !(kind == "SECRET" && numberNamedSecret(s, a) || kind == "PHONE" && cued(s, a, phoneCues) || kind == "ACCOUNT" && cued(s, a, accountCues)) {
+				continue
+			}
+		}
 		if kind == "PERSON" {
 			a, b = zhTrim(s, a, b)
 		}
@@ -126,7 +138,7 @@ func modelSpans(s string, o Options) []span {
 			out = append(out, span{a, b, kind, ByModel, f.Score, false})
 		}
 	}
-	if o.covers(catPersonal) {
+	if o.MobileLevel == 0 && o.covers(catPersonal) {
 		var person []span
 		for _, f := range out {
 			if f.kind == "PERSON" {

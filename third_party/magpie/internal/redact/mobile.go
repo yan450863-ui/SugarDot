@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -31,12 +30,10 @@ const street = `([\p{Han}A-Za-z0-9-]{2,48}(?:路|街|巷|弄|村|小区|大道)[
 var mobileRules = func() [3][]rule {
 	light := append(slices.Clip(rules), rule{kind: "SECRET", re: lazyre.New(`(?i:验证码|校验码|动态码|短信码|一次性密码|\botp\b|\bverification[ _-]*code\b)` + mobileSep + `(?:#\s*)?([0-9]{4,8}|[0-9]{3}[ -][0-9]{3})`), bound: alnum, at: completeCode})
 	balanced := append(slices.Clip(light),
-		rule{kind: "PERSON", cat: catPersonal, re: lazyre.New(`(?:姓名|联系人|收件人|收货人)` + mobileSep + `([\p{Han}]{2,4})`), at: mobileName},
 		rule{kind: "ADDRESS", cat: catPersonal, re: lazyre.New(`(?:地址|住址|收货地)` + mobileSep + street)},
 		rule{kind: "ACCOUNT", cat: catPersonal, re: lazyre.New(`(?:账号|帐号|账户|微信号|QQ号)` + mobileSep + `([A-Za-z0-9][A-Za-z0-9_.-]{4,31})`), bound: alnum + "_.-@", ok: func(v string) bool { return strings.ContainsAny(v, "0123456789") && !strings.Contains(v, "{{") }},
 	)
 	strict := append(slices.Clip(balanced),
-		rule{kind: "PERSON", cat: catPersonal, re: lazyre.New(`(?:我叫|他叫|她叫|名叫|我的名字是)[ \t]*([\p{Han}]{2,4})`), at: mobileName},
 		rule{kind: "ADDRESS", cat: catPersonal, re: lazyre.New(`(?:住在|住址在|寄到|送到|家在)[ \t]*` + street)},
 	)
 	return [3][]rule{light, balanced, strict}
@@ -46,16 +43,23 @@ func completeCode(s string, a, b int) bool {
 	return b == len(s) || !isWordByte(s[b])
 }
 
-func mobileName(s string, a, b int) bool {
-	r, _ := utf8.DecodeRuneInString(s[a:b])
-	if !isSurname[r] && !startsAny(s[a:b], zhCompound) {
-		return false
-	}
-	if b < len(s) {
-		next, _ := utf8.DecodeRuneInString(s[b:])
-		if next >= '一' && next <= '鿿' {
+// A previously masked number alone is not evidence in a new context.
+// Explicit credentials and user rules are handled by the current match.
+func mobileSpans(s string, found []span) []span {
+	return slices.DeleteFunc(found, func(f span) bool {
+		if f.by == ByWord || f.by == ByYours {
 			return false
 		}
-	}
-	return !zhWordShaped(s[a:b])
+		v := s[f.start:f.end]
+		if f.by == ByKnown && strings.Trim(strings.TrimRight(v, "Xx"), digits+" -.") == "" {
+			return true
+		}
+		switch f.kind {
+		case "BANK_CARD", "ID_CARD", "PHONE", "ACCOUNT":
+			return phoneID(s, f.start, f.end) || amountOrCount(s, f.start, f.end) || ordinaryLabel.MatchString(s[max(0, f.start-48):f.start]) || strings.HasPrefix(s[f.end:], "件")
+		}
+		return false
+	})
 }
+
+var ordinaryLabel = lazyre.New(`(?:金额|价格|数量|版本号?|编号|订单号?|流水号|运单号|快递单号)["']?\s*(?:是|为|[:：=#])?\s*["']?$`)

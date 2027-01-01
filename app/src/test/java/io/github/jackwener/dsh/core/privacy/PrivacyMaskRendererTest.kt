@@ -30,7 +30,18 @@ class PrivacyMaskRendererTest {
         assertEquals(listOf(Rect(0, 24, 60, 44)), boxes("验证码：", "481293，勿转发"))
         assertEquals(listOf(Rect(30, 0, 70, 20), Rect(0, 24, 110, 44)), boxes("邮箱：abc@", "example.org 备注"))
         assertTrue(boxes("订单号：1380013", "8000").isEmpty())
+        assertTrue(boxes("1380013", "8000").isEmpty())
         assertTrue(boxes("电话：1380013", "8000", 100).isEmpty())
+    }
+
+    @Test
+    fun keepsNamesAndOrdinaryNumbersVisible() {
+        for (line in listOf(
+            "收件人：赵明月，姓名：欧阳娜娜，我叫林小雨。周三下午三点见", "数量：482913，价格：12000元，版本 4.2.1",
+            "订单号：4111111111111111", "编号：11010519491231002X", "6222021234567890123", "110105194912310021",
+            "13800138000元", "数量：13800138000", "3.13800138000", "4111 1111 1111 1112",
+            "￥13800138000", """{"count":13800138000}""", """{"订单号":"4111111111111111"}""",
+        )) assertTrue(line, ScreenOcr.sensitiveSpans(line).isEmpty())
     }
 
     @Test
@@ -40,7 +51,7 @@ class PrivacyMaskRendererTest {
             OcrLine("13800138000", 17, 8, bounds),
             OcrLine("test.user@example.test", 17, 20, bounds),
             OcrLine("11010519491231002X", 17, 32, bounds),
-            OcrLine("6222021234567890123", 17, 44, bounds),
+            OcrLine("4111111111111111", 17, 44, bounds),
             OcrLine("普通测试内容", 17, 56, bounds),
         )
 

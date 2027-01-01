@@ -125,6 +125,9 @@ var kindCats = func() map[string][]string {
 // of the categories it is found under is on, any other when o masks
 // secrets.
 func (o Options) coversKind(kind string) bool {
+	if o.MobileLevel > 0 && kind == "PERSON" {
+		return false
+	}
 	cats, ok := kindCats[kind]
 	if !ok {
 		return o.Secrets

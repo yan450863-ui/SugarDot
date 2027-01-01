@@ -16,12 +16,12 @@ func TestImageSpans(t *testing.T) {
 		t.Fatal("accepted mismatched OCR and model lines")
 	}
 	hits := [][]redact.Found{nil, {
-		{Start: 0, End: 6, Score: 0.3},
-		{Start: 9, End: 20, Score: 0.8},
-		{Start: 29, End: 42, Score: 0.95},
+		{Start: 0, End: 6, Label: "private_address", Score: 0.3},
+		{Start: 7, End: 20, Label: "private_address", Score: 0.8},
+		{Start: 22, End: 36, Label: "private_address", Score: 0.95},
 	}}
-	data, err := json.Marshal(imageSpans([]string{"", "plain text without sensitive data in this line"}, hits, 0.8))
-	if err != nil || string(data) != "[[],[[9,20],[29,42]]]" {
+	data, err := json.Marshal(imageSpans([]string{"", "London 15 South Road, 22 North Drive"}, hits, 0.8))
+	if err != nil || string(data) != "[[],[[7,20],[22,36]]]" {
 		t.Fatalf("unexpected image spans %s: %v", data, err)
 	}
 }
