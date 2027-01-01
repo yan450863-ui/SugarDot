@@ -7,6 +7,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ApprovalPolicyTest {
+    private fun message(seq: Long, text: String, kind: String = "user") = LoggedEvent(seq, "user/message", seq,
+        requireNotNull(parseArgs("""{"source":{"kind":"$kind"},"content":[{"type":"text","text":"$text"}]}""")))
+
+    @Test fun notebookPromptSkipsAnInternalContinuationAfterTheUserMessage() {
+        val history = listOf(message(1, "打开微信"), message(2, "查看表情"))
+        assertEquals("查看表情", history.notebookPromptText())
+        val resumed = history + message(3, "[DSH] 继续任务") + message(4, "[DSH] 恢复任务")
+        assertEquals("查看表情", resumed.notebookPromptText())
+        assertEquals("停止", (resumed + message(5, "停止")).notebookPromptText())
+    }
+
+    @Test fun notebookPromptDoesNotTreatAnInternalOnlyHistoryAsUserWork() {
+        val events = listOf(message(1, "自动任务", "system"), message(2, "[DSH] 继续任务"))
+        assertNull(events.notebookPromptText())
+    }
+
     @Test fun extensionChangesArePerActionAndRemovalAlwaysAsks() {
         val tool = "extension_manage"
         assertEquals(false, automaticToolApproval(ReadOnly, tool, Risk.write))
