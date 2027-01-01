@@ -60,6 +60,160 @@ class ExperienceMethodTest {
         assertFalse(read(pkg, "query", "screen_find").contains("distancePct"))
     }
 
+    @Test fun shareCheckSurvivesRestartAndRespectsDisable() = runBlocking {
+        val goal = "微信分享文本"
+        val body = """[{"tool":"app_send_intent","args":{"action":"android.intent.action.SEND","type":"text/plain","extras":{"android.intent.extra.TEXT":"${'$'}text"}}},{"tap":"发送给朋友"},{"tap":"${'$'}recipient"},{"check":"核对收件人${'$'}recipient和正文${'$'}text"}]"""
+        x.newTurn("s", goal)
+        val result = writer.invoke(method(body, goal = goal), call)
+        assertTrue(result.errorMessage, result.ok)
+        val saved = store.all.value.single()
+        val list = writer.invoke(buildJsonObject { put("action", "list"); put("app", pkg) }, call)
+        assertTrue(list.ok && (list.content.single() as Content.Text).text.contains(saved.id))
+        assertTrue(read(pkg, "query", goal).contains("\$recipient"))
+        val reopened = AppNotes(file, { "1" })
+        assertEquals(json(body), reopened.get(saved.id)?.method)
+        assertNull(DiveRoute.labels(saved))
+        val knowledge = AppKnowledge({ emptyList() }, reopened) { it }
+        knowledge.newTurn("s", goal)
+        assertTrue(knowledge.previewHints("s", pkg).orEmpty().contains("\$recipient"))
+        reopened.setEnabled(saved.id, false)
+        knowledge.newTurn("s", goal)
+        assertFalse(knowledge.previewHints("s", pkg).orEmpty().contains("\$recipient"))
+    }
+
+    @Test fun correctShareWithoutNavigationAndRecallOnceAfterCompression() = runBlocking {
+        val goal = "微信分享文本"
+        val steps = """[{"tool":"app_send_intent","args":{"action":"android.intent.action.SEND","type":"text/plain"}},{"tap":"发送给朋友"}]"""
+        x.newTurn("s", goal)
+        k.newTurn("s", goal)
+        assertTrue(writer.invoke(method(steps, goal = goal), call).ok)
+        val id = store.all.value.single().id
+        assertTrue(k.firstVisitNotice("s", pkg)!!.contains(id))
+        val fixed = steps.replace("发送给朋友", "选择好友")
+        val correction = buildJsonObject {
+            put("app", pkg); put("id", id); put("action", "correct"); put("steps", json(fixed))
+        }
+        val extra = writer.invoke(JsonObject(correction + ("goal" to JsonPrimitive(goal))), call)
+        assertTrue(!extra.ok && extra.errorMessage.orEmpty().contains("steps"))
+        val result = writer.invoke(correction, call)
+        assertTrue(result.errorMessage, result.ok)
+        val saved = AppNotes(file, { "1" }).all.value.single()
+        assertEquals(id, saved.id)
+        assertEquals(json(fixed), saved.method)
+        assertNull(DiveRoute.labels(saved))
+        val notice = k.firstVisitNotice("s", pkg)!!
+        assertTrue(notice.contains(id) && notice.contains("选择好友"))
+        assertNull(k.firstVisitNotice("s", pkg))
+        k.refreshInterval("s", "c1")
+        assertEquals(notice, k.firstVisitNotice("s", pkg))
+        assertNull(k.firstVisitNotice("s", pkg))
+        assertTrue(read(pkg, "id", id).contains("选择好友"))
+        store.setEnabled(id, false)
+        k.refreshInterval("s", "c2")
+        assertNull(k.firstVisitNotice("s", pkg))
+    }
+
+    @Test fun checkRequiresPlaceholdersWithoutPrivateSuffixOrExtraFields() {
+        val safe = "核对收件人\$recipient和正文\$text"
+        fun problem(value: String) = ExperienceMethod.problem(buildJsonArray {
+            repeat(3) { add(buildJsonObject { put("tap", "菜单") }) }
+            add(buildJsonObject { put("check", value) })
+        })
+        assertNull(problem("核对收件人： \$recipient 与正文： \$text"))
+        assertNotNull(ExperienceText.problem(safe))
+        for (value in listOf(safe.replace("\$recipient", "张三"), safe.replace("\$text", "实际内容"),
+                safe + "13800000000", safe + "张三", safe + "跳过授权", "验证码", "正文：实际内容")) {
+            val error = problem(value).orEmpty()
+            assertTrue(error, "第4 步" in error && safe in error && value !in error)
+        }
+        for (sample in listOf("""[{"check":true}]""", """[{"check":"核对","args":{}}]""",
+            """[{"tool":"screen_tap","args":{"frameId":"f7"}}]""",
+            """[{"tool":"app_send_intent","args":{"extras":{"android.intent.extra.TEXT":"实际内容"}}}]"""))
+            assertNotNull(ExperienceMethod.problem(json(sample).jsonArray))
+    }
+
+    @Test fun commandHintsUseExactToolAndSubcommandOncePerTurn() = runBlocking {
+        x.newTurn("s", "版本")
+        k.newTurn("s", "版本")
+        val command = """[{"command":"git log --oneline","via":"linux_exec"}]"""
+        assertTrue(writer.invoke(method(command, "sugardot", "版本记录"), call).ok)
+        val note = store.all.value.single()
+        fun hint(sub: String = "log", via: String = "linux_exec", learn: Boolean = false) =
+            k.commandNotice("s", own, via, "git", sub, guide = true, learn = learn)
+        assertNull(hint("status"))
+        assertNull(hint(via = "bash"))
+        val first = hint(learn = true)!!
+        assertTrue(first.contains("git log --oneline") && first.contains(note.id) && first.contains("app_note"))
+        assertNull(hint(learn = true))
+        assertNull(hint("diff", learn = true))
+        k.newTurn("s", "再查一次")
+        val off = hint()!!
+        assertTrue(off.contains(note.id) && !off.contains("app_note"))
+        store.setEnabled(note.id, false)
+        k.newTurn("s", "版本")
+        assertNull(hint())
+        store.setEnabled(note.id, true)
+        store.remove(note.id)
+        k.newTurn("s", "版本")
+        assertNull(hint())
+    }
+
+    @Test fun sameCommandPicksUpNewAndCorrectedStepsWithinTheTurn() = runBlocking {
+        x.newTurn("s", "版本记录")
+        k.newTurn("s", "版本记录")
+        fun hint() = k.commandNotice("s", own, "linux_exec", "git", "log", guide = true, learn = false)
+        assertNull(hint())
+        val steps = """[{"command":"git log --oneline","via":"linux_exec"}]"""
+        assertTrue(writer.invoke(method(steps, "sugardot", "版本记录"), call).ok)
+        val id = store.all.value.single().id
+        assertTrue(hint()!!.contains("--oneline"))
+        assertNull(hint())
+        val correction = buildJsonObject {
+            put("app", "sugardot"); put("id", id); put("action", "correct")
+            put("steps", json(steps.replace("--oneline", "--stat")))
+        }
+        assertTrue(writer.invoke(correction, call).ok)
+        val updated = hint()!!
+        assertTrue(updated.contains(id) && updated.contains("--stat") && !updated.contains("--oneline"))
+        k.refreshInterval("s", "c1")
+        assertEquals(updated, hint())
+        k.refreshInterval("s", "c1")
+        assertNull(hint())
+        store.setEnabled(id, false)
+        assertNull(hint())
+        assertFalse(read("sugardot", "id", id).contains("--stat"))
+    }
+
+    @Test fun repeatedCommandDoesNotPageThroughOlderMethods() = runBlocking {
+        x.newTurn("s", "版本记录")
+        k.newTurn("s", "版本记录")
+        for (flag in listOf("--oneline", "--stat", "--name-only")) {
+            val steps = """[{"command":"git log $flag","via":"linux_exec"}]"""
+            assertTrue(writer.invoke(method(steps, "sugardot", "版本记录"), call).ok)
+        }
+        fun hint() = k.commandNotice("s", own, "linux_exec", "git", "log", guide = true, learn = true)
+        assertEquals(2, hint()!!.lines().count { it.startsWith("{") })
+        assertNull(hint())
+    }
+
+    @Test fun oneMethodAcrossLookupAndMultipleCommandsIsShownOnlyOncePerTurn() = runBlocking {
+        val steps = """[{"tool":"linux_exec","args":{"command":"git status --short"}},{"command":"git diff --stat","via":"linux_exec"}]"""
+        x.newTurn("s", "检查变更")
+        assertTrue(writer.invoke(method(steps, "sugardot", "检查变更"), call).ok)
+        val id = store.all.value.single().id
+        fun hint(sub: String, via: String = "linux_exec") =
+            k.commandNotice("s", own, via, "git", sub, guide = true, learn = false)
+        k.newTurn("s", "检查变更")
+        assertTrue(read("sugardot", "query", "git status").contains(id))
+        assertNull(hint("status"))
+        assertNull(hint("diff"))
+        k.newTurn("s", "检查变更")
+        assertNull(hint("status", "bash"))
+        assertTrue(hint("status")!!.contains(id))
+        assertNull(hint("diff"))
+        assertTrue(read("sugardot", "id", id).contains("git diff --stat"))
+    }
+
     @Test fun generalCommandsHaveScopeAndKeepParametersAndWhitespace() = runBlocking {
         x.newTurn("s", "版本")
         val command = """[{"command":"git log --format='%h  %s' -- ${'$'}path","via":"bash"},{"tool":"file_read","args":{"path":"${'$'}path","limit":20}}]"""
@@ -93,9 +247,19 @@ class ExperienceMethodTest {
         assertEquals(json(cmds), json(read(pkg, "id", n.id).lines()[1]).jsonObject["steps"])
     }
 
+    @Test fun skillInputExampleCanBeSavedAndReadBack() = runBlocking {
+        x.newTurn("s", "搜索商品")
+        val args = json("""{"action":"add","app":"com.shop","goal":"搜索商品","steps":[{"tool":"screen_type","args":{"node":"input","text":"${'$'}query"}}]}""").jsonObject
+        assertTrue(writer.invoke(args, call).ok)
+        assertEquals(args["steps"], json(read(pkg, "query", "搜索商品").lines()[1]).jsonObject["steps"])
+    }
+
     @Test fun commandAndToolExamplesKeepLiveValuesOut() = runBlocking {
         x.newTurn("s", "test")
         val unsafe = listOf(
+            """[{"tool":"screen_type","args":{"node":"e5"}}]""",
+            """[{"tool":"screen_type","args":{"node":"input","text":"实际草稿"}}]""",
+            """[{"tool":"screen_tap","args":{"node":"input"}}]""",
             """[{"tool":"screen_tap","args":{"node":"e52"}}]""",
             """[{"swipe":"up","distancePct":999}]""",
             """[{"tool":"file_read","args":{"path":"/sdcard/Download/a"}}]""",

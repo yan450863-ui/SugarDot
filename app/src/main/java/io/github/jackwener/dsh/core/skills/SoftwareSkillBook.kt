@@ -4,6 +4,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.capability.ActionOutcome
 import io.github.jackwener.dsh.core.session.LoggedEvent
+import io.github.jackwener.dsh.core.session.b
 import io.github.jackwener.dsh.core.session.s
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,7 +83,8 @@ internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutco
 }
 
 internal fun softwareSkillInterval(events: List<LoggedEvent>): String = events.lastOrNull {
-    it.type == "compaction/end" && (it.data["error"] == null || it.data["error"] == JsonNull) &&
+    it.type == "compaction/end" && it.data.b("success") != false &&
+        (it.data["error"] == null || it.data["error"] == JsonNull) &&
         !it.data.s("compactionId").isNullOrBlank()
 }?.data?.s("compactionId").orEmpty()
 

@@ -99,6 +99,9 @@ class DiveRouteTest {
         assertNull(k.offeredRoute("next", token, app, original.id))
         assertNull(k.offeredRoute("s", token, "com.other", original.id))
         assertTrue(k.claimRoute("s", token, original))
+        k.refreshInterval("s", "c1")
+        assertTrue(k.firstVisitNotice("s", app)!!.contains("routeId"))
+        assertTrue(token === k.turnToken("s"))
         assertFalse(k.claimRoute("s", token, original))
         n.setEnabled(original.id, false)
         assertNull(k.offeredRoute("s", token, app, original.id))
@@ -208,10 +211,7 @@ packages: ["com.shop"]
         assertEquals(StableIds.Lookup.Gone, ids.resolve(old.ids[3], changed))
     }
 
-    @Test fun editorReadbackAndCursorAreExact() {
-        assertFalse(TextInput.exactReadback("好好", "好"))
-        assertFalse(TextInput.exactReadback("", null))
-        assertTrue(TextInput.exactReadback("好好", "好好"))
+    @Test fun editorCursorIsExact() {
         assertEquals("ACD" to 1, TextInput.deleteRange("ABCD", 2, 2))
         assertEquals("AD" to 1, TextInput.deleteRange("ABCD", 3, 1))
         assertEquals("AB" to 1, TextInput.deleteRange("A🌿B", 3, 3))

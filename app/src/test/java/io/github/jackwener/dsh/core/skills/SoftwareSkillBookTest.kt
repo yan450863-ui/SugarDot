@@ -53,7 +53,7 @@ class SoftwareSkillBookTest {
         assertNull(reopened.guidance("methods", "", screen, true, true))
         assertNull(reopened.guidance("methods", "", lookup, true, true))
         val after = checkNotNull(reopened.guidance("methods", "compact-1", screen, true, true))
-        assertTrue("uncertain send" in after && "app_guide" in after && "app_note" in after)
+        assertTrue("distancePct" in after && "app_guide" in after && "app_note" in after && "[input]" in after)
         assertTrue(after.length < 1400)
         assertNull(reopened.guidance("methods", "compact-1", screen, true, true))
         val other = checkNotNull(reopened.guidance("other", "", screen))
@@ -160,6 +160,14 @@ class SoftwareSkillBookTest {
 
     private val download = checkNotNull(softwareSkillFor("browser_act", "download_unsupported"))
     private val downloadOpen = checkNotNull(softwareSkillFor("browser_open", "download_unsupported"))
+
+    @Test fun failedOrIncompleteCompactionDoesNotRefreshHints() {
+        val events = listOf(event(1, "compaction/end", "ok"), event(2, "compaction/start", "pending"),
+            event(3, "compaction/end"), event(4, "compaction/end", "failed", failed = true),
+            LoggedEvent(5, "compaction/end", 5, buildJsonObject { put("compactionId", "cancelled"); put("success", false) }))
+        assertEquals("ok", softwareSkillInterval(events))
+        assertEquals("", softwareSkillInterval(events.drop(1)))
+    }
 
     @Test fun skipsSameSkillAcrossTurnsAndRestartsUntilSuccessfulCompaction() {
         val context = ApplicationProvider.getApplicationContext<Application>()

@@ -14,6 +14,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class DefaultPermissionSettingsTest {
+    @Test fun learningDefaultsOnAndKeepsExplicitChoicesAcrossReopens() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val settings = SettingsRepository(context)
+        assertEquals(true, settings.current().reflectExperience)
+        settings.setReflectExperience(false)
+        assertEquals(false, SettingsRepository(context).current().reflectExperience)
+        settings.setReflectExperience(true)
+        assertEquals(true, SettingsRepository(context).current().reflectExperience)
+    }
+
     @Test fun freshSettingsAskAndExplicitSelectionsStaySaved() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val settings = SettingsRepository(context)

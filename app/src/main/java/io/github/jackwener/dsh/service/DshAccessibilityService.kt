@@ -17,10 +17,9 @@ import androidx.annotation.RequiresApi
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.BackgroundIme
+import io.github.jackwener.dsh.core.capability.canWriteText
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.Frame
-import io.github.jackwener.dsh.core.capability.NativeSendButton
-import io.github.jackwener.dsh.core.capability.ScreenDecision
 import io.github.jackwener.dsh.core.capability.UiElement
 import io.github.jackwener.dsh.core.capability.WheelItem
 import io.github.jackwener.dsh.core.capability.WheelPlan
@@ -61,21 +60,31 @@ class DshAccessibilityService : AccessibilityService() {
     override fun onCreateInputMethod(): android.accessibilityservice.InputMethod = object : android.accessibilityservice.InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             backgroundIme = null
-            val owner = backgroundOwner(attribute) ?: return
-            val ic = currentInputConnection ?: return
+            if (attribute.packageName != packageName && !bindEditor(attribute) && Build.VERSION.SDK_INT >= 34) {
+                android.os.Handler(mainLooper).postDelayed({
+                    if (currentInputStarted && currentInputEditorInfo === attribute && backgroundIme == null) bindEditor(attribute)
+                }, 180)
+            }
+        }
+
+        private fun bindEditor(attribute: EditorInfo): Boolean {
+            val owner = backgroundOwner(attribute)
+            if (owner == null) return false
+            val ic = currentInputConnection ?: return false
             backgroundIme = BackgroundIme(owner, attribute, "a11y_ime",
                 { currentInputStarted && currentInputEditorInfo === attribute },
                 { ic.getSurroundingText(it, it, 0) }, { start, end -> ic.setSelection(start, end) },
                 { ic.commitText(it, 1, null) })
             diveSignals.changed()
+            return true
         }
 
         override fun onFinishInput() { backgroundIme = null }
     }
 
     internal fun backgroundOwner(info: EditorInfo): BackgroundIme.Owner? {
-        if (Build.VERSION.SDK_INT < 34 || !::agentScreen.isInitialized || agentScreen.displays.value.isEmpty()) return null
-        return runCatching { BackgroundIme.owner(this, info) }.getOrNull()?.takeIf { it.display in agentScreen.displays.value.values }
+        if (Build.VERSION.SDK_INT < 34 || !::agentScreen.isInitialized) return null
+        return runCatching { BackgroundIme.owner(this, info) }.getOrNull()?.takeIf { it.display == Display.DEFAULT_DISPLAY || it.display in agentScreen.displays.value.values }
     }
     private var controlOverlay: ScreenControlOverlay? = null
     internal val showsControlOverlay: Boolean get() = controlOverlay != null
@@ -360,14 +369,15 @@ class DshAccessibilityService : AccessibilityService() {
         if (!n.isVisibleToUser) return
         val text = n.text?.toString()?.take(120)
         val desc = n.contentDescription?.toString()?.take(120)
-        val interesting = !text.isNullOrBlank() || !desc.isNullOrBlank() || n.isClickable || n.isEditable || n.isScrollable || n.isCheckable
+        val writable = n.canWriteText
+        val interesting = !text.isNullOrBlank() || !desc.isNullOrBlank() || n.isClickable || writable || n.isScrollable || n.isCheckable
         var d = depth
         if (interesting && depth < 40) {
             out += n
             val r = Rect().also(n::getBoundsInScreen)
             val flags = buildList {
-                if (n.isClickable || (ScreenDecision.plainSend(text?.takeIf { it.isNotBlank() } ?: desc) && NativeSendButton.actionable(n))) add("click")
-                if (n.isLongClickable) add("long"); if (n.isEditable) add("edit")
+                if (n.isClickable || n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) add("click")
+                if (n.isLongClickable) add("long"); if (writable) add("edit")
                 if (n.isScrollable) add("scroll"); if (n.isCheckable) add(if (n.isChecked) "checked" else "unchecked")
                 if (!n.isEnabled) add("disabled"); if (n.isFocused) add("focused")
                 if (n.isSelected) add("selected")
@@ -375,7 +385,7 @@ class DshAccessibilityService : AccessibilityService() {
                 if (isWheel(n)) add("wheel")
             }
             els += UiElement(n.className?.toString()?.substringAfterLast('.') ?: "View", text, desc, n.viewIdResourceName?.substringAfter(":id/"),
-                r.centerX(), r.centerY(), depth, flags, n.isEditable, system)
+                r.centerX(), r.centerY(), depth, flags, writable, system)
             d = depth + 1
         }
         for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d, system, out, els) }

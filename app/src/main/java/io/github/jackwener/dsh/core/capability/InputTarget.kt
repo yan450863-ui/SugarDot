@@ -7,20 +7,17 @@ import io.github.jackwener.dsh.service.ScreenSnapshot
 
 internal sealed interface InputTarget {
     class Editor(val node: AccessibilityNodeInfo) : InputTarget
-    class Keyboard(val node: AccessibilityNodeInfo) : InputTarget
     data object Ambiguous : InputTarget
     data object Missing : InputTarget
-    data object Voice : InputTarget
     data object WindowChanged : InputTarget
 }
 
-private val voiceLabels = setOf("按住说话", "按住转文字", "可按住转文字")
-private val keyboardLabels = setOf("键盘", "切换键盘", "切换到键盘", "切换到键盘输入", "切换至键盘输入")
-private fun AccessibilityNodeInfo.bounds() = Rect().also(::getBoundsInScreen)
-private fun AccessibilityNodeInfo.matches(labels: Set<String>) = listOfNotNull(text, contentDescription)
-    .any { it.toString().filterNot(Char::isWhitespace) in labels }
+internal val AccessibilityNodeInfo.canWriteText: Boolean
+    get() = isEditable || actionList.any {
+        it.id == AccessibilityNodeInfo.ACTION_SET_TEXT || it.id == AccessibilityNodeInfo.ACTION_PASTE
+    }
 
-/** An OCR point can identify a native editor by containment. Never tap the point itself. */
+private fun AccessibilityNodeInfo.bounds() = Rect().also(::getBoundsInScreen)
 internal fun ScreenSnapshot.inputTarget(ownPackage: String, native: AccessibilityNodeInfo? = null,
                                        ocr: Point? = null): InputTarget {
     if (windowId == null || packageName.isNullOrBlank() || packageName == ownPackage || packageName == "com.android.systemui")
@@ -32,7 +29,7 @@ internal fun ScreenSnapshot.inputTarget(ownPackage: String, native: Accessibilit
         ocr != null -> n.bounds().contains(ocr.x, ocr.y)
         else -> true
     }
-    val editors = usable.filter { it.isEditable }
+    val editors = usable.filter { it.canWriteText }
     if (editors.isNotEmpty()) {
         val candidates = if (native != null || ocr != null) editors.filter(::matchesTarget)
             else editors.filter { it.isFocused }.ifEmpty { editors }
@@ -42,14 +39,5 @@ internal fun ScreenSnapshot.inputTarget(ownPackage: String, native: Accessibilit
             else -> InputTarget.Ambiguous
         }
     }
-    if (packageName != "com.tencent.mm") return InputTarget.Missing
-    val voice = usable.singleOrNull { it.matches(voiceLabels) } ?: return InputTarget.Missing
-    val bar = voice.bounds()
-    val key = usable.singleOrNull {
-        it.isClickable && it.matches(keyboardLabels) && it.bounds().let { b ->
-            !b.isEmpty && !bar.isEmpty && b.centerY() in bar.top until bar.bottom && b.centerX() < bar.left
-        }
-    }
-    if (!matchesTarget(voice) && (key == null || !matchesTarget(key))) return InputTarget.Missing
-    return key?.let { InputTarget.Keyboard(it) } ?: InputTarget.Voice
+    return InputTarget.Missing
 }

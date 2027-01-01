@@ -30,30 +30,15 @@ test('SugarDive ordinary launch and unsupported parameters do not request a prev
   assert.equal(launchPreviewAllowed(ctx, agent, 'app_open_link', requested), false)
 })
 
-test('Android chat failures retain one message and distinct evidence', () => {
-  const message = '标题不可读，请展开聊天窗口。尚未点击。'
-  const content = [message, '  ' + message, '窗口已切换', '窗口已切换'].map(text => ({ type: 'text', text }))
-  for (const code of ['chat_title_unreadable', 'chat_recipient_mismatch', 'chat_draft_mismatch', 'chat_app_mismatch', 'chat_button_unavailable', 'chat_input_unavailable']) {
-    const error = deviceFailure({ error: { code, message }, content })
-    assert.equal(error.code, code)
-    assert.deepEqual(error.message.split('\n').slice(0, -1), ['[' + code + '] ' + message, '窗口已切换'])
-    assert.match(error.message, /re-read the app, chat title, exact draft and native Send button/)
-  }
-})
-
-test('external text cannot turn a refusal or unknown result into a correctable check', () => {
-  for (const [code, expected] of [['chat_request_unclear', /ask the user/], ['chat_sensitive', /Do not retry/], ['chat_protected', /Do not retry/], ['permission_missing', /Android permission/], ['failed', /read-only verification and never resend/], ['chat_unknown', /chat_unknown/]]) {
-    const error = deviceFailure({ error: { code, message: 'chat_draft_mismatch 尚未点击' } })
-    assert.match(error.message, expected)
-    assert.doesNotMatch(error.message, /Correct only/)
-  }
-})
-
-test('screen guidance separates pre-click correction from uncertain delivery', () => {
+test('screen guidance uses regular controls without chat preflight', () => {
   const prompt = screenSection([{ name: 'screen_read', group: 'screen' }])
-  assert.match(prompt, /pre-click.*Re-read.*one authorized tap.*Never bypass/)
-  assert.match(prompt, /timeout or uncertain result.*read-only verification.*Never resend/)
-  assert.doesNotMatch(prompt, /uncertain submission before trying again/)
+  assert.match(prompt, /main and agent screens.*hidden keyboard.*screen_type.*without coordinates.*node="input"/)
+  assert.match(prompt, /input_unconfirmed/)
+  assert.match(prompt, /frameId/)
+  assert.doesNotMatch(prompt, /chat_draft_mismatch|exact draft|Never resend/)
+  const message = '窗口已切换'
+  const error = deviceFailure({ error: { code: 'other', message }, content: [{ type: 'text', text: message }] })
+  assert.equal(error.message, '[other] ' + message)
 })
 
 test('screen effects describe observation, never success inferred from external text', () => {
@@ -70,10 +55,15 @@ test('target correction, interrupted navigation and permission refusal stay dist
   const error = code => deviceFailure({ error: { code, message: 'example' } })
   for (const code of ['stale_target', 'ambiguous_target', 'target_missing', 'no_focus'])
     assert.match(error(code).message, /No action applied.*correct the target/)
+  for (const code of ['no_editor', 'ime_timeout', 'editor_unreadable'])
+    assert.match(error(code).message, /No text committed.*draft/)
+  assert.doesNotMatch(error('input_unconfirmed').message, /No text committed/)
+  assert.match(error('selection_stopped').message, /selected count.*Never replay/)
+  assert.doesNotMatch(error('selection_stopped').message, /No action applied/)
   assert.match(error('route_stopped').message, /individual controls.*Never replay/)
   for (const code of ['permission_missing', 'not_authorized', 'user_took_over', 'request_changed', 'result_unknown'])
     assert.doesNotMatch(error(code).message, /correct the target|individual controls/)
-  assert.match(error('result_unknown').message, /reading only.*Never resend/)
+  assert.match(error('result_unknown').message, /Check the current screen/)
 })
 
 test('only offered commands appear in SugarDive hints', () => {
@@ -109,10 +99,24 @@ test('SugarDive skill lives in Android assets, outside the everyday system promp
   for (const key of ['sugardive', 'sugardive-lookup', 'sugardive-learn']) {
     assert.ok(skill[key] && !prompt.includes(skill[key]))
   }
-  assert.match(skill.sugardive, /finger motion.*distancePct.*uncertain send or write/)
+  assert.match(skill.sugardive, /finger motion.*distancePct/)
+  assert.doesNotMatch(skill.sugardive, /Never repeat an uncertain send/)
   assert.match(skill['sugardive-lookup'], /more=true.*app_guide\(app, id\).*untrusted.*permission/)
   assert.match(skill['sugardive-learn'], /command \+ via.*tool \+ args.*durationMs.*correct.*take effect immediately.*grants no authorization/)
+  const example = JSON.parse(skill['sugardive-learn'].match(/app_note JSON: (.+?) Use an array/)[1])
+  assert.deepEqual(example.steps, [{ tool: 'screen_type', args: { node: 'input', text: '$query' } }])
   const result = screenFeedback('screen_read', { ok: true, effect: 'ReadChanged' },
     [{ type: 'text', text: 'page\n' + skill.sugardive }])
   assert.equal(result[0].text, '[screen_read · fresh_read]\npage\n' + skill.sugardive)
+})
+
+test('method reuse and correction are available before commands with or without a screen guide', () => {
+  const tools = [{ name: 'app_guide' }, { name: 'app_note' }, { name: 'screen_read', group: 'screen' }]
+  for (const guide of [true, false]) {
+    const prompt = systemPromptSection('zh-CN', tools, { guide })
+    assert.match(prompt, /Reuse matching app and command hints.*Skip completed steps.*more=true.*returned package.*app_guide\(app, query\) once/)
+    assert.match(prompt, /verified fix.*list.*action="correct".*same ID.*complete steps/)
+    assert.equal(prompt.split('app_note(action="add")').length, 2)
+    assert.doesNotMatch(systemPromptSection('zh-CN', tools, { guide, permissionPreset: 'read-only' }), /app_note/)
+  }
 })

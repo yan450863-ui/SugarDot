@@ -14,6 +14,10 @@ import android.os.PowerManager
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.Display
+import android.view.InputEvent
+import io.github.jackwener.dsh.core.capability.TextInput
+import android.view.KeyCharacterMap
+import android.hardware.input.InputManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -265,6 +269,54 @@ class ShellUserService : IShellService.Stub() {
 
     /** The keeper thread runs (guarded by [displays]). */
     private var keepingFocus = false
+    @Volatile private var editorUntil = 0L
+    private var editorDisplay = -1
+
+    // Never substitute untargeted input when the platform cannot enforce the UID.
+    @SuppressLint("PrivateApi")
+    override fun editorKeys(displayId: Int, pkg: String, text: String): Boolean = runCatching {
+        if (displayId <= 0 || !hasLocalIme(displayId) || !TextInput.simpleKeys(text)) return false
+        val top = allTasks().firstOrNull {
+            taskInfo.getField("displayId").getInt(it) == displayId && taskInfo.getField("isVisible").getBoolean(it)
+        } ?: return false
+        if ((taskInfo.getField("topActivity").get(top) as? ComponentName)?.packageName != pkg) return false
+        val uid = shellContext.packageManager.getPackageUid(pkg, 0)
+        if (uid < 0) return false
+        val keys = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) ?: return false
+        val manager = shellContext.getSystemService(InputManager::class.java) ?: return false
+        val setDisplay = InputEvent::class.java.getMethod("setDisplayId", Int::class.java)
+        val inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Int::class.java, Int::class.java)
+        keys.all { event ->
+            setDisplay.invoke(event, displayId)
+            inject.invoke(manager, event, 2, uid) == true
+        }
+    }.getOrDefault(false)
+
+    // The keeper restores focus even when the client dies during an input call.
+    @Synchronized override fun editorFocus(displayId: Int, acquire: Boolean): Boolean = runCatching {
+        if (acquire) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val flags = displayFlags(displayId)
+            if (displayId <= 0 || flags < 0 || editorUntil > now || !DisplayTiers.ownFocus(flags) ||
+                !hasLocalIme(displayId) || focusedDisplay() !in setOf(Display.DEFAULT_DISPLAY, displayId)) return false
+            val top = allTasks().firstOrNull { taskInfo.getField("displayId").getInt(it) == displayId && taskInfo.getField("isVisible").getBoolean(it) } ?: return false
+            editorDisplay = displayId
+            editorUntil = now + 3200
+            taskManager.javaClass.getMethod("setFocusedTask", Int::class.java).invoke(taskManager, taskInfo.getField("taskId").getInt(top))
+            val focused = focusedDisplay()
+            if (focused != displayId) {
+                editorUntil = 0
+                editorDisplay = -1
+            }
+            focused == displayId
+        } else {
+            if (editorDisplay != displayId) return false
+            editorUntil = 0
+            editorDisplay = -1
+            if (focusedDisplay() == displayId) focusMain()
+            true
+        }
+    }.onFailure { Log.w(TAG, "editor focus unavailable", it) }.getOrDefault(false)
 
     /** While an agent display with its own focus exists, keeps the user's screen the top focused display (see DisplayTiers.reclaimMainFocus). */
     private fun startFocusKeeper() {
@@ -278,7 +330,8 @@ class ShellUserService : IShellService.Stub() {
                 // A ROM without these task APIs for shell: stop (until the next display) instead of failing every poll.
                 // Did not take (nothing focusable on the main screen, e.g. under the keyguard): ask again later, not every poll.
                 val stuck = runCatching {
-                    DisplayTiers.reclaimMainFocus(focusedDisplay(), own, mainOn()) && run { focusMain(); focusedDisplay() in own }
+                    android.os.SystemClock.elapsedRealtime() >= editorUntil &&
+                        DisplayTiers.reclaimMainFocus(focusedDisplay(), own, mainOn()) && run { focusMain(); focusedDisplay() in own }
                 }.onFailure { Log.w(TAG, "focus keeper stopped", it) }
                 if (stuck.isFailure) { synchronized(displays) { keepingFocus = false }; return@Thread }
                 Thread.sleep(if (stuck.getOrDefault(false)) FOCUS_POLL_MS * 10 else FOCUS_POLL_MS)

@@ -9,16 +9,16 @@ import androidx.annotation.RequiresApi
 import io.github.jackwener.dsh.feature.settings.KeychainWindow
 import io.github.jackwener.dsh.service.DshAccessibilityService
 import io.github.jackwener.dsh.service.DshInputMethodService
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 
 /** One onStartInput, one captured connection. Never resolve a different connection during a write. */
 @RequiresApi(34)
 internal class BackgroundIme(
     val owner: Owner,
     private val info: EditorInfo,
-    private val method: String,
+    val method: String,
     private val active: () -> Boolean,
     private val read: (Int) -> SurroundingText?,
     private val select: (Int, Int) -> Unit,
@@ -26,46 +26,51 @@ internal class BackgroundIme(
 ) {
     data class Owner(val display: Int, val window: Int, val pkg: String)
 
-    /** null means no text dispatched. A dispatched but uncertain write must never select another path. */
+    fun matches(svc: DshAccessibilityService, target: Owner) = owner == target && active() && current(svc, method) === this &&
+        DshAccessibilityService.instance === svc && owner(svc, info) == target
+
+    private fun draft(): SurroundingText? = read(8192)?.takeIf {
+        it.offset == 0 && it.selectionStart in 0..it.text.length && it.selectionEnd in 0..it.text.length &&
+            it.text.length - it.selectionEnd < 8192
+    }
+
     suspend fun write(svc: DshAccessibilityService, target: Owner, text: String, append: Boolean,
-                      nativeBefore: String?, hint: String?, allowed: suspend (String?) -> Boolean): TextInput.Typed? {
-        if (owner != target || !ScreenDecision.ordinaryText(text) ||
-            hint != null && info.hintText?.toString()?.trim() != hint.trim()) return null
-        suspend fun valid(content: String? = nativeBefore): Boolean {
-            if (!allowed(content) || DshAccessibilityService.instance !== svc || owner(svc, info) != target) return false
-            currentCoroutineContext().ensureActive()
-            return active() && current(svc) === this
+                      original: String? = null, allowed: suspend () -> Boolean): TextInput.Typed? {
+        suspend fun connected() = allowed() && matches(svc, target)
+        if (!connected()) return null
+        // A new connection may not have its first surrounding text yet. Only repeat a read.
+        val range = draft() ?: run {
+            delay(100)
+            if (!connected()) return null
+            draft() ?: return null
         }
-        // Request more than the accepted length and require the start of the document.
-        fun draft() = read(512)?.takeIf { it.offset == 0 && it.text.length < 512 }
-        var dispatched = false
-        try {
-            if (!valid()) return null
-            val original = draft() ?: return null
-            val before = original.text.toString()
-            if (nativeBefore != null && before != nativeBefore) return null
-            val expected = if (append) before + text else text
-            if (!ScreenDecision.ordinaryText(expected)) return null
-            if (before == expected) return if (valid()) TextInput.Typed(method, before) else null
-            // Without a native target never erase an existing, unseen draft.
-            if (nativeBefore == null && !append && before.isNotEmpty()) return null
-            val start = if (append) before.length else 0
-            if (original.selectionStart != start || original.selectionEnd != before.length) {
-                if (!valid()) return null
-                select(start, before.length)
-                val selected = draft() ?: return null
-                if (selected.text.toString() != before || selected.selectionStart != start || selected.selectionEnd != before.length) return null
+        val before = range.text.toString()
+        if (original != null && original != before) return null
+        val expected = if (append) before + text else text
+        if (expected == before) return if (connected()) TextInput.Typed("unchanged", before) else null
+        val end = before.length
+        val start = if (append) end else 0
+        if (range.selectionStart != start || range.selectionEnd != end) {
+            if (!connected()) return null
+            select(start, end)
+            fun selected() = draft()?.let {
+                it.text.toString() == before && it.selectionStart == start && it.selectionEnd == end
+            } == true
+            if (!selected()) {
+                delay(80)
+                if (!connected() || !selected()) return null
             }
-            if (!valid()) return null
-            dispatched = true
-            commit(text)
-            val shown = draft()?.text?.toString()
-            return TextInput.Typed(method, shown?.takeIf { it == expected && valid(expected) })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: RuntimeException) {
-            return if (dispatched) TextInput.Typed(method, null) else null
         }
+        if (!connected()) return null
+        currentCoroutineContext().ensureActive()
+        commit(text)
+        // Only retry the read, never the write.
+        for (wait in listOf(0L, 45L, 90L, 160L, 300L)) {
+            if (wait > 0) delay(wait)
+            if (!connected()) break
+            if (draft()?.text?.toString() == expected && connected()) return TextInput.Typed(method, expected)
+        }
+        return TextInput.Typed(method, null)
     }
 
     companion object {
@@ -74,11 +79,18 @@ internal class BackgroundIme(
         fun sensitive(label: CharSequence?) = label != null &&
             (ScreenDecision.takeover(label.toString()) in listOf("login", "payment") || sensitiveField.containsMatchIn(label))
 
-        fun current(svc: DshAccessibilityService): BackgroundIme? =
-            DshInputMethodService.instance?.backgroundIme ?: svc.backgroundIme
+        fun current(svc: DshAccessibilityService, preferred: String? = null): BackgroundIme? {
+            val keyboard = DshInputMethodService.instance?.backgroundIme
+            val accessibility = svc.backgroundIme
+            return if (accessibility != null && preferred == accessibility.method &&
+                (keyboard == null || keyboard.owner == accessibility.owner)) accessibility else keyboard ?: accessibility
+        }
+
+        fun connected(svc: DshAccessibilityService, owner: Owner, preferred: String? = null) =
+            current(svc, preferred)?.takeIf { it.matches(svc, owner) }
 
         // EditorInfo has no display ID. At connection start and again before use, resolve its
-        // package to a single focused app window across displays. A hidden keyboard is OK.
+        // package to a single app window across displays. A hidden keyboard is OK.
         fun owner(svc: DshAccessibilityService, info: EditorInfo): Owner? {
             val pkg = info.packageName?.takeIf { it.isNotBlank() } ?: return null
             if (KeychainWindow.active || pkg == svc.packageName || pkg == "com.android.systemui" ||
@@ -95,9 +107,9 @@ internal class BackgroundIme(
                     if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                     val app = w.root?.packageName?.toString()
                     if (app == null && w.isFocused) return null
-                    if (display == Display.DEFAULT_DISPLAY && w.isFocused && app != null) mainKnown = true
+                    if (display == Display.DEFAULT_DISPLAY && app != null) mainKnown = true
                     if (app != pkg) continue
-                    if (display == Display.DEFAULT_DISPLAY || !w.isFocused || match != null) return null
+                    if (match != null) return null
                     match = Owner(display, w.id, pkg)
                 }
             }

@@ -101,3 +101,36 @@ test('no second model request without verified steps and an attempt id', async (
     assert.deepEqual(h.sent.map(s => s.method), ['experience/turn'])
   }
 })
+
+
+test('command hints use the active tools and send only the command head', async () => {
+  const handlers = new Map(), sent = []
+  const agent = { session: { id: 's' } }
+  const ctx = {
+    on: (name, fn) => handlers.set(name, fn),
+    tools: { get: (name, owner) => owner === agent && name === 'app_guide' ? { name } : undefined },
+    get: key => key === 'androidToolScope' ? { deferred: (name, owner) => owner === agent && name === 'app_note' } : undefined,
+  }
+  const bridge = { request: async (method, params) => { sent.push({ method, params }); return { hint: 'remembered' } } }
+  setupExperience(ctx, { bridge: () => bridge, rootOf: a => a.session.id })
+  const post = handlers.get('tools/post-execute')
+  const exec = { name: 'linux_exec', agent, arguments: { command: '  git log -- private.txt' } }
+  const answer = text('original')
+  const accept = async () => ({ kind: 'accept' })
+  const decision = await post(exec, answer, accept)
+  assert.deepEqual(sent, [{ method: 'experience/command', params: {
+    sessionId: 's', via: 'linux_exec', program: 'git', subcommand: 'log', guide: true, note: true,
+  } }])
+  assert.deepEqual(decision.content.map(c => c.text), ['original', 'remembered'])
+  assert.deepEqual(answer, text('original'))
+  for (const change of [{ name: 'app_note' }, { agent: {} }, { arguments: {} }, { signal: { aborted: true } }]) {
+    assert.deepEqual(await post({ ...exec, ...change }, answer, accept), await accept())
+  }
+  assert.deepEqual(await post(exec, { isError: true }, accept), await accept())
+  assert.deepEqual(await post(exec, answer, async () => ({ kind: 'block' })), { kind: 'block' })
+  assert.equal(sent.length, 1)
+  await post({ ...exec, arguments: { command: 'echo private' } }, answer, accept)
+  assert.equal(sent.at(-1).params.subcommand, '')
+  bridge.request = async () => { throw Error('offline') }
+  assert.deepEqual(await post(exec, answer, accept), await accept())
+})

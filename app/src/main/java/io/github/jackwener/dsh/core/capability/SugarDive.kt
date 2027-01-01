@@ -90,15 +90,24 @@ internal object SugarDive {
         a.packageName != null && a.packageName == b.packageName && a.windowId == b.windowId &&
             !a.systemUiChanged(b) && sameElements(a.elements, b.elements)
 
-    fun sameElements(a: List<UiElement>, b: List<UiElement>): Boolean {
+    // A selection may change checked state or draft text without moving any controls.
+    fun sameSelectionPage(a: Frame, b: Frame): Boolean =
+        a.packageName != null && a.packageName == b.packageName && a.windowId != null && a.windowId == b.windowId &&
+            !a.systemUiChanged(b) && sameElements(a.elements, b.elements, selecting = true)
+
+    fun sameElements(a: List<UiElement>, b: List<UiElement>, selecting: Boolean = false): Boolean {
         var j = 0
         for (e in a) {
             if (e.system) continue
             while (j < b.size && b[j].system) j++
             val other = b.getOrNull(j++) ?: return false
-            if (e.cls != other.cls || e.resId != other.resId || e.text != other.text ||
-                e.desc != other.desc || e.flags != other.flags || e.editable != other.editable ||
-                moved(e, other)) return false
+            if (e.cls != other.cls || e.resId != other.resId || e.desc != other.desc || e.editable != other.editable ||
+                moved(e, other) || (e.text != other.text && !(selecting && e.editable))) return false
+            if (e.flags != other.flags) {
+                if (!selecting) return false
+                val state = setOf("checked", "unchecked", "selected")
+                if (e.flags - state != other.flags - state) return false
+            }
         }
         while (j < b.size && b[j].system) j++
         return j == b.size

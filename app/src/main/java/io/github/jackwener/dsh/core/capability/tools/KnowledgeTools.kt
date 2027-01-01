@@ -59,7 +59,7 @@ internal class AppGuideTool(
     private val host: HostProfiles? = null,
     private val resolve: (String) -> String?,
 ) : Tool("app_guide", ToolGroup.Apps, Risk.read, false,
-    "Find enabled methods by task, tool, command or ID. Omit both for the guide. Resolve variables from current evidence. No execution or permission.", {
+    "Reuse matching hints first. Query by goal, tool or command before exploring. For more=true read the ID with its exact package. Omit both for the guide. No execution or permission.", {
         string("app", "Package/name, sugardot for general methods, or sugardot:host alone for measured main screen and calibration id.", required = true)
         string("query", "Task or operation, 2–80 characters. No personal data.")
         string("id", "Hint ID, e.g. n7")
@@ -92,9 +92,9 @@ internal class AppNoteTool(
     private val host: HostProfiles? = null,
     private val resolve: (String) -> String?,
 ) : Tool("app_note", ToolGroup.Apps, Risk.dangerous, false,
-    "Save a verified method for immediate reuse. Prefer concise steps, keep necessary detail. No personal data, live IDs, approvals or secrets. List before edits. Update, disable or delete only the requested ID.", {
+    "After verification add a new method once. For a proven fix, list then correct the same ID with complete steps. No private data, live IDs or secrets. Respect disabled entries. Update, disable or delete only the requested ID.", {
         string("action", "", required = true, enum = listOf("list", "add", "correct", "update", "disable", "delete"))
-        string("app", "Exact package, sugardot, or sugardot:host for verified visual calibration only (update/delete with id from app_guide).", required = true)
+        string("app", "Exact package for app steps, sugardot for commands and general tools, or sugardot:host for verified visual calibration only (update/delete with id from app_guide).", required = true)
         string("id", "Note ID or current display calibration id")
         int("dx", "Host only, visual correction in px, positive right")
         int("dy", "Host only, visual correction in px, positive down")
@@ -113,8 +113,9 @@ internal class AppNoteTool(
                 return@withContext ToolResult.error("not_authorized", "Calibration requires an active conversation with learning enabled.")
             return@withContext host?.update(args) ?: HostProfiles.unavailable()
         }
-        if (args.any { (key, value) -> if (key == "steps") value !is JsonArray
-            else (value as? JsonPrimitive)?.isString != true }) return@withContext invalid()
+        if ("steps" in args && args["steps"] !is JsonArray)
+            return@withContext ToolResult.error("invalid_args", "steps 需要对象数组，如 [{\"tap\":\"我的\"}]。")
+        if (args.any { (key, value) -> key != "steps" && (value as? JsonPrimitive)?.isString != true }) return@withContext invalid()
         val action = args.str("action") ?: return@withContext invalid()
         val app = args.str("app") ?: return@withContext invalid()
         val pkg = if (app == "sugardot") ownPackage ?: return@withContext invalid() else app
@@ -125,7 +126,9 @@ internal class AppNoteTool(
             "disable", "delete" -> setOf("action", "app", "id")
             else -> return@withContext invalid()
         }
-        if (args.keys.any { it !in fields } || !PACKAGE.matches(pkg)) return@withContext invalid()
+        if (args.keys.any { it !in fields }) return@withContext ToolResult.error("invalid_args",
+            "$action 仅支持 " + fields.joinToString())
+        if (!PACKAGE.matches(pkg)) return@withContext invalid()
         if (resolve(pkg) != pkg) return@withContext ToolResult.error("not_found", "No matching installed package.")
         val method = args["steps"] as? JsonArray
         val text = args.str("text") ?: args.str("goal")?.takeIf { method != null }

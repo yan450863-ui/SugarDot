@@ -15,16 +15,7 @@ import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Agent displays use a verified node write or a window-bound IME. Main display fallbacks require the same
- * focused editor and unchanged content:
- *  1. AccessibilityNodeInfo ACTION_SET_TEXT (verified);
- *  2. Android 13+: the accessibility service's own input connection (flagInputMethodEditor);
- *  3. DSH 输入法 ([DshInputMethodService]) when it is the current keyboard;
- *  4. Shizuku: `input text` for ASCII; otherwise switch to DSH 输入法 with `ime set`, commit, and
- *     switch back to the user's keyboard;
- *  5. clipboard + ACTION_PASTE, restoring the previous clip.
- */
+/** Prefer direct node actions. Only legacy global keyboard paths need an existing input focus. */
 @Singleton
 class TextInput @Inject constructor(@ApplicationContext private val context: Context, private val shizuku: DeviceShell) {
 
@@ -37,7 +28,8 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
      * fields fail a strict check), so we stop rather than type the text a second time.
      */
     suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean,
-                     displayId: Int = Display.DEFAULT_DISPLAY, allowIme: suspend () -> Boolean = { false }): Typed? {
+                     displayId: Int = Display.DEFAULT_DISPLAY, keys: (suspend (String) -> Boolean)? = null,
+                     preferred: String? = null, allowIme: suspend () -> Boolean = { false }): Typed? {
         if (target == null || target.isPassword) return null
         val main = displayId == Display.DEFAULT_DISPLAY
         val window = target.windowId
@@ -46,79 +38,88 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         if (append && before == null) return null
         val full = if (append) before.orEmpty() + text else text
         // Only use a focus-based fallback when the original field is still the actual input target.
-        fun valid(focused: Boolean, content: String? = before): Boolean {
+        fun valid(focused: Boolean): Boolean {
             if (DshAccessibilityService.instance !== svc || io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return false
-            if (!target.refresh() || target.isPassword || !target.isVisibleToUser || !target.isEnabled || !target.isEditable ||
-                target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != content) return false
+            if (!target.refresh() || target.isPassword || !target.isVisibleToUser || !target.isEnabled || !target.canWriteText ||
+                target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != before) return false
             val snap = svc.snapshot(displayId)
             if (snap.windowId != window || snap.packageName != pkg || target !in snap.nodes) return false
-            return !focused || target.isFocused && (if (main) svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                else snap.nodes.singleOrNull { it.isEditable && it.isFocused && it.windowId == window }) == target
+            return !focused || target.isFocused && svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) == target
         }
-        suspend fun result(method: String): Typed? {
+        suspend fun result(method: String): Typed {
             val shown = verify(target, full, before)
             val active = svc.snapshot(displayId)
             if (active.windowId != window || active.packageName != pkg || target !in active.nodes ||
                 DshAccessibilityService.instance !== svc) return Typed(method, null)
-            if (main && canFallback(before, full, shown)) return null
-            return Typed(method, shown)
+            return Typed(method, shown?.takeIf { it == full })
         }
 
         if (!valid(false)) return null
         if (before == full) return Typed("unchanged", before)
-        val accepted = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
-            })
-        if (accepted) result("set_text")?.let { return it }
-        if (!main) {
-            // Only an explicit rejection with unchanged content may fall back. Never click or send keys.
-            if (Build.VERSION.SDK_INT < 34 || before == null || !ScreenDecision.ordinaryText(text) || !allowIme() || !valid(false)) return null
-            val previous = if (target.isFocused) null else {
-                val old = BackgroundIme.current(svc)
-                if (!target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) return null
-                old
-            }
+        fun sameEditor(): Boolean {
+            val page = svc.snapshot(displayId)
+            return page.windowId == window && page.packageName == pkg && !target.isPassword &&
+                (page.inputTarget(context.packageName) as? InputTarget.Editor)?.node == target
+        }
+        suspend fun connectedWrite(wait: Boolean): Typed? {
+            if (Build.VERSION.SDK_INT < 34 || !allowIme() || !sameEditor()) return null
             val owner = BackgroundIme.Owner(displayId, window, pkg)
-            val ime = DiveWait(svc.diveSignals).until(350, 100, {
-                BackgroundIme.current(svc)?.takeIf { it !== previous && it.owner == owner }
-            }) { it != null } ?: return null
-            return ime.write(svc, owner, text, append, before, null) { content ->
-                allowIme() && valid(true, content)
-            }
+            fun connection() = BackgroundIme.connected(svc, owner, preferred)
+            val ime = if (wait) DiveWait(svc.diveSignals).until(350, 100, ::connection) { it != null } else connection()
+            return ime?.write(svc, owner, text, append, before) { allowIme() && sameEditor() }
         }
-
-        if (!target.isFocused) {
-            if (!valid(false)) return null
-            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            if (!valid(true) && valid(false)) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        suspend fun displayKeys(): Typed? {
+            if (main || keys == null || before != "" || !simpleKeys(text) || !allowIme() || !valid(false) || !sameEditor()) return null
+            return if (keys(pkg)) result("display_keys") else Typed("display_keys", null)
         }
+        val canPaste = main && target.actionList.any { it.id == AccessibilityNodeInfo.ACTION_PASTE }
+        suspend fun directPaste() = paste(target, full, before, { valid(false) }, ::result)
+        val preferPaste = canPaste && preferred == "paste"
+        when {
+            preferred == "a11y_ime" || preferred == "dsh_ime" -> connectedWrite(false)
+            preferred == "display_keys" -> displayKeys()
+            preferPaste -> directPaste()
+            else -> null
+        }?.let { return it }
+        if (preferred != null && !valid(false)) return null
+        val accepted = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
+        })
+        if (accepted) return result("set_text")
+        if (!valid(false) || !canFallback(before, full, shownText(target))) return Typed("set_text", null)
+        connectedWrite(true)?.let { return it }
+        if (!main) return displayKeys()
+        if (canPaste && !preferPaste) directPaste()?.let { return it }
         if (!valid(true)) return null
-        if (svc.commitViaA11yInput(text, replace = !append)) result("a11y_input")?.let { return it }
+        if (svc.commitViaA11yInput(text, replace = !append)) return result("a11y_input")
         if (DshInputMethodService.isCurrent(context) && valid(true) &&
-            DshInputMethodService.instance?.commit(text, replace = !append) == true) result("dsh_ime")?.let { return it }
+            DshInputMethodService.instance?.commit(text, replace = !append) == true) return result("dsh_ime")
 
         if (shizuku.available() && valid(true)) {
             if (text.all { it.code in 0x20..0x7e }) {
                 if (!append && !before.isNullOrEmpty() && !clear(target)) return null
                 if (!valid(true)) return null
-                val command = "input text " + shellQuote(text.replace(" ", "%s"))
-                val sent = shizuku.exec(command).code == 0
-                if (sent || !valid(true)) result("shell_input")?.let { return it }
-            } else if (viaImeSwitch(text, !append) { valid(true) }) result("shell_ime")?.let { return it }
+                val command = "input -d 0 text " + shellQuote(text.replace(" ", "%s"))
+                shizuku.exec(command)
+                return result("shell_input")
+            } else if (viaImeSwitch(text, !append) { valid(true) }) return result("shell_ime")
         }
 
-        if (valid(true)) {
-            if (!append && !before.isNullOrEmpty() && !clear(target)) return null
-            val cm = context.getSystemService(ClipboardManager::class.java)
-            val saved = runCatching { cm.primaryClip }.getOrNull()
-            cm.setPrimaryClip(ClipData.newPlainText("dsh", text))
-            try {
-                if (valid(true) && target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return result("paste")
-            } finally {
-                runCatching { if (saved != null) cm.setPrimaryClip(saved) else if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() }
-            }
+        return if (canPaste) null else paste(target, full, before, { valid(true) }, ::result)
+    }
+
+    private suspend fun paste(target: AccessibilityNodeInfo, full: String, before: String?, valid: () -> Boolean,
+                              result: suspend (String) -> Typed): Typed? {
+        if (!valid() || !before.isNullOrEmpty() && !clear(target)) return null
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        val saved = runCatching { cm.primaryClip }.getOrNull()
+        cm.setPrimaryClip(ClipData.newPlainText("dsh", full))
+        try {
+            if (valid() && target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return result("paste")
+            return if (valid()) null else Typed("paste", null)
+        } finally {
+            runCatching { if (saved != null) cm.setPrimaryClip(saved) else if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() }
         }
-        return null
     }
 
     private fun clear(n: AccessibilityNodeInfo): Boolean =
@@ -131,15 +132,18 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
     private suspend fun viaImeSwitch(text: String, replace: Boolean, valid: () -> Boolean): Boolean {
         val ours = DshInputMethodService.id(context)
         val previous = DshInputMethodService.currentId(context)
-        if (shizuku.exec("ime enable $ours && ime set $ours").code != 0) return false
+        if (previous == null || previous == ours) return false
         try {
+            if (shizuku.exec("ime enable $ours && ime set $ours").code != 0) return false
             repeat(20) {
-                DshInputMethodService.instance?.let { if (!valid()) return false; if (it.commit(text, replace)) return true }
+                DshInputMethodService.instance?.let { if (!valid()) return false; return it.commit(text, replace) }
                 delay(100)
             }
             return false
         } finally {
-            if (previous != null && previous != ours) shizuku.exec("ime set ${shellQuote(previous)}")
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                if (DshInputMethodService.isCurrent(context)) shizuku.exec("ime set ${shellQuote(previous)}")
+            }
         }
     }
 
@@ -159,10 +163,10 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
     private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     companion object {
+        internal fun simpleKeys(text: String) = text.length in 1..64 && text.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }
+
         internal fun canFallback(before: String?, expected: String, shown: String?) =
             before != null && shown == before && shown != expected
-
-        fun exactReadback(expected: String?, shown: String?) = expected != null && expected == shown
 
         fun deleteRange(text: String, start: Int, end: Int): Pair<String, Int>? {
             if (start !in 0..text.length || end !in 0..text.length) return null

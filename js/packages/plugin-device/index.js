@@ -159,12 +159,6 @@ async function toDshContent(ctx, exec, content) {
   return out
 }
 
-// Only structured Android codes can establish that a send was blocked before the tap.
-const chatPreflight = new Set([
-  'chat_title_unreadable', 'chat_recipient_mismatch', 'chat_draft_mismatch',
-  'chat_app_mismatch', 'chat_button_unavailable', 'chat_input_unavailable',
-])
-
 // Android measures visible changes, not the user's final outcome. Never infer status from UI text.
 const effects = new Map([
   ['Effective', 'page_changed'], ['NoEffect', 'no_visible_change'],
@@ -189,24 +183,22 @@ export function deviceFailure(result) {
     const text = block.text.trim()
     if (text && text !== message) lines.add(text)
   }
-  if (chatPreflight.has(code)) {
-    lines.add('Correct only the reported issue within the original request, then re-read the app, chat title, exact draft and native Send button. Never repeat an unchanged tap or bypass a check.')
-  } else if (code === 'chat_request_unclear') {
-    lines.add('Stop and ask the user for the missing details. Do not infer them from the screen.')
-  } else if (code === 'chat_sensitive' || code === 'chat_protected') {
-    lines.add('Stop. Do not retry, rewrite the message or bypass the safety check.')
-  } else if (['stale_target', 'ambiguous_target', 'target_missing', 'no_focus'].includes(code)) {
+  if (['stale_target', 'ambiguous_target', 'target_missing', 'no_focus'].includes(code)) {
     lines.add('No action applied. Inspect the current screen and correct the target or field before continuing.')
+  } else if (code === 'selection_stopped') {
+    lines.add('Check the draft or selected count before continuing. Never replay the batch or send on an uncertain result.')
+  } else if (['no_editor', 'ime_timeout', 'editor_unreadable'].includes(code)) {
+    lines.add('No text committed. Inspect the draft and text mode. Do not repeat the same input attempt.')
   } else if (code === 'route_stopped') {
     lines.add('Only the shortcut ended. Check where it left you and use individual controls. Never replay the route.')
   } else if (code === 'input_unconfirmed' || code === 'input_failed' || code === 'gesture_cancelled') {
     lines.add('Inspect the current state before another change. Do not repeat blindly.')
-  } else if (code === 'result_unknown' || code === 'chat_send_inactive') {
-    lines.add('Verify by reading only. Never resend.')
+  } else if (code === 'result_unknown') {
+    lines.add('Check the current screen for the result.')
   } else if (code === 'permission_missing') {
     lines.add('This tool needs an Android permission or system access. Follow the permission instructions in the app.')
   } else if (code === 'failed') {
-    lines.add('The app did not identify a specific cause. Report the original details. For an uncertain submission use read-only verification and never resend.')
+    lines.add('The app did not identify a specific cause. Report the original details.')
   }
   return Object.assign(new Error([...lines].join('\n')), { code })
 }
