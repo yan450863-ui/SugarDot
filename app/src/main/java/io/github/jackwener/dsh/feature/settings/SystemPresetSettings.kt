@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -13,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -48,7 +50,10 @@ internal fun SystemPresetSettings() {
     val kinds = listOf("project" to R.string.settings_preset_projects,
         "temporary" to R.string.temporary_chat_title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it })
+        Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it },
+            Modifier.align(Alignment.CenterHorizontally)
+                .widthIn(max = 248.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).fillMaxWidth(),
+            compact = true)
         kinds.forEachIndexed { index, (kind, title) ->
             key(kind) { PresetEditor(kind, stringResource(title), selected == index) }
         }

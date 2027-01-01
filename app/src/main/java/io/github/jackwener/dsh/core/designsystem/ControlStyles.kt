@@ -31,8 +31,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import io.github.jackwener.dsh.R
 
@@ -101,21 +101,34 @@ internal fun ChoiceStrip(
     val valid = selected in labels.indices
     val index = selected.coerceIn(labels.indices)
     val count = labels.size
-    val style = if (compact || count > 3) DshType.xs13 else if (tabs) DshType.base16m else DshType.s14
+    val base = if (compact || count > 3) DshType.xs13 else if (tabs) DshType.base16m else DshType.s14
     val connected = !tabs && weights == null && valid && count > 1
     val drag = remember { mutableStateOf<Float?>(null) }
     var pixels by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    // Leave long translations, badges and explicitly weighted controls their requested space.
+    val pad = if (tabs) 0.dp else 3.dp
+    val inner = with(density) { (pixels - 2 * pad.toPx()).coerceAtLeast(0f) }
+    val slot = inner / count
+    val pair = artwork == ChoiceArtwork.Reply
+    val side = when { pair -> 4.dp; compact -> 3.dp; else -> 6.dp }
+    val plain = showLabels && icon == null && labels.indices.none { badge(it) != null }
+    val longest = if (plain && connected) {
+        val measurer = rememberTextMeasurer()
+        remember(measurer, labels, base) {
+            labels.maxOf { measurer.measure(it, base, softWrap = false).size.width }
+        }
+    } else 0
+    val needed = longest + with(density) { 2 * side.toPx() }
+    val style = if (slot > 0 && longest > 0 && needed > slot && !pair)
+        (if (base == DshType.xs13) DshType.xxs12 else DshType.xs13) else base
+    // Keep each label at the centre of its original slot. At either end of travel
+    // the closest moving edge can encroach by extra * (inner - slot).
     val extra = when {
         !connected -> 0f
-        artwork != null -> .30f
-        icon != null || labels.indices.any { badge(it) != null } -> 0f
-        else -> {
-            val needed = with(density) { style.fontSize.toPx() * labels.maxOf { it.length } + 12.dp.toPx() }
-            val available = pixels.toFloat() / count
-            if (available <= needed) 0f else minOf(.30f / (count - 1), 1f - needed / available)
-        }
+        artwork == ChoiceArtwork.DayNight -> .30f
+        !plain || slot <= needed -> 0f
+        pair -> minOf(.30f, 1f - needed / slot)
+        else -> minOf(.30f / (count - 1), (slot - needed - .06f * longest).coerceAtLeast(0f) / (2 * (inner - slot)))
     }
     val rest = (1f - extra) / count
     val position = drag.value ?: index.toFloat()
@@ -145,13 +158,13 @@ internal fun ChoiceStrip(
     val face = if (c.isDark) Color(0xFF344156) else Color.White
     val interact = labels.indices.any(enabled)
     var replay by remember { mutableIntStateOf(0) }
-    val pad = if (tabs) 0.dp else 3.dp
     Row(modifier.height(IntrinsicSize.Min).graphicsLayer { alpha = if (interact) 1f else .58f }
         .selectableGroup().onSizeChanged { pixels = it.width }
         .then(if (connected && interact) Modifier.slideChoice(index, count, rest, drag, enabled, onSelect) else Modifier)
         .drawWithCache {
             val inset = pad.toPx()
             val bar = 3.dp.toPx()
+            val top = if (artwork == null) 6.dp.toPx() else inset
             val area = size.width - 2 * inset
             val cell = area * fraction
             val x = inset + choiceLeft(start, fraction, layoutDirection) * area
@@ -162,12 +175,12 @@ internal fun ChoiceStrip(
                         drawRoundRect(c.selectionAccent, Offset(x + (cell-w)/2, size.height-bar), Size(w,bar), CornerRadius(bar/2))
                     }
                 } else {
-                    drawRoundRect(track, Offset(0f,inset), Size(size.width, size.height-2*inset), CornerRadius(15.dp.toPx()))
+                    drawRoundRect(track, Offset(0f,top), Size(size.width, size.height-2*top), CornerRadius(15.dp.toPx()))
                     if (valid) {
-                        val box = Size(cell, size.height-4*inset)
+                        val box = Size(cell, size.height-2*(top+inset))
                         val corner = CornerRadius(12.dp.toPx())
-                        drawRoundRect(Color(0x10192D52), Offset(x, 2*inset + 1.dp.toPx()), box, corner)
-                        drawRoundRect(face, Offset(x, 2*inset), box, corner)
+                        drawRoundRect(Color(0x10192D52), Offset(x, top+inset + 1.dp.toPx()), box, corner)
+                        drawRoundRect(face, Offset(x, top+inset), box, corner)
                     }
                 }
             }
@@ -180,11 +193,9 @@ internal fun ChoiceStrip(
             val share = if (valid) shares[i] else 0f
             val color = if (canSelect) lerp(c.labelSecondary, c.selectionAccent, share)
                 else c.labelSecondary.copy(alpha = .65f)
-            val pair = artwork == ChoiceArtwork.Reply
             val weight = if (connected) rest + extra * share else widths[i] / total
-            // Keep text anchored while the touch areas trade width. Numbers move only slightly.
-            val drift = if (pair || !showLabels || extra == 0f) 0f else
-                extra * (.5f - prior - share/2f) * .65f
+            val drift = if (pair || !showLabels) 0f else
+                inner * extra * ((i + .5f) / count - prior - share / 2f)
             prior += share
             val align = if (!pair) Alignment.CenterHorizontally else if (i == 0) Alignment.Start else Alignment.End
             Row(Modifier.weight(weight).fillMaxHeight().heightIn(min = 48.dp)
@@ -194,19 +205,19 @@ internal fun ChoiceStrip(
                     if (selectedHere && artwork != null) replay++
                     onSelect(i)
                 })
-                .padding(horizontal = when { pair -> 4.dp; compact -> 3.dp; else -> 6.dp }, vertical = 6.dp)
+                .padding(horizontal = side, vertical = if (tabs || artwork != null) 6.dp else 10.dp)
                 .then(if (pair) Modifier.wrapContentWidth(align, unbounded = true) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp, align)) {
-                val scale = if (tabs) 1f else .92f + .14f * share
+                val scale = if (tabs) 1f else .92f + (if (extra > 0f) .14f else .08f) * share
                 if (artwork != null && (!pair || i == 1))
                     ChoiceGlyph(artwork, i, color, share, selectedHere, motion, replay)
                 if (icon != null) icon(i, color)
                 if (showLabels) Text(label, Modifier.then(if (pair) Modifier else Modifier.weight(1f, fill = false))
-                    .offset { IntOffset((pixels * drift).roundToInt(), 0) }
+                    .offset { IntOffset(drift.roundToInt(), 0) }
                     .graphicsLayer { scaleX = scale; scaleY = scale }, style = style,
                     fontWeight = if (selectedHere && tabs) FontWeight.SemiBold else FontWeight.Normal,
-                    color = color, textAlign = TextAlign.Center, maxLines = if (pair) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    color = color, textAlign = TextAlign.Center)
                 if (pair && i == 0) ChoiceGlyph(ChoiceArtwork.Reply, i, color, share, selectedHere, motion, replay)
                 badge(i)?.let { count ->
                     Text(count, Modifier.background(if (selectedHere && tabs) c.selectionAccent else c.selectedFill, CircleShape)

@@ -510,7 +510,8 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
         home -> Modifier.homeClick(.978f, onClick = click)
         else -> Modifier.pressable(click, Radius.md)
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = if (home) 58.dp else 52.dp).then(action)
+    val backdrop = if (icon == R.drawable.sugar_palette) Modifier.themeLandscape(c, LocalMotion.current) else Modifier
+    Row(Modifier.fillMaxWidth().heightIn(min = if (home) 58.dp else 52.dp).then(action).then(backdrop)
         .padding(horizontal = 12.dp, vertical = if (click == null) 2.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
