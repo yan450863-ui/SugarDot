@@ -502,16 +502,21 @@ fun MenuDivider() = Box(Modifier.padding(vertical = 4.dp, horizontal = 8.dp).fil
 
 // ---- dialogs ----------------------------------------------------------------------------------
 
+@Composable
+internal fun DDialogWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        FeedbackHost(newWindow = true, content = content)
+    }
+}
+
 /** Shared frame for centered dialogs, including settings pickers. */
 @Composable
 internal fun DDialogFrame(onDismiss: () -> Unit, maxWidth: Dp = 420.dp, content: @Composable ColumnScope.() -> Unit) {
     val c = Dsh.colors
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        FeedbackHost(newWindow = true) {
-            Column(Modifier.padding(24.dp).widthIn(max = maxWidth).fillMaxWidth()
-                .elevated(Radius.panel, c.borderL4, 12.dp).clip(Radius.panel).background(c.bgLayer2),
-                content = content)
-        }
+    DDialogWindow(onDismiss) {
+        Column(Modifier.padding(24.dp).widthIn(max = maxWidth).fillMaxWidth()
+            .elevated(Radius.panel, c.borderL4, 12.dp).clip(Radius.panel).background(c.bgLayer2),
+            content = content)
     }
 }
 

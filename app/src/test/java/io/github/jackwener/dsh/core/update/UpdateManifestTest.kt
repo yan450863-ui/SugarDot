@@ -43,10 +43,11 @@ class UpdateManifestTest {
     @Test fun notesIncludeOnlyUninstalledVersions() {
         val m = UpdateManifest.parse(manifest(extra = ""","earlierChanges":[
             {"versionCode":20,"versionName":"0.3.2","notes":{"en":"Already installed"}},
-            {"versionCode":21,"versionName":"0.3.3","notes":{"en":"Skipped version"}},
+            {"versionCode":21,"versionName":"0.3.3","publishedAt":"2026-12-30","notes":{"en":"Skipped version"}},
             {"versionCode":23,"versionName":"0.3.5","notes":{"en":"Future version"}}
         ]"""))
         assertEquals(listOf("0.3.4" to "中文说明", "0.3.3" to "Skipped version"), m.changesSince(20, "zh"))
+        assertEquals("2026-12-30", m.earlierChanges.single { it.versionCode == 21L }.publishedAt)
         assertEquals(listOf("0.3.4" to "English notes"), m.changesSince(21, "en"))
         assertTrue(m.changesSince(22, "zh").isEmpty())
     }

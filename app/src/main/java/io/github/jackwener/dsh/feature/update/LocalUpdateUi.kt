@@ -5,15 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -72,7 +67,6 @@ internal fun LocalUpdateSettingsRow(updater: AppUpdater) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LocalUpdateHost(updater: AppUpdater) {
     val context = LocalContext.current
@@ -83,38 +77,40 @@ internal fun LocalUpdateHost(updater: AppUpdater) {
     }
     val current = state
     if (!prompt || current == LocalUpdateState.Idle) return
-    val title = when (current) {
-        is LocalUpdateState.Ready -> stringResource(R.string.upd_local_ready, current.versionName)
-        is LocalUpdateState.Failed -> stringResource(R.string.upd_failed_title)
-        else -> stringResource(R.string.upd_local_title)
+    val ready = current as? LocalUpdateState.Ready
+    val version = when (current) {
+        is LocalUpdateState.Ready -> current.versionName
+        is LocalUpdateState.AwaitingPermission -> current.versionName
+        is LocalUpdateState.Installing -> current.versionName
+        else -> null
     }
-    DDialog(updater::hideLocalPrompt, title, buttons = {
-        if (current is LocalUpdateState.Ready) {
-            val feedback = rememberFeedback()
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DButton(stringResource(R.string.cancel), updater::discardLocalApk, variant = BtnVariant.Outline)
-                DButton(stringResource(R.string.upd_install), onClick = {
-                    if (updater.agentBusy()) feedback.show(context.getString(R.string.upd_local_wait_task), error = true)
-                    else context.findActivity()?.let { activity -> updater.installLocal(activity) { permission.launch(it) } }
-                })
-            }
-        } else {
-            val close = if (current is LocalUpdateState.Failed) updater::discardLocalApk else updater::hideLocalPrompt
+    val text = when (current) {
+        LocalUpdateState.Idle -> return
+        LocalUpdateState.Reading -> stringResource(R.string.upd_verifying)
+        is LocalUpdateState.AwaitingPermission -> stringResource(R.string.upd_awaiting)
+        is LocalUpdateState.Installing -> stringResource(R.string.upd_installing)
+        is LocalUpdateState.Ready -> stringResource(if (current.cancelled) R.string.upd_install_cancelled else R.string.upd_verified_message)
+        is LocalUpdateState.Failed -> localFailureText(context, current.failure)
+    }
+    val close = if (current is LocalUpdateState.Failed) updater::discardLocalApk else updater::hideLocalPrompt
+    if (version == null) {
+        DDialog(updater::hideLocalPrompt, stringResource(if (current is LocalUpdateState.Failed)
+            R.string.upd_failed_title else R.string.upd_local_title), buttons = {
             DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline)
+        }) {
+            Text(text, style = DshType.s14, color = if (current is LocalUpdateState.Failed) Dsh.colors.error else Dsh.colors.labelSecondary)
         }
-    }) {
-        val text = when (current) {
-            LocalUpdateState.Idle -> ""
-            LocalUpdateState.Reading -> stringResource(R.string.upd_verifying)
-            is LocalUpdateState.AwaitingPermission -> stringResource(R.string.upd_awaiting)
-            is LocalUpdateState.Installing -> stringResource(R.string.upd_installing)
-            is LocalUpdateState.Ready -> stringResource(if (current.cancelled) R.string.upd_install_cancelled else R.string.upd_local_ready_body)
-            is LocalUpdateState.Failed -> localFailureText(context, current.failure)
-        }
-        val colors = Dsh.colors
-        Text(text, style = DshType.s14, color = if (current is LocalUpdateState.Failed) colors.error else colors.labelSecondary)
+        return
     }
+    val feedback = rememberFeedback()
+    val install = UpdateAction(stringResource(R.string.upd_install)) {
+        if (updater.agentBusy()) feedback.show(context.getString(R.string.upd_local_wait_task), error = true)
+        else context.findActivity()?.let { activity -> updater.installLocal(activity) { permission.launch(it) } }
+    }
+    UpdatePanel(updater::hideLocalPrompt, version,
+        primary = if (ready != null) install else UpdateAction(stringResource(R.string.close), close),
+        secondary = if (ready != null) UpdateAction(stringResource(R.string.cancel), updater::discardLocalApk) else null,
+        bytes = remember(version) { updater.localApkSize }, phase = current::class) { UpdateMessage(text, it) }
 }
 
 internal fun localFailureText(context: Context, failure: LocalUpdateFailure): String = when (failure) {

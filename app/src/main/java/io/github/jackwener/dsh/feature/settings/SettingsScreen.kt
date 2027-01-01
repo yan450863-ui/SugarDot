@@ -143,7 +143,6 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     OptimizationFeedback(R.string.optimization_feedback, R.drawable.dsw_edit_outline),
     GitHubLogin(R.string.settings_github_login, R.drawable.dsw_globe_outline),
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
-    ReleaseHistory(R.string.release_history_title, R.drawable.dsw_flat_list_outline),
     NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_inspect_outline),
     ExportFolders(R.string.app_authorization_storage, R.drawable.dsw_data_outline),
     MultiApp(R.string.multi_app_title, R.drawable.dsw_share_outline),
@@ -303,16 +302,13 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                     vm = vm, onTop = onTop,
                     openGuide = { open(SectionRoute(SettingsSection.GettingStarted)) },
                     openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) },
-                    openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
                     openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
                     openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
                 SettingsSection.GettingStarted -> GettingStartedSection { open(SectionRoute(it)) }
                 SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection(
                     openGitHubLogin = { open(SectionRoute(SettingsSection.GitHubLogin)) }, onTop = onTop)
                 SettingsSection.GitHubLogin -> GitHubLoginSection()
-                SettingsSection.AppUpdate -> AppUpdateSection(vm,
-                    openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
-                SettingsSection.ReleaseHistory -> ReleaseHistorySection()
+                SettingsSection.AppUpdate -> AppUpdateSection(vm)
                 SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
                 SettingsSection.ExportFolders -> SettingsCard { io.github.jackwener.dsh.feature.sessiondetails.AgentExportPermissionRows() }
                 SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
@@ -488,7 +484,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         ),
     )
     if (query.isNotBlank()) {
-        SettingsResults(query, groups, settings, open) { folderTab = it }
+        SettingsResults(query, groups, settings, open, vm.updater::showHistory) { folderTab = it }
         return
     }
     RuntimeCard(home, installed, vm)
@@ -994,13 +990,13 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
 }
 
 @Composable
-private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
+private fun AppUpdateSection(vm: SettingsViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     SettingsCard {
-        SettingsRow(stringResource(R.string.version, BuildConfig.VERSION_NAME), divider = false)
+        SettingsLink(stringResource(R.string.version, BuildConfig.VERSION_NAME), divider = false, onClick = vm.updater::showHistory)
         io.github.jackwener.dsh.feature.update.UpdateSettingsRows(vm.updater, settings.autoUpdateCheck,
             settings.patchUpdateReminder, vm::setAutoUpdateCheck, vm::setPatchUpdateReminder)
-        SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = openHistory)
+        SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = vm.updater::showHistory)
     }
 }
 
@@ -1016,7 +1012,7 @@ private fun projectLink(): () -> Unit {
 }
 
 @Composable
-private fun AboutSection(vm: SettingsViewModel, onTop: Boolean, openGuide: () -> Unit, openUpdate: () -> Unit, openHistory: () -> Unit,
+private fun AboutSection(vm: SettingsViewModel, onTop: Boolean, openGuide: () -> Unit, openUpdate: () -> Unit,
                          openNetwork: () -> Unit, openFeedback: () -> Unit) {
     var showDiagnostics by remember(onTop) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1031,7 +1027,7 @@ private fun AboutSection(vm: SettingsViewModel, onTop: Boolean, openGuide: () ->
         }
         SettingsCard {
             SettingsLink(stringResource(R.string.upd_app_title), icon = R.drawable.dsw_download_outline, divider = false, onClick = openUpdate)
-            SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = openHistory)
+            SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = vm.updater::showHistory)
         }
         SettingsCard {
             SettingsLink(stringResource(R.string.getting_started), icon = SettingsSection.GettingStarted.icon, divider = false, onClick = openGuide)
