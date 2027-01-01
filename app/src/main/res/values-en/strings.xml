@@ -91,7 +91,6 @@
     <string name="effort_default">Default</string>
     <string name="effort_default_desc">No level set: the model\'s own default</string>
     <string name="effort_is_default">The model\'s default level</string>
-    <string name="model_applies_next">Applies from the current run\'s next step</string>
     <string name="model_this_session">Changes this conversation only; the default for new ones is in Settings → Model services</string>
     <string name="session_model_gone">This conversation\'s model %1$s is no longer available; the next message uses the default, %2$s</string>
     <string name="err_session_model">This conversation\'s model %1$s is unavailable: %2$s</string>

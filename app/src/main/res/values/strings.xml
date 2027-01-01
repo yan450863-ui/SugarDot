@@ -94,7 +94,6 @@
     <string name="effort_default">默认</string>
     <string name="effort_default_desc">不指定档位，按模型自己的默认设置</string>
     <string name="effort_is_default">模型的默认档位</string>
-    <string name="model_applies_next">将从当前任务的下一步开始使用</string>
     <string name="model_this_session">只改当前会话；新会话的默认值在 设置 → 模型服务</string>
     <string name="session_model_gone">此会话原用的模型 %1$s 已不可用，下一条消息将改用默认模型 %2$s</string>
     <string name="err_session_model">此会话的模型 %1$s 不可用：%2$s</string>

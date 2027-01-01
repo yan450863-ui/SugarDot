@@ -509,7 +509,7 @@ fun Composer(
                     }
                     if (deepseek.isEmpty() && shown.isEmpty()) MenuItem(stringResource(R.string.search_models_none), {}, enabled = false)
                     // #53: the chip is this conversation's; the default lives in 设置 → 模型服务.
-                    Text(stringResource(if (modelChangePending) R.string.model_applies_next else R.string.model_this_session), Modifier.padding(8.dp).widthIn(max = 240.dp),
+                    if (!modelChangePending) Text(stringResource(R.string.model_this_session), Modifier.padding(8.dp).widthIn(max = 240.dp),
                         style = DshType.xxs12, color = c.labelCaption)
                 }
             }

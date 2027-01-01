@@ -642,7 +642,6 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
     if (pickerOpen) {
         val current by vm.model.collectAsStateWithLifecycle()
         val nativeAvailable by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
-        val modelPending by vm.modelChangePending.collectAsStateWithLifecycle()
         ModelPickerBackdrop(composerOutsideTap, onEdit = returnToEditor, onDismiss = closeModelPicker)
         val remote by vm.remote.collectAsStateWithLifecycle()
         val connection = remote?.state as? RemoteState.Connected
@@ -653,7 +652,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
                     closeModelPicker) { if (modelPicker.reservedHeightPx > 0) returnToEditor() else closeModelPicker() }
             } else LaunchedEffect(Unit) { closeModelPicker() }
         } else SugarModelPicker(
-            current, vm.fastRoute(currentId), settings, pickerHeight, nativeAvailable, modelPending,
+            current, vm.fastRoute(currentId), settings, pickerHeight, nativeAvailable,
             onManage = { closeModelPicker(); onSettings("Model") },
             onConfirm = { provider, model, effort, effortChanged, fast ->
                 vm.confirmModelSelection(currentId, provider, model, effort, effortChanged, fast)

@@ -175,7 +175,6 @@ internal fun SugarModelPicker(
     settings: Settings,
     height: Dp,
     nativeAvailable: Boolean,
-    modelPending: Boolean,
     onManage: () -> Unit,
     onConfirm: (String, String, String?, Boolean, Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -196,7 +195,7 @@ internal fun SugarModelPicker(
     }
     val initial = current.selection
     SugarPickerContent(routes, ModelDraft(initial.provider, initial.model, initial.reasoningOverride ?: initial.effort),
-        height, onConfirm, modifier, onManage = onManage, modelPending = modelPending, fastRoute = fastRoute)
+        height, onConfirm, modifier, onManage = onManage, fastRoute = fastRoute)
 }
 
 /** One keyboard dock and one set of controls. A route carries only the capabilities of its source. */
@@ -206,7 +205,7 @@ internal fun SugarPickerContent(
     routes: List<ModelRoute>, initial: ModelDraft, height: Dp,
     onConfirm: (String, String, String?, Boolean, Boolean) -> Unit,
     modifier: Modifier = Modifier, onManage: (() -> Unit)? = null,
-    onDismiss: () -> Unit = {}, modelPending: Boolean = false,
+    onDismiss: () -> Unit = {},
     fastRoute: Pair<String, String>? = null,
 ) {
     val colors = Dsh.colors
@@ -377,8 +376,6 @@ internal fun SugarPickerContent(
                 }
             }
 
-            if (modelPending) Text(stringResource(R.string.model_applies_next), color = colors.labelSecondary,
-                style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (onManage != null && validDraft?.id == BETA_PROVIDER) {
                 Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
                     Text(stringResource(R.string.beta_effort), color = colors.labelSecondary, style = DshType.xs13m)
