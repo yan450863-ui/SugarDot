@@ -36,11 +36,14 @@ class RepositoryAccess @Inject constructor(
         secrets::forgetRepositoryGrant, api::renew, api::webRenew)
     private val changed = grants.revision
     val revision = changed
-    internal class OpenRequest(val sessionId: String) {
+    internal class OpenRequest(val sessionId: String, val returned: CompletableDeferred<Unit>? = null) {
         val accepted = CompletableDeferred<Boolean>()
     }
     private val requests = MutableSharedFlow<OpenRequest>(extraBufferCapacity = 1)
     internal val openKeychain = requests.asSharedFlow()
+    private suspend fun open(request: OpenRequest): Boolean = try {
+        withTimeoutOrNull(2_000L) { requests.emit(request); request.accepted.await() } == true
+    } finally { request.accepted.cancel() }
     private val uploading = Mutex()
     private val lifetime = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val closed = MutableStateFlow(0L)
@@ -198,11 +201,7 @@ class RepositoryAccess @Inject constructor(
                     return@withContext ToolResult.error("cancelled", "Cancelled. Do not retry.")
                 if (changed.value != rev) throw RepositorySessions.Changed()
                 val before = closed.value
-                val request = OpenRequest(call.sessionId)
-                val opened = try {
-                    withTimeoutOrNull(2_000L) { requests.emit(request); request.accepted.await() }
-                } finally { request.accepted.cancel() }
-                if (opened != true || !active()) return@withContext expired()
+                if (!open(OpenRequest(call.sessionId)) || !active()) return@withContext expired()
                 val next = call.waitFor("GitHub") {
                     withTimeoutOrNull(600_000L) {
                         combine(changed, closed) { version, exits -> version to exits }
@@ -227,7 +226,7 @@ class RepositoryAccess @Inject constructor(
         catch (e: GitHubFeedbackApi.Rejected) {
             if (e.status == 401) { account?.let { grants.rejected(rev, it) }; expired() }
             else if (e.status in setOf(403, 404)) ToolResult.error("check_access", "GitHub HTTP " + e.status +
-                ". Check repo/path, rate limit and Settings > Accounts > GitHub > Manage repository access. Select the private repo and approve updated permissions. Verify any writes before retrying.")
+                ". Check the repository name, access or rate limits. [Manage repository access]($MANAGE_REPOS). Verify any writes before retrying.")
             else if (e.status == 409 || e.status == 422) ToolResult.error("check_repository", "Check empty repository, conflicting refs, rules or existing PR. Read back before retrying.")
             else ToolResult.error("github_unavailable", "GitHub HTTP ${e.status}. Check repository access or rate limits. Do not assume logout.")
         } catch (_: Exception) { ToolResult.error("unknown", "Unable to verify GitHub access. Do not retry automatically.") }
@@ -245,8 +244,30 @@ class RepositoryAccess @Inject constructor(
         }, timeoutMs = 840_000L) {
         override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
             if (!RepositoryApi.validQuery(args)) return ToolResult.error("invalid_args", "Check action, owner/repo, page or tag.")
-            return access(call, args.str("repo") ?: "GitHub", args.str("action") != "status") { account, _ ->
-                ToolResult.text(repositories.read(account.access, args).toString())
+            val repo = args.str("repo")
+            return access(call, repo ?: "GitHub", args.str("action") != "status") { account, current ->
+                suspend fun read() = ToolResult.text(repositories.read(account.access, args).toString())
+                try { read() } catch (failure: GitHubFeedbackApi.Rejected) {
+                    if (repo == null || failure.status !in setOf(403, 404) || grants.status().first != State.Saved ||
+                        !current()) throw failure
+                    if (args.str("action") != "repo") {
+                        try {
+                            repositories.read(account.access, buildJsonObject { put("action", "repo"); put("repo", repo) })
+                            return@access ToolResult.error("check_repository", "Repository accessible. Check the requested item or permission.")
+                        } catch (e: GitHubFeedbackApi.Rejected) { if (e.status !in setOf(403, 404)) throw e }
+                    }
+                    if (!current()) throw RepositorySessions.Changed()
+                    if (!ask(call, "GitHub · $repo", R.string.conn_repos, context.getString(R.string.conn_repo_hint)))
+                        return@access ToolResult.error("cancelled", "Cancelled. Do not retry.")
+                    val returned = CompletableDeferred<Unit>()
+                    val back = call.waitFor("GitHub") {
+                        current() && open(OpenRequest(call.sessionId, returned)) &&
+                            withTimeoutOrNull(300_000L) { returned.await() } != null
+                    }
+                    if (!back) throw failure
+                    if (!current()) throw RepositorySessions.Changed()
+                    read()
+                }
             }
         }
     }
@@ -366,6 +387,7 @@ class RepositoryAccess @Inject constructor(
     })
 
     companion object {
+        internal const val MANAGE_REPOS = "https://jian.sugardot.top/auth/github/install"
         internal fun parseCommand(value: String): JsonObject? {
             if (value.length > 360 || value.any { it.isISOControl() }) return null
             val parts = value.split(' ')

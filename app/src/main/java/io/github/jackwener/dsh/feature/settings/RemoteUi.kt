@@ -75,7 +75,6 @@ import io.github.jackwener.dsh.core.remote.WebInvite
 import io.github.jackwener.dsh.core.remote.RemoteKind
 import io.github.jackwener.dsh.core.remote.RemotePairing
 import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CancellationException
 import io.github.jackwener.dsh.core.remote.RemoteSecrets
 import io.github.jackwener.dsh.core.remote.RemoteState
@@ -125,7 +124,8 @@ class RemoteViewModel @Inject constructor(
         val existing = store.all().firstOrNull(code::matches)
         val (paired, secrets) = code.exchange(existing?.id ?: newId(), existing, existing?.let { store.secret(it, RemoteHost.Secret.Password) })
         val prior = if (paired.deviceGroup.isNotBlank()) known ?: existing else existing
-        val host = paired.copy(coopTrusted = prior?.coopTrusted ?: trustNew, coopIdentity = prior?.peerIdentity.orEmpty())
+        val host = paired.copy(coopTrusted = prior?.coopTrusted ?: trustNew, coopIdentity = prior?.peerIdentity.orEmpty(),
+            relayEnabled = existing?.relayEnabled ?: prior?.relayEnabled ?: paired.relayEnabled)
         if (host == existing && secrets.password == null && secrets.relay == null) return host.id
         if (existing != null) {
             if (existing.filesOnly) remotes.lanFiles.forgetHost(existing.id) else sessions.stopRemote(existing.id)
@@ -305,11 +305,17 @@ internal fun ConnectComputer(
     onSwitch: (String) -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val feedback = rememberFeedback()
     val close = { open = false; onClose() }
     SettingsRow(stringResource(R.string.remote_connect_computer), stringResource(R.string.remote_intro),
         divider = false, onClick = { open = true }, leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) })
-    if (open || registering) DDialog(close, stringResource(if (registering) R.string.device_register else R.string.remote_connect_computer), buttons = {
+    if (open || registering) ConnectComputerDialog(vm, registering, close, ssh, onSwitch)
+}
+
+@Composable
+private fun ConnectComputerDialog(vm: RemoteViewModel, registering: Boolean, close: () -> Unit,
+    ssh: () -> Unit = {}, onSwitch: (String) -> Unit = {}) {
+    val feedback = rememberFeedback()
+    DDialog(close, stringResource(if (registering) R.string.device_register else R.string.remote_connect_computer), buttons = {
         DButton(stringResource(R.string.close), close, variant = BtnVariant.Ghost)
     }) {
         if (registering) Text(stringResource(R.string.device_register_hint), style = DshType.xs13)
@@ -426,8 +432,7 @@ private fun PairDesktopRow(
             }
         }, onClick = if (pairing != null) null else ({
             error = null
-            scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false)
-                .setBarcodeImageEnabled(false).setOrientationLocked(false).setPrompt(context.getString(R.string.remote_scan_prompt)))
+            scan.launch(qrScanOptions(context.getString(if (registering) R.string.device_register else R.string.remote_scan_prompt)))
         }))
     if (!registering) SettingsRow(stringResource(R.string.remote_web_paste), stringResource(R.string.remote_web_link_hint),
         dividerInset = 62.dp, leading = { SettingsRowIcon(R.drawable.sugar_desktop) },
@@ -436,7 +441,7 @@ private fun PairDesktopRow(
             val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull().orEmpty()
             connect(text)
         }))
-    if (webHost == null) HostTrustCheck(trustNew, pairing == null, newHost = true) { trustNew = it }
+    if (webHost == null && !registering) HostTrustCheck(trustNew, pairing == null, newHost = true) { trustNew = it }
     pending?.let { invite ->
         DDialog({ pending = null }, stringResource(R.string.remote_web_connect), buttons = {
             DButton(stringResource(R.string.cancel), { pending = null }, variant = BtnVariant.Outline)
@@ -571,7 +576,7 @@ private fun RemoteHost.connectionSummary(state: RemoteState): String {
 /** Add ([hostId] null) or edit one host; 测试连接 confirms the host key (TOFU) before anything runs there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
+fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit, inWorkspace: Boolean = false) {
     val c = Dsh.colors
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -640,21 +645,25 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     }
     if (existing?.desktopBridge == true && !existing.coopOnly) {
         var terminal by remember(existing) { mutableStateOf(false) }
+        var registering by rememberSaveable { mutableStateOf(false) }
         SettingsGroupTitle(existing.displayName)
         SettingsCard {
             val states by vm.states.collectAsStateWithLifecycle()
-            val relayed = (states[existing.id] as? RemoteState.Connected)?.relayed == true
-            SettingsRow(stringResource(R.string.remote_keep_alive), stringResource(R.string.remote_keep_detail), divider = false,
+            val state = states[existing.id] ?: RemoteState.Idle
+            SettingsRow(existing.endpoint, remoteStateText(state), divider = false)
+            RemoteRelayRows(vm, listOf(existing)) { registering = true }
+            SettingsRow(stringResource(R.string.remote_keep_alive), stringResource(R.string.remote_keep_detail),
                 trailing = { DSwitch(existing.keepAlive, { vm.keepAlive(existing, it) }) })
-            SettingsRow(stringResource(R.string.remote_access), stringResource(when {
-                relayed -> R.string.remote_relayed
-                vm.hasSecret(existing, RemoteHost.Secret.Relay) -> R.string.remote_registered
-                else -> R.string.remote_registration
-            }))
+            SettingsRow(stringResource(R.string.remote_coop_trust)) { HostTrustSwitch(existing, vm) }
             SettingsRow("PowerShell", stringResource(R.string.pc_ps_saved),
                 onClick = { terminal = true }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         }
         if (terminal) PcTerminal(remember(existing) { vm.pairedTarget(existing) }, { terminal = false })
+        if (registering) ConnectComputerDialog(vm, true, { registering = false })
+        if (inWorkspace) {
+            DeleteRemoteHost(vm, existing.id, deleted)
+            return
+        }
     }
     val id = rememberSaveable { hostId ?: vm.newId() }
     var name by rememberSaveable { mutableStateOf(existing?.displayName.orEmpty()) }
@@ -674,7 +683,6 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     var hostKey by rememberSaveable { mutableStateOf(existing?.hostKey) }
     var fingerprint by rememberSaveable { mutableStateOf(existing?.hostKeyFingerprint) }
     var test by remember { mutableStateOf<RemoteTest?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
     // A different address is a different server: its key starts untrusted (no false "changed" alarm).
     val resetKey = { h: String, p: String ->
         val same = existing != null && RemoteAddress.normalize(h) == RemoteAddress.normalize(existing.host) && p == existing.port.toString()
@@ -785,7 +793,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     SettingsCard {
         SettingsRow(fingerprint ?: stringResource(R.string.remote_hostkey_none), stringResource(if (fingerprint != null) R.string.remote_hostkey_desc else R.string.remote_hostkey_none_desc), divider = false)
     }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
+    if (existing?.desktopBridge != true) SettingsCard(Modifier.padding(top = 8.dp)) {
         if (existing == null) HostTrustCheck(trustNew) { trustNew = it }
         else SettingsRow(stringResource(R.string.remote_coop_trust), divider = false) { HostTrustSwitch(existing, vm) }
     }
@@ -823,7 +831,14 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         }
         null -> {}
     }
-    if (existing != null) DButton(stringResource(R.string.delete), { confirmDelete = true },
+    if (existing != null) DeleteRemoteHost(vm, id, deleted)
+}
+
+@Composable
+private fun DeleteRemoteHost(vm: RemoteViewModel, id: String, deleted: (Boolean) -> Unit) {
+    val c = Dsh.colors
+    var confirmDelete by remember { mutableStateOf(false) }
+    DButton(stringResource(R.string.delete), { confirmDelete = true },
         Modifier.fillMaxWidth().padding(top = 16.dp), variant = BtnVariant.Danger)
     if (confirmDelete) DDialog({ confirmDelete = false }, stringResource(R.string.remote_delete_title), buttons = {
         DButton(stringResource(R.string.cancel), { confirmDelete = false }, variant = BtnVariant.Outline)

@@ -100,19 +100,21 @@ class JianBrowserSpaceTest {
         for (url in listOf("http://example.org", "https://name@example.org", "https://@example.org", "https://:@example.org", ""))
             assertThrows(BrowserFailure::class.java) { jianOrigin(url) }
     }
-    @Test fun consentIsScopedToOneTaskAndOrigin() = runBlocking {
+    @Test fun aiSpaceNeedsNoConsentAndGeneralConsentIsScopedToOneTaskAndOrigin() = runBlocking {
         val task = JianBrowserTask(null)
         assertEquals("jian_browser", task.route(null, true))
-        val space = task.choose { JianSpace.AI }
         var asks = 0
-        repeat(2) { task.authorize(space, "https://example.org") { asks++; true } }
+        repeat(2) { assertEquals(JianSpace.AI, task.openSpace("https://example.org", false) { asks++; true }) }
+        assertEquals(0, asks)
+        val general = JianBrowserTask(JianSpace.GENERAL)
+        repeat(2) { assertEquals(JianSpace.GENERAL, general.openSpace("https://example.org", false) { asks++; true }) }
         assertEquals(1, asks)
-        val denied = runCatching { task.authorize(space, "https://other.org") { false } }.exceptionOrNull()
+        val denied = runCatching { general.openSpace("https://other.org", false) { false } }.exceptionOrNull()
         assertEquals("user_declined", (denied as BrowserFailure).code)
-        assertThrows(BrowserFailure::class.java) { task.route(null, true) }
-        val next = JianBrowserTask(space)
-        next.authorize(space, "https://example.org") { asks++; true }
+        assertThrows(BrowserFailure::class.java) { general.route(null, true) }
+        assertEquals(JianSpace.GENERAL, task.openSpace("https://example.org", true) { asks++; true })
         assertEquals(2, asks)
+        assertEquals(JianSpace.AI, JianBrowserTask(JianSpace.AI).openSpace("https://example.org", true) { error("explicit AI") })
         assertEquals("built_in", JianBrowserTask(null).route("built_in", true))
         assertEquals("jian_browser", JianBrowserTask(null).route("jian_browser", false))
     }

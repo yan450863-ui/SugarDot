@@ -49,16 +49,25 @@ internal class JianBrowserTask(initial: JianSpace?) {
     @Volatile var used = false
     private val lock = Mutex()
     @Volatile private var selected = initial
+    private var implicitAI = false
     private var source: String? = null
     private val approved = mutableSetOf<String>()
-    suspend fun authorize(space: JianSpace, origin: String, ask: suspend () -> Boolean) = lock.withLock {
+    suspend fun openSpace(origin: String, requestGeneral: Boolean, ask: suspend () -> Boolean): JianSpace = lock.withLock {
         checkActive()
-        if (!accepts(space)) deny()
+        val general = synchronized(this) {
+            if (selected == null && !requestGeneral) {
+                selected = JianSpace.AI
+                implicitAI = true
+            }
+            selected == JianSpace.GENERAL || requestGeneral && (selected == null || implicitAI)
+        }
+        if (!general) return@withLock JianSpace.AI
         if (origin !in approved) {
             if (!ask()) deny()
-            checkActive()
+            if (!specify(JianSpace.GENERAL)) deny()
             approved.add(origin)
         }
+        JianSpace.GENERAL
     }
 
     suspend fun resolve(request: String?, useDefault: suspend () -> Boolean): String = lock.withLock {
@@ -81,8 +90,9 @@ internal class JianBrowserTask(initial: JianSpace?) {
     @Volatile private var ended = false
 
     @Synchronized fun specify(space: JianSpace): Boolean {
-        if (declined || ended || selected != null && selected != space) return false
+        if (declined || ended || !implicitAI && selected != null && selected != space) return false
         selected = space
+        implicitAI = false
         return true
     }
     fun currentChoice() = selected

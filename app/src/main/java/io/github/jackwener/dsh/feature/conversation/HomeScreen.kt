@@ -17,6 +17,12 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.toArgb
+import io.github.jackwener.dsh.core.feedback.RepositoryAccess
+import io.github.jackwener.dsh.core.platform.Browser
+import kotlinx.coroutines.CompletableDeferred
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,7 +131,7 @@ import io.github.jackwener.dsh.core.session.RowStatus
  * 对话 / 轨迹 toggle for the same session.
  */
 @Composable
-fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
+fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
     val menus = rememberHomeMenus()
     val drawerLayer = remember { DrawerLayer() }
     val scope = rememberCoroutineScope()
@@ -160,10 +166,28 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     }
     val homeLifecycle = LocalLifecycleOwner.current.lifecycle
     val shownSession by rememberUpdatedState(currentId)
+    val browserContext = androidx.compose.ui.platform.LocalContext.current
+    val browserColors by rememberUpdatedState(Dsh.colors)
+    var repoReturn by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
+    val manageRepos = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        repoReturn?.complete(Unit)
+        repoReturn = null
+    }
     LaunchedEffect(vm, homeLifecycle) {
         homeLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             vm.repositoryAccess.openKeychain.collect { request ->
-                if (shownSession == request.sessionId && request.accepted.complete(true)) onSettings("github-connect")
+                if (shownSession != request.sessionId || !request.accepted.isActive) return@collect
+                if (request.returned == null) {
+                    if (request.accepted.complete(true)) onSettings("github-connect")
+                } else {
+                    val intent = Browser.signInIntent(browserContext, RepositoryAccess.MANAGE_REPOS,
+                        browserColors.isDark, browserColors.bgBase.toArgb())
+                    val opened = try { manageRepos.launch(intent); true }
+                        catch (_: android.content.ActivityNotFoundException) { false }
+                        catch (_: SecurityException) { false }
+                    if (opened) repoReturn = request.returned
+                    request.accepted.complete(opened)
+                }
             }
         }
     }
@@ -331,7 +355,6 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                         sessions = if (webFeed != null) emptyList() else sessions, status = status, currentId = currentId,
                         tasks = if (local) visibleTasks else emptyList(),
                         layer = drawerLayer,
-                        onRemoteHost = { id -> scope.launch { menus.show(HomeMenu.Closed) }; onRemoteHost(id) },
                         onNew = {
                             if (webFeed != null) webFeed.create("dsh")
                             else if (host == null || hosts.any { it.id == host && !it.webHost }) {

@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -43,7 +44,6 @@ internal fun RemoteComputerCard(
     switch: (String) -> Unit, settings: (String) -> Unit, register: () -> Unit,
 ) {
     val context = LocalContext.current
-    val feedback = rememberFeedback()
     var showServices by rememberSaveable { mutableStateOf(false) }
     fun RemoteHost.label() = context.serviceName(displayKind, workspaceTools, filesOnly, coopOnly)
     val agents = services.filter { it.workspaceHost }
@@ -59,7 +59,6 @@ internal fun RemoteComputerCard(
         state is RemoteState.Failed -> primary.remoteSummary(state)
         else -> remoteStateText(state)
     }
-    val missing = services.filterNot { vm.hasSecret(it, RemoteHost.Secret.Relay) }
     val labels = services.joinToString(" · ") { it.label() }
     val toggle: (Boolean) -> Unit = { connect ->
         if (connect) switch(primary.id) else active.forEach { vm.disconnect(it.id) }
@@ -73,22 +72,7 @@ internal fun RemoteComputerCard(
                 else DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
             })
         SettingsRow(stringResource(R.string.remote_coop_trust)) { HostTrustSwitch(primary, vm) }
-        if (missing.size < services.size) {
-            SettingsRow(stringResource(R.string.device_use_remote),
-                if (missing.isEmpty()) stringResource(R.string.device_registered) else null) {
-                DSwitch(services.any { it.relayEnabled }, { enabled ->
-                    vm.setRelayEnabled(services.map { it.id }.toSet(), enabled) { ok ->
-                        if (!ok) feedback.show(context.getString(R.string.sugar_settings_save_failed), error = true)
-                    }
-                })
-            }
-        }
-        if (missing.isNotEmpty()) {
-            val unregistered = stringResource(R.string.device_unregistered)
-            SettingsRow(stringResource(R.string.device_register),
-                if (missing.size == services.size) unregistered else unregistered + " · " + missing.joinToString(" · ") { it.label() },
-                onClick = register, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary) })
-        }
+        RemoteRelayRows(vm, services, register)
         if (primary.workspaceHost || services.size > 1) {
             SettingsRow(stringResource(R.string.device_services), labels,
                 onClick = { if (services.size == 1) settings(primary.id) else showServices = true },
@@ -115,5 +99,28 @@ internal fun RemoteComputerCard(
                     }
                 })
         }
+    }
+}
+
+@Composable
+internal fun RemoteRelayRows(vm: RemoteViewModel, services: List<RemoteHost>, register: () -> Unit) {
+    val context = LocalContext.current
+    val feedback = rememberFeedback()
+    val (registered, missing) = services.partition { vm.hasSecret(it, RemoteHost.Secret.Relay) }
+    if (registered.isNotEmpty()) {
+        SettingsRow(stringResource(R.string.device_use_remote), stringResource(R.string.device_registered)) {
+            DSwitch(registered.any { it.relayEnabled }, { enabled ->
+                vm.setRelayEnabled(registered.map { it.id }.toSet(), enabled) { ok ->
+                    if (!ok) feedback.show(context.getString(R.string.sugar_settings_save_failed), error = true)
+                }
+            })
+        }
+    }
+    if (missing.isNotEmpty()) {
+        val hint = stringResource(R.string.remote_registration)
+        SettingsRow(stringResource(R.string.device_register),
+            if (registered.isEmpty()) hint else hint + " · " + missing.joinToString(" · ") {
+                context.serviceName(it.displayKind, it.workspaceTools, it.filesOnly, it.coopOnly)
+            }, onClick = register, trailing = { Chevron() })
     }
 }

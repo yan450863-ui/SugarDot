@@ -114,6 +114,7 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
                 PeerAppRow(app, connected, if (canOpen) ({ openPeer(app) }) else null)
             }
         }
+        BrowserEngineSection()
         SettingsCard {
             if (showGrant) {
                 SettingsRow("公开附件下载", divider = false, trailing = {

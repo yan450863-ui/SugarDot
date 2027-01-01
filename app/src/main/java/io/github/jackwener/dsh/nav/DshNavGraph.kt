@@ -61,10 +61,8 @@ private inline fun <reified T : Any> NavGraphBuilder.setupDestination(
 
 fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) {
     val open: (Route) -> Unit = { nav.navigate(it) }
-    composable<HomeRoute> { entry ->
-        HomeScreen(home(), onRemoteHost = { id ->
-            if (nav.currentBackStackEntry == entry) nav.navigate(RemoteHostRoute(id)) { launchSingleTop = true }
-        }, onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) })
+    composable<HomeRoute> {
+        HomeScreen(home(), onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) })
     }
     setupDestination<OnboardingRoute> { entry ->
         SetupStart(hiltViewModel(), onChoose = { if (nav.currentBackStackEntry == entry) nav.openSetupModel(it) },

@@ -4,7 +4,7 @@
     <string name="remote_access">远程协作</string>
     <string name="remote_relayed">正在使用加密中继</string>
     <string name="remote_registered">已登记，优先使用局域网</string>
-    <string name="remote_registration">在电脑上为此设备开启远程协作，然后在同一局域网重新连接一次。</string>
+    <string name="remote_registration">电脑勾选「允许远程」，同网重扫一次</string>
     <string name="remote_pending">有操作等待你审批</string>
     <string name="remote_finished">当前对话的任务已结束</string>
 </resources>

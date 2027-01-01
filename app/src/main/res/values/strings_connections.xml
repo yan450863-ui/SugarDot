@@ -42,4 +42,5 @@
     <string name="conn_code">使用设备码</string>
     <string name="conn_cancelled">已取消登录</string>
     <string name="conn_repos">管理仓库访问</string>
+    <string name="conn_repo_hint">无法读取仓库。若是私库，授权后返回重试。</string>
 </resources>

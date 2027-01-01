@@ -257,13 +257,9 @@ fun PrivacySettings(settingsViewModel: SettingsViewModel = hiltViewModel(), view
 }
 
 @Composable
-private fun BrowserPrivacySection(viewModel: PrivacySettingsViewModel) {
+internal fun BrowserEngineSection(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
     val browser = viewModel.browserController
-    val shared by browser.sharedData.collectAsStateWithLifecycle()
-    val saving by viewModel.savingBrowser.collectAsStateWithLifecycle()
-    val error by viewModel.browserError.collectAsStateWithLifecycle()
-    var browserDataOpen by rememberSaveable { mutableStateOf(false) }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
+    SettingsCard(Modifier.settingSearchTarget(stringResource(R.string.browser_engine))) {
         val client = browser.jian
         val linked by client.linked.collectAsStateWithLifecycle()
         val gecko by client.gecko.collectAsStateWithLifecycle()
@@ -280,7 +276,17 @@ private fun BrowserPrivacySection(viewModel: PrivacySettingsViewModel) {
                 feedback.show(choices[index])
             })
         }
-        HDivider(Modifier.padding(start = 18.dp))
+    }
+}
+
+@Composable
+private fun BrowserPrivacySection(viewModel: PrivacySettingsViewModel) {
+    val browser = viewModel.browserController
+    val shared by browser.sharedData.collectAsStateWithLifecycle()
+    val saving by viewModel.savingBrowser.collectAsStateWithLifecycle()
+    val error by viewModel.browserError.collectAsStateWithLifecycle()
+    var browserDataOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
         PrivacySwitchRow(stringResource(R.string.privacy_browser_sharing),
             stringResource(if (shared) R.string.privacy_browser_shared else R.string.privacy_browser_separate),
             shared, !saving, viewModel::setBrowserSharing)
