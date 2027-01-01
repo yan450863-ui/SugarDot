@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,7 +13,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -29,7 +27,7 @@ import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.Segmented
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
 import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,10 +48,8 @@ internal fun SystemPresetSettings() {
     val kinds = listOf("project" to R.string.settings_preset_projects,
         "temporary" to R.string.temporary_chat_title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it },
-            Modifier.align(Alignment.CenterHorizontally)
-                .widthIn(max = 248.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).fillMaxWidth(),
-            compact = true)
+        ChoiceStrip(kinds.map { stringResource(it.second) }, selected,
+            Modifier.align(Alignment.CenterHorizontally), compact = true, framed = true) { selected = it }
         kinds.forEachIndexed { index, (kind, title) ->
             key(kind) { PresetEditor(kind, stringResource(title), selected == index) }
         }

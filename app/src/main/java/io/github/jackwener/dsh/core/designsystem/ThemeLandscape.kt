@@ -36,42 +36,48 @@ internal fun Modifier.themeLandscape(colors: DshColors, motion: Boolean): Modifi
     val phase = animateFloatAsState(if (colors.isDark) 1f else 0f,
         tween(if (motion) 480 else 0), label = "theme landscape")
     return drawBehind {
-        val k = size.height / 136f
-        // Keep the sun between the row label and the shortcut, including on narrow screens.
-        val sunX = center.x - 24.dp.toPx()
-        val left = sunX - 315f * k
+        val sx = size.width / 500f
+        val sy = size.height / 136f
+        val sunX = (center.x - 24.dp.toPx()) / sx
         val surface = colors.bgLayer1
         clipRect {
             scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f, center) {
-                withTransform({ translate(left, 0f); scale(k, k, Offset.Zero) }) {
-                    drawLandscape(phase.value)
+                scale(sx, sy, Offset.Zero) {
+                    drawLandscape(phase.value, sunX, sy / sx)
                 }
                 val clear = surface.copy(alpha = 0f)
                 drawRect(Brush.horizontalGradient(
-                    0f to surface, .25f to surface.copy(alpha = .96f), .51f to clear,
-                    .73f to clear, 1f to surface, startX = left, endX = left + 500f * k))
+                    0f to surface, .16f to surface.copy(alpha = .88f), .36f to clear,
+                    .66f to clear, .9f to surface.copy(alpha = .88f), 1f to surface))
             }
         }
     }
 }
 
-private fun DrawScope.drawLandscape(t: Float) {
+private fun DrawScope.drawLandscape(t: Float, sunX: Float, aspect: Float) {
     fun shade(day: Long, night: Long) = lerp(Color(day), Color(night), t)
     val haze = shade(0xFFFFEED3, 0xFFA39BDB)
-    val sun = Offset(315f, 49f)
+    val sun = Offset(sunX, 49f)
     drawRect(Brush.verticalGradient(listOf(shade(0xFF91C9FB, 0xFF17295C), haze), endY = 109f),
         size = androidx.compose.ui.geometry.Size(500f, 136f))
-    drawCircle(Brush.radialGradient(listOf(Color.White.copy(.5f - .3f*t), Color.White.copy(0f)), sun, 67f), 67f, sun)
+    // Keep both discs round as the lake expands across the row.
+    scale(aspect, 1f, sun) {
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(.5f - .3f*t), Color.White.copy(0f)), sun, 67f), 67f, sun)
+        if (t < 1f) drawCircle(Color(0xFFFFF7D1), 21f * (1f - .2f*t), sun + Offset(0f, 29f*t), alpha = 1f-t)
+        if (t > 0f) scale(.8f + .2f*t, sun) {
+            translate(sunX - 315f, 29f*(1f-t)) { drawPath(crescent, Color(0xFFF8FAFF), t) }
+        }
+    }
     if (t < 1f) translate(0f, 29f*t) {
-        drawCircle(Color(0xFFFFF7D1), 21f * (1f - .2f*t), sun, alpha = 1f-t)
         drawPath(clouds, Color.White, .48f * (1f-t))
-        drawPath(birds, Color(0xFF36669D), 1f-t, style = Stroke(1.6f, cap = StrokeCap.Round))
+        translate(sunX - 264f, 0f) {
+            drawPath(birds, Color(0xFF36669D), 1f-t, style = Stroke(1.6f, cap = StrokeCap.Round))
+        }
     }
     if (t > 0f) translate(0f, 29f*(1f-t)) {
-        scale(.8f + .2f*t, sun) { drawPath(crescent, Color(0xFFF8FAFF), t) }
         drawPath(stars, Color.White, t, style = Stroke(2.1f, cap = StrokeCap.Round))
         fun star(x: Float, y: Float) = translate(x, y) { drawPath(spark, Color.White, t) }
-        star(61f, 37f); star(119f, 14f); star(224f, 38f)
+        star(61f, 37f); star(119f, 14f); star(175f, 38f)
         star(270f, 16f); star(351f, 35f); star(457f, 20f)
     }
     drawPath(peaks, shade(0xFFACCDF1, 0xFF6B79B7))
@@ -80,7 +86,7 @@ private fun DrawScope.drawLandscape(t: Float) {
     drawPath(rock, shade(0xFF4985CA, 0xFF303E7D))
     drawPath(lake, Brush.verticalGradient(listOf(haze, shade(0xFF91C3F2, 0xFF475F9D)), 98f, 136f))
     drawPath(mist, shade(0xFFFFFFFF, 0xFFCFCBFB), .5f, style = Stroke(1f))
-    drawPath(reflection, shade(0xFFFFF3C6, 0xFFC2CEFF), style = Stroke(2f))
+    translate(sunX - 315f, 0f) { drawPath(reflection, shade(0xFFFFF3C6, 0xFFC2CEFF), style = Stroke(2f)) }
     val far = shade(0xFF2D63A8, 0xFF1B2E62)
     val near = shade(0xFF194984, 0xFF101F46)
     fun trees(path: Path, ink: Color, x: Float, y: Float, zoom: Float = 1f) =
