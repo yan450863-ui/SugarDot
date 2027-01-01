@@ -318,7 +318,7 @@ internal fun ChatStream(
         }
     }
     LaunchedEffect(listState, following, motion) {
-        var firstLayout = true
+        var viewportHeight = 0
         fun tailScroll(): Pair<Int, Int?>? {
             if (!follow || listState.isScrollInProgress || !listState.canScrollForward) return null
             val layout = listState.layoutInfo
@@ -328,15 +328,17 @@ internal fun ChatStream(
             val overflow = last?.let { it.offset + it.size + layout.afterContentPadding - layout.viewportEndOffset }
             return lastIndex to overflow
         }
-        snapshotFlow { tailScroll() }.collect { target ->
-            val smooth = motion && !firstLayout
-            firstLayout = false
+        snapshotFlow { listState.layoutInfo.viewportSize.height to tailScroll() }.collect { (height, target) ->
+            val resizing = height != viewportHeight
+            viewportHeight = height
             if (target != null) {
                 // A gesture can cancel this scroll through Compose's MutatorMutex. Keep observing.
                 coroutineScope {
                     launch {
-                        withFrameNanos { }
+                        // The keyboard and composer already animate the viewport. Follow their size directly.
+                        if (!resizing) withFrameNanos { }
                         val (index, overflow) = tailScroll() ?: return@launch
+                        val smooth = motion && !resizing && height == listState.layoutInfo.viewportSize.height
                         if (overflow == null) {
                             if (smooth) listState.animateScrollToItem(index) else listState.scrollToItem(index)
                         } else if (overflow > 0) {
@@ -375,7 +377,8 @@ internal fun ChatStream(
             items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
                 val turn = row.turn
                 val rowActions = actions?.let { TurnActions(it, conv.turns, turn, turnActions != null) }
-                val movement = if (motion) Modifier.animateItem(tween(145), tween(210), tween(145)) else Modifier
+                // While following, the list itself moves the rows together.
+                val movement = if (motion) Modifier.animateItem(tween(145), if (follow) null else tween(210), tween(145)) else Modifier
                 when (row) {
                     is ConversationRow.User -> turn.user?.let { user ->
                         if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
