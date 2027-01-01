@@ -15,6 +15,8 @@ test('question answers stay per-id and neither skipped answers nor card comments
   assert.match(guide, /empty selection without custom text means the user skipped it/)
   assert.match(guide, /Never infer a default, recommendation or permission from a skip/)
   assert.match(guide, /not approval of the skipped action/)
+  assert.match(guide, /one short public sentence immediately before the tool call in the same response/)
+  assert.match(guide, /Never add a tool argument for this/)
 })
 
 const device = [

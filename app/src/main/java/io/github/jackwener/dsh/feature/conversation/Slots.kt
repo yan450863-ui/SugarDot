@@ -173,13 +173,17 @@ fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, o
         extensionAction != null -> stringResource(extensionAction) + " · " +
             stringResource(if (args?.approvalString("kind") == "skill") R.string.ext_skills else R.string.sugar_plugins)
         shell -> stringResource(R.string.approval_run_command)
-        info.title == R.string.tool_generic -> a.toolName
+        a.toolName == "screen_tap" && args?.approvalString("kind") == "long" -> stringResource(R.string.approval_long_press)
+        a.toolName == "screen_tap" && args?.approvalString("routeId") != null -> stringResource(R.string.approval_route)
+        info.title == R.string.tool_generic -> stringResource(R.string.approval_invoke, a.toolName)
         else -> stringResource(info.title)
     }
     val action = if (a.toolName == "screen_type" && args != null) {
-        val value = args.approvalString("text")
+        val value = (args["text"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
         when {
-            value == null -> stringResource(R.string.approval_clear_field)
+            value == null -> title
+            value.isEmpty() -> stringResource(R.string.approval_clear_field)
+            value.isBlank() -> stringResource(R.string.approval_whitespace)
             args["append"].toString() == "true" -> stringResource(R.string.approval_append_text, value)
             else -> stringResource(R.string.approval_type_text, value)
         } + if (args["submit"].toString() == "true") stringResource(R.string.approval_search_after) else ""
@@ -203,7 +207,11 @@ fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, o
         }
         Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(description, style = DshType.s14m, color = c.labelPrimary)
+            a.modelPurpose?.takeUnless { it == plainReason || it == description }?.let {
+                Text(stringResource(R.string.approval_purpose, it), style = DshType.xs13, color = c.labelSecondary,
+                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            Text(stringResource(R.string.approval_action, description), style = DshType.s14m, color = c.labelPrimary)
             if (a.screenGroup) Text(stringResource(R.string.approval_screen_scope), style = DshType.xxs12, color = c.labelSecondary)
             if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
             else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)

@@ -4,6 +4,7 @@ import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.model.PUBLIC_FEEDBACK_TOOL
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.requiresAttendedSend
+import kotlinx.serialization.json.JsonObject
 
 // approval/request's reason is an SDK pass-through field. The local guard uses this narrowly
 // scoped prefix for an actual per-extension Ask Before Call setting. It can only require a
@@ -50,4 +51,17 @@ internal fun turnApprovalScope(tool: String, arguments: String?): String? {
         "agent", null -> "screen:agent"
         else -> null
     }
+}
+
+// Only public text accompanying this exact call can explain it. Never use thought summaries.
+internal fun List<LoggedEvent>.approvalPurpose(tool: String, callId: String?): String? {
+    if (callId.isNullOrBlank()) return null
+    val message = lastOrNull { it.type in setOf("assistant/message", "assistant/attempt", "user/message", "turn/start", "turn/end") }
+        ?: return null
+    if (message.type != "assistant/message" || message.isReplacement() || message.data.b("interrupted") == true) return null
+    val content = message.data.o("message")?.a("content") ?: return null
+    val call = content.filterIsInstance<JsonObject>().singleOrNull { it.s("type") == "tool-call" } ?: return null
+    if (call.s("id") != callId || call.s("name") != tool) return null
+    val text = textOf(content)
+    return text.takeIf { it.length in 1..96 && it.none { ch -> ch.isISOControl() || ch in "{}[]`" } }
 }

@@ -1896,7 +1896,8 @@ class SessionStore @Inject constructor(
         automaticToolApproval(preset, tool, risk, explicitAsk)?.let { return if (it) "allowed-once" else "rejected" }
         val key = UUID.randomUUID().toString()
         val callId = p.s("callId")
-        val args = callArguments(sessionId, p.s("sessionId"), callId)
+        val events = callEvents(sessionId, p.s("sessionId"), callId)
+        val args = events?.lastOrNull { it.type == "tool/call" && it.data.s("callId") == callId }?.data?.s("arguments")
         val flow = flowOf(sessionId)
         val turn = flow.value.approvalTurn()
         val grant = if (turn != null && canGrantToolForTurn(tool, risk, explicitAsk))
@@ -1905,7 +1906,8 @@ class SessionStore @Inject constructor(
         val deferred = CompletableDeferred<ApprovalOutcome>()
         approvals[key] = deferred
         val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, tool, callId, extensionReason ?: originalReason,
-            args, risk, canAllowTurn = grant != null, screenGroup = grant?.second?.startsWith("screen:") == true), key, approvals, deferred) {
+            args, risk, canAllowTurn = grant != null, screenGroup = grant?.second?.startsWith("screen:") == true,
+            modelPurpose = events?.approvalPurpose(tool, callId)), key, approvals, deferred) {
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         android.util.Log.i(TAG, "approval $tool answered $outcome; preset now ${flowOf(sessionId).value.preset.id}")
@@ -2085,10 +2087,11 @@ class SessionStore @Inject constructor(
         }
     }
 
-    private suspend fun callArguments(root: String, own: String?, callId: String?): String? {
+    private suspend fun callEvents(root: String, own: String?, callId: String?): List<LoggedEvent>? {
         callId ?: return null
         for (id in listOfNotNull(own, root).distinct()) {
-            flowOf(id).value.events.lastOrNull { it.type == "tool/call" && it.data.s("callId") == callId }?.let { return it.data.s("arguments") }
+            val events = flowOf(id).value.events
+            if (events.asReversed().any { it.type == "tool/call" && it.data.s("callId") == callId }) return events
         }
         return null
     }

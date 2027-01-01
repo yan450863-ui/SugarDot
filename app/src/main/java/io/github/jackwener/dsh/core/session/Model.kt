@@ -18,6 +18,7 @@ data class PendingApproval(
     val risk: Risk,
     val canAllowTurn: Boolean,
     val screenGroup: Boolean = false,
+    val modelPurpose: String? = null,
 )
 
 data class PendingQuestion(

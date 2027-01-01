@@ -14,4 +14,10 @@
     <string name="approval_search_after"> and search</string>
     <string name="approval_clear_field">Clear the field</string>
     <string name="approval_screen_scope">This turn covers taps, typing, swipes and scrolling on this screen.</string>
+    <string name="approval_purpose">Model goal · %1$s</string>
+    <string name="approval_action">Requested action · %1$s</string>
+    <string name="approval_long_press">Touch and hold</string>
+    <string name="approval_route">Follow the selected route</string>
+    <string name="approval_invoke">Run tool %1$s</string>
+    <string name="approval_whitespace">Type whitespace</string>
 </resources>
