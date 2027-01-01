@@ -80,6 +80,32 @@ internal fun fileActivity(name: String): Activity? = when (name) {
 }
 
 object ToolPresentation {
+    private fun completedTitle(context: Context, tools: List<Block.Tool>): String {
+        val groups = tools.groupBy { tool ->
+            if (tool.integrationCall() != null) Activity.Command
+            else fileActivity(tool.name) ?: info(tool.name).activity
+        }
+        return groups.entries.joinToString(" · ") { (activity, calls) ->
+            val first = calls.first()
+            when {
+                activity == Activity.Command -> {
+                    val servers = calls.mapNotNull { it.integrationCall()?.server }.distinct()
+                    if (servers.isEmpty()) context.getString(R.string.commands_ran, calls.size)
+                    else context.getString(R.string.process_integration_used,
+                        servers.joinToString(", ") { it.integrationLabel() }, calls.size)
+                }
+                activity == Activity.WebSearch -> context.getString(R.string.web_searches_run, calls.size)
+                activity == Activity.Search -> context.getString(R.string.searches_run, calls.size)
+                first.isImageView -> context.getString(R.string.images_viewed, calls.size)
+                groups.size > 1 && fileActivity(first.name) != null -> {
+                    val count = calls.flatMap { it.filePaths().ifEmpty { listOf(it.key) } }.distinct().size
+                    context.getString(if (activity == Activity.Read) R.string.process_read_files else R.string.process_edited_files, count)
+                }
+                else -> fileTitle(context, calls) ?: (context.getString(info(first.name).title) + " × " + calls.size)
+            }
+        }
+    }
+
     internal fun fileTitle(context: Context, tools: List<Block.Tool>): String? {
         val activity = fileActivity(tools.first().name) ?: return null
         val read = activity == Activity.Read
@@ -301,8 +327,8 @@ object ToolPresentation {
         }
     }
 
-    /** The first two action outcomes joined with 并, overflow gets 等. */
     fun groupTitle(context: Context, tools: List<Block.Tool>): String {
+        if (tools.isNotEmpty() && tools.all { it.state == ToolState.Done }) return completedTitle(context, tools)
         val labels = groupLabels(tools)
         fun label(item: GroupLabel): String = when {
             item.status != null -> context.getString(item.title) + " · " + context.getString(item.status)

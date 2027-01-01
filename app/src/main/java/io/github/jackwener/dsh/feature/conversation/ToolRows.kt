@@ -258,18 +258,13 @@ private fun numbered(text: String, window: Int): String {
 internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, method: String? = null, onToggle: () -> Unit) {
     val info = ToolPresentation.info(tools.first().name)
     val integration = tools.first().integrationCall()
-    val label = when {
-        method != null -> stringResource(R.string.process_method_calls, method.integrationLabel(), tools.size)
-        integration != null -> stringResource(R.string.process_integration_used, integration.server.integrationLabel(), tools.size)
-        tools.first().isImageView -> stringResource(R.string.images_viewed, tools.size)
-        info.activity == Activity.Command -> stringResource(R.string.commands_ran, tools.size)
-        info.activity == Activity.Search || info.activity == Activity.WebSearch -> stringResource(R.string.searches_run, tools.size)
-        else -> ToolPresentation.fileTitle(LocalContext.current, tools) ?: (stringResource(info.title) + " × " + tools.size)
-    }
+    val context = LocalContext.current
+    val label = if (method != null) stringResource(R.string.process_method_calls, method.integrationLabel(), tools.size)
+        else remember(context, tools) { ToolPresentation.groupTitle(context, tools) }
     val elapsed = if (tools.first().name == "linux_output" && tools.all { (it.endTime ?: -1L) >= it.startTime })
         Fmt.shortDuration(tools.sumOf { requireNotNull(it.endTime) - it.startTime }) else null
     SugarActivityRow(info.sugarActivity(), label, summary = elapsed, expanded = expanded, onToggle = onToggle,
-        icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1)
+        icon = info.processIcon(integration), maxLines = 2)
 }
 
 /** Compaction row (dsh CompactionItem). */

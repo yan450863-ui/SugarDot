@@ -135,17 +135,42 @@ class ConversationRowsTest {
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
     }
 
-    @Test fun onlyAdjacentToolsWithTheSameActivityOrMatchingOtherNameFold() {
+    @Test fun mixedWorkSharesOneRowAndUnrelatedCustomToolsStillRequireMatchingNames() {
         val tools = listOf("grep", "glob", "bash", "read", "file_read", "write", "custom_a", "custom_b", "custom_b", "grep")
             .mapIndexed { index, name -> tool(index).copy(name = name) }
         val turn = conversation(false).turns.single().copy(blocks = tools)
         val conv = Conversation(listOf(turn))
         val rows = conversationRows(conv, mapOf(processExpansionKey(turn) to true))
         val groups = rows.filterIsInstance<ConversationRow.Group>()
-        assertEquals(listOf(tools.take(2), tools.slice(3..4), tools.slice(7..8)), groups.map { it.tools })
+        assertEquals(listOf(tools.take(6), tools.slice(7..8)), groups.map { it.tools })
         assertTrue(groups.none { it.expanded })
         val singles = rows.filterIsInstance<ConversationRow.Step>()
-        assertEquals(listOf(2, 5, 6, 9).map { tools[it] }, singles.map { it.block })
+        assertEquals(listOf(6, 9).map { tools[it] }, singles.map { it.block })
+    }
+
+    @Test fun mixedIntegrationKeepsItsAnchorAndRevealsTheOriginalOrder() {
+        val tools = listOf("mcp__magpie_artifacts__publish", "bash", "web_search", "bash", "edit",
+            "mcp__magpie_artifacts__publish", "web_search").mapIndexed { i, name -> tool(i).copy(name = name) }
+        val turn = conversation(true).turns.single()
+        fun rows(count: Int, choices: Map<String, Boolean> = emptyMap()) =
+            conversationRows(Conversation(listOf(turn.copy(blocks = tools.take(count)))), choices)
+        val anchor = rows(2).filterIsInstance<ConversationRow.Group>().single()
+        val group = rows(tools.size).filterIsInstance<ConversationRow.Group>().single()
+        assertEquals(anchor.key, group.key)
+        assertEquals(tools, group.tools)
+        assertEquals(tools, rows(tools.size, mapOf(group.key to true)).filterIsInstance<ConversationRow.Step>().map { it.block })
+    }
+
+    @Test fun aSettledFoldSurvivesLaterToolsButATapAndANewTurnCanOpen() {
+        val turn = conversation(true).turns.single()
+        val key = processExpansionKey(turn)
+        val later = turn.copy(blocks = turn.blocks + tool(3).copy(state = ToolState.Running))
+        val cache = ConversationRowCache()
+        fun rows(t: Turn, choices: Map<String, Boolean> = emptyMap()) = cache.project(Conversation(listOf(t)), choices, key)
+        assertFalse(header(rows(turn)).expanded)
+        assertFalse(header(rows(later)).expanded)
+        assertTrue(header(rows(later, mapOf(key to true))).expanded)
+        assertTrue(header(rows(later.copy(key = "next"))).expanded)
     }
 
     @Test fun editsAndWritesFoldUntilNarrationFailureOrAnActiveCall() {

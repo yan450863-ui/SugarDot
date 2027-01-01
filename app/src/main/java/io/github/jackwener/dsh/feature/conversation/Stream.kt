@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
@@ -138,12 +140,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 // Change the measured height so the following rows move with the drawer.
-private fun Modifier.disclose(progress: State<Float>) = clipToBounds().layout { measurable, constraints ->
+private fun Modifier.disclose(progress: State<Float>, merging: Boolean = false) = clipToBounds().layout { measurable, constraints ->
     val child = measurable.measure(constraints)
-    val fraction = progress.value
+    val fraction = if (merging) 1f - progress.value else progress.value
     val height = (child.height * fraction).roundToInt()
     layout(child.width, height) {
-        child.placeRelativeWithLayer(0, height - child.height) { alpha = fraction }
+        if (merging) child.placeRelative(0, 0)
+        else child.placeRelativeWithLayer(0, height - child.height) { alpha = fraction }
     }
 }
 
@@ -152,12 +155,11 @@ private fun rememberToolBatch(rows: List<ConversationRow>, motion: Boolean): Pai
     val tools = remember(rows, motion) { if (motion) rows.joiningTools() else emptySet() }
     var settled by remember(motion) { mutableStateOf(tools) }
     val latest by rememberUpdatedState(tools)
-    val progress = remember { Animatable(0f) }
     val joining = tools - settled
+    val progress = remember(joining.isNotEmpty()) { Animatable(0f) }
     // A fixed window absorbs more completions without restarting on every token.
     LaunchedEffect(joining.isNotEmpty()) {
         if (joining.isNotEmpty()) {
-            progress.snapTo(0f)
             delay(140)
             progress.animateTo(1f, tween(260))
         }
@@ -228,32 +230,38 @@ internal fun ChatStream(
     val lastTurn = conv.turns.lastOrNull()
     val motion = rememberHomeMotion()
     var clicked by remember(live.sessionId) { mutableStateOf<String?>(null) }
+    var folded by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     val savedExpansion = expanded.toMap()
     // Keep the children mounted while a manual close is in progress.
     val manual = clicked
     val mounted = if (manual != null) savedExpansion + (manual to true) else savedExpansion
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
-    val projected = remember(conv.turns, mounted, rowCache) { rowCache.project(conv, mounted) }
+    val projected = remember(conv.turns, mounted, folded, rowCache) { rowCache.project(conv, mounted, folded) }
     val header = projected.lastOrNull { it is ConversationRow.Header && it.turn === lastTurn } as? ConversationRow.Header
     val drawer = manual ?: header?.expansionKey
     val open = if (manual != null) savedExpansion[manual] == true else header?.hasProcess != true || header.expanded
-    val state = remember(live.sessionId, drawer, manual, motion) { MutableTransitionState(if (manual == null) open else !open) }
-    state.targetState = open
+    val state = remember(live.sessionId, drawer, motion) { MutableTransitionState(if (manual == null) open else !open) }
+    // A short preview may still be followed by a tool. Don't move the arrow or rows until it settles.
+    val automatic = manual == null && !open && drawer != null && drawer !in savedExpansion
+    val pendingClose = automatic && folded != drawer
+    state.targetState = open || (pendingClose && state.currentState)
     val transition = rememberTransition(state, label = "process")
-    val reveal = transition.animateFloat(transitionSpec = {
-        tween(280, delayMillis = if (manual == null && !open) 140 else 0)
-    }, label = "height") { if (it) 1f else 0f }
+    val reveal = transition.animateFloat(transitionSpec = { tween(280) }, label = "height") { if (it) 1f else 0f }
     val moving = motion && !state.isIdle
     LaunchedEffect(manual, moving) { if (!moving) clicked = null }
-    // A short-lived preview may become commentary. Hold the body until the drawer closes.
-    val staged = if (moving && manual == null && !open && header != null) remember(header.process, savedExpansion, drawer) {
-        buildList {
-            addAll(projected.subList(0, projected.indexOf(header)))
-            appendProcessRows(header.turn, header.process, false, mounted + (header.expansionKey to true), localStream = true)
-        }
-    } else projected
+    // Keep the same process through a preview and let any in-flight group settle first.
+    var visibleProcess by remember(live.sessionId, lastTurn?.key) { mutableStateOf<List<ConversationRow>?>(null) }
+    val holding = automatic && (state.targetState || moving)
+    val staged = if (holding) visibleProcess ?: projected else projected
+    if (!holding) SideEffect { visibleProcess = projected.takeIf { header?.hasProcess == true && header.expanded } }
     val (joining, progress) = key(live.sessionId, lastTurn?.key) { rememberToolBatch(staged, motion && follow) }
     val rows = remember(staged, joining) { staged.stageToolBatch(joining) }
+    LaunchedEffect(drawer, pendingClose, joining.isEmpty(), motion) {
+        if (pendingClose && joining.isEmpty()) {
+            if (motion && state.currentState) delay(180)
+            folded = drawer
+        }
+    }
     val animating = moving || manual != null
     val children = remember(rows, animating, drawer) {
         if (animating && drawer != null) rows.disclosureRows(drawer) else emptySet()
@@ -412,9 +420,11 @@ internal fun ChatStream(
             items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
                 val turn = row.turn
                 val rowActions = actions?.let { TurnActions(it, conv.turns, turn, turnActions != null) }
+                val merging = row is ConversationRow.Step && row.turn === staged.last().turn && row.block.key in joining
                 val movement = when {
                     row.key in children -> Modifier.disclose(reveal)
-                    motion -> Modifier.animateItem(tween(145), null, tween(145))
+                    merging && row is ConversationRow.Step && !row.grouped -> Modifier.disclose(progress, merging = true)
+                    motion && row is ConversationRow.Text && row.isReply -> Modifier.animateItem(tween(145), null, null)
                     else -> Modifier
                 }
                 when (row) {
@@ -425,10 +435,9 @@ internal fun ChatStream(
                     }
                     is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step, is ConversationRow.ReplyDivider ->
                         Box(movement) {
-                            val merging = row is ConversationRow.Step && row.turn === lastTurn && row.block.key in joining
                             val displayed = when {
-                                !open && row is ConversationRow.Header && row.expansionKey == drawer -> row.copy(expanded = false)
-                                !open && row is ConversationRow.Group && row.expansionKey == drawer -> row.copy(expanded = false)
+                                !state.targetState && row is ConversationRow.Header && row.expansionKey == drawer -> row.copy(expanded = false)
+                                !state.targetState && row is ConversationRow.Group && row.expansionKey == drawer -> row.copy(expanded = false)
                                 else -> row
                             }
                             TurnProcessRow(displayed, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing,
@@ -596,7 +605,7 @@ internal fun TurnProcessRow(
 ) {
     val turn = row.turn
     when (row) {
-        is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = if (row.expanded) 4.dp else 0.dp)) {
+        is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
             val onToggle: (() -> Unit)? = if (row.hasProcess) ({
                 onDisclosure()
                 toggle(row.expansionKey, !row.expanded)

@@ -77,8 +77,7 @@ internal fun processExpansionKey(turn: Turn) = "${turn.key}/process"
 // Never fold active calls, failures, progress messages or system notices.
 private fun Block.foldKey(): String? {
     if (this !is Block.Tool || state != ToolState.Done) return null
-    integrationCall()?.let { return "integration/${it.server}" }
-    fileActivity(name)?.let { return it.name }
+    if (integrationCall() != null || fileActivity(name) != null) return "work"
     if (name == "file_list" || name == "file_stat") return name
     if (name == "desktop_tool") return "desktop/${args?.get("title")}"
     if (name == "linux_output") return args?.get("job_id")?.let { "linux_output/$it" }
@@ -92,7 +91,11 @@ private fun Block.foldKey(): String? {
         else -> true
     }
     if (!canFold) return null
-    return if (info.activity == Activity.Other) "other/$name" else info.activity.name
+    return when (info.activity) {
+        Activity.Command, Activity.Search, Activity.WebSearch, Activity.WebFetch -> "work"
+        Activity.Other -> "other/$name"
+        else -> info.activity.name
+    }
 }
 
 internal data class ExecutionSummary(
@@ -129,8 +132,11 @@ internal class ConversationRowCache {
     private var expansion = emptyMap<String, Boolean>()
     private var rows = emptyList<ConversationRow>()
 
-    fun project(conversation: Conversation, expanded: Map<String, Boolean>): List<ConversationRow> {
+    fun project(conversation: Conversation, choices: Map<String, Boolean>, folded: String? = null): List<ConversationRow> {
         val turns = conversation.turns
+        // A later tool can turn the reply into commentary. Only a tap can reopen this turn.
+        val expanded = if (folded != null && folded !in choices && turns.lastOrNull()?.let(::processExpansionKey) == folded)
+            choices + (folded to false) else choices
         var prefix = 0
         if (expanded == expansion) {
             val limit = minOf(turns.size, previous.size)
@@ -215,7 +221,7 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             val show = expanded[key] == true
             add(ConversationRow.Group(turn, tools, show, key))
             if (!show) continue
-            if (integration == null) {
+            if (integration == null || tools.any { it.integrationCall()?.server != integration.server }) {
                 tools.forEach { add(ConversationRow.Step(turn, it, live = false, grouped = true)) }
                 continue
             }
