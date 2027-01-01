@@ -101,3 +101,14 @@ test('SugarDive skill lives in Android assets, outside the everyday system promp
     [{ type: 'text', text: 'page\n' + skill.sugardive }])
   assert.equal(result[0].text, '[screen_read · fresh_read]\npage\n' + skill.sugardive)
 })
+
+test('method reuse and correction are available before commands with or without a screen guide', () => {
+  const tools = [{ name: 'app_guide' }, { name: 'app_note' }, { name: 'screen_read', group: 'screen' }]
+  for (const guide of [true, false]) {
+    const prompt = systemPromptSection('zh-CN', tools, { guide })
+    assert.match(prompt, /Reuse matching app and command hints.*Skip completed steps.*more=true.*returned package.*app_guide\(app, query\) once/)
+    assert.match(prompt, /verified fix.*list.*action="correct".*same ID.*complete steps/)
+    assert.equal(prompt.split('app_note(action="add")').length, 2)
+    assert.doesNotMatch(systemPromptSection('zh-CN', tools, { guide, permissionPreset: 'read-only' }), /app_note/)
+  }
+})

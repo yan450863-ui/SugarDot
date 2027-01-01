@@ -14,8 +14,12 @@ internal object ExperienceMethod {
     // Match a program and, when present, a literal subcommand. Never evaluate arguments.
     fun matchesCommand(steps: JsonArray, via: String, program: String, subcommand: String): Boolean = steps.any { step ->
         val obj = step as? JsonObject ?: return@any false
-        if ((obj.str("via") ?: "bash") != via) return@any false
-        val head = commandHead.find(obj.str("command") ?: return@any false) ?: return@any false
+        val command = when {
+            obj.str("tool") == via -> (obj["args"] as? JsonObject)?.str("command")
+            (obj.str("via") ?: "bash") == via -> obj.str("command")
+            else -> null
+        }
+        val head = commandHead.find(command ?: return@any false) ?: return@any false
         head.groupValues[1] == program && (subcommand.isEmpty() || head.groupValues[2] == subcommand)
     }
 

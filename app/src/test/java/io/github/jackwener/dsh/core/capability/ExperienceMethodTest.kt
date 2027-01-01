@@ -86,6 +86,24 @@ class ExperienceMethodTest {
         assertNull(hint())
     }
 
+    @Test fun oneMethodAcrossLookupAndMultipleCommandsIsShownOnlyOncePerTurn() = runBlocking {
+        val steps = """[{"tool":"linux_exec","args":{"command":"git status --short"}},{"command":"git diff --stat","via":"linux_exec"}]"""
+        x.newTurn("s", "检查变更")
+        assertTrue(writer.invoke(method(steps, "sugardot", "检查变更"), call).ok)
+        val id = store.all.value.single().id
+        fun hint(sub: String, via: String = "linux_exec") =
+            k.commandNotice("s", own, via, "git", sub, guide = true, learn = false)
+        k.newTurn("s", "检查变更")
+        assertTrue(read("sugardot", "query", "git status").contains(id))
+        assertNull(hint("status"))
+        assertNull(hint("diff"))
+        k.newTurn("s", "检查变更")
+        assertNull(hint("status", "bash"))
+        assertTrue(hint("status")!!.contains(id))
+        assertNull(hint("diff"))
+        assertTrue(read("sugardot", "id", id).contains("git diff --stat"))
+    }
+
     @Test fun generalCommandsHaveScopeAndKeepParametersAndWhitespace() = runBlocking {
         x.newTurn("s", "版本")
         val command = """[{"command":"git log --format='%h  %s' -- ${'$'}path","via":"bash"},{"tool":"file_read","args":{"path":"${'$'}path","limit":20}}]"""

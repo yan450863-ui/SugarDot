@@ -46,6 +46,10 @@ class AppKnowledge internal constructor(
         val offered = HashMap<String, List<AppNotes.Note>>()
         val attempted = HashSet<String>()
         val commands = HashSet<String>()
+        val shownMethods = HashMap<String, AppNotes.Note>()
+        fun remember(shown: List<AppNotes.Note>) {
+            for (note in shown) if (note.method != null) shownMethods[note.id] = note
+        }
         var prompted = false
         var turn = Any()
         var appended = 0
@@ -83,17 +87,21 @@ class AppKnowledge internal constructor(
             if (key in v.commands || v.appended >= MAX_PER_TURN) return null
             v.turn
         }
+        var offered = emptyList<AppNotes.Note>()
         val hints = if (!guide) null else notes?.notice(listOf(pkg), "SugarDot", max = 2, brief = true,
-            methodMatch = { ExperienceMethod.matchesCommand(it, via, program, subcommand) })
+            methodMatch = { note -> note.method != null && ExperienceMethod.matchesCommand(note.method, via, program, subcommand) &&
+                synchronized(visits) { visits(sessionId).shownMethods[note.id] != note } }) { offered = it }
         return synchronized(visits) {
             val v = visits(sessionId)
             if (v.turn !== turn || v.appended >= MAX_PER_TURN || !v.commands.add(key)) return null
+            val fresh = hints?.takeIf { offered.none { v.shownMethods[it.id] == it } }
+            if (fresh != null) v.remember(offered)
             val reminder = if (learn && !v.prompted) {
                 v.prompted = true
-                "After verifying a reusable method, use app_note(app=\"sugardot\", action=\"add\", goal, steps) with command + via and " +
-                    "\$variables. For a stale method, list then correct the same id. Skip duplicates and private data."
+                "After verifying a new reusable method, use app_note(app=\"sugardot\", action=\"add\", goal, steps) with command + via and " +
+                    "\$variables. For a verified fix, list then action=\"correct\" on the same id. Skip duplicates and private data."
             } else null
-            listOfNotNull(hints, reminder).joinToString("\n").ifBlank { null }?.also { v.appended++ }
+            listOfNotNull(fresh, reminder).joinToString("\n").ifBlank { null }?.also { v.appended++ }
         }
     }
 
@@ -109,8 +117,11 @@ class AppKnowledge internal constructor(
         }
         if (query != null || id != null) {
             if (query != null && id != null || packageName != null && pkg == null) return null
+            val turn = turnToken(sessionId)
             val local = pkg?.let {
-                notes?.notice(listOf(it), e?.display ?: labelOf(it), query = query, id = id, focused = true)
+                notes?.notice(listOf(it), e?.display ?: labelOf(it), query = query, id = id, focused = true) { shown ->
+                    synchronized(visits) { visits(sessionId).takeIf { v -> v.turn === turn }?.remember(shown) }
+                }
             }
             val guide = if (e != null && query != null)
                 ExperienceText.excerpt(e.body, query, e.display, 3)?.let { "App guide for ${e.display}:\n$it" }
@@ -140,6 +151,7 @@ class AppKnowledge internal constructor(
             if (showHints) {
                 visit.hints[pkg] = hints.hashCode()
                 visit.offered[pkg] = offered
+                visit.remember(offered)
             }
             val guide = entry?.takeIf { showGuide }?.let {
                 if (focused) visit.excerpts += it.id else visit.given += it.id
@@ -178,6 +190,7 @@ class AppKnowledge internal constructor(
             visit.offered.clear()
             visit.attempted.clear()
             visit.commands.clear()
+            visit.shownMethods.clear()
             visit.prompted = false
             visit.prompt = prompt?.take(4096)
         }
