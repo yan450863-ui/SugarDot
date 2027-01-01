@@ -72,6 +72,9 @@ class CardRenderTest {
                 var continued = 0
                 val expanded = mutableStateMapOf<String, Boolean>()
                 var approval by mutableStateOf(false)
+                var request by mutableStateOf(0)
+                val typing = """{"node":"e391","screen":"main","text":"喜鹊"}"""
+                val receipt = """Android screen tool "screen_type" (risk: write, needs unlock) wants to run with $typing"""
                 var showShell by mutableStateOf(false)
                 var sent = 0
                 var answer: Map<String,Pair<List<String>,String?>>? = null
@@ -139,8 +142,8 @@ class CardRenderTest {
                                 }
                                 Spacer(Modifier.height(24.dp))
                                 if (!approval) QuestionCard(qs, { sent++; answer=it }, { error("whole form skipped") })
-                                else ApprovalCard(PendingApproval("a", "s", "bash", null, null, args.toString(), Risk.sensitive, false),
-                                    PermissionPreset.Ask, { comment=it;true }) { result=it }
+                                else ApprovalCard(PendingApproval("a$request", "s", "screen_type", null, receipt, typing, Risk.write, true, true),
+                                    { comment=it;true }) { result=it }
                             }
                         }
                     }
@@ -289,12 +292,29 @@ class CardRenderTest {
                 approval=true
                 layout(510)
                 picture("approval")
+                node("操作需确认")
+                node("手机主屏 · 输入“喜鹊”")
+                val left = node("本轮允许").boundsInRoot
+                val right = node("本次允许").boundsInRoot
+                check(left.right <= right.left && right.right <= width && left.center.y == right.center.y)
+                check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t ->
+                    "本对话允许" in t.text || "screen_type" in t.text || "e391" in t.text } == true })
+                click("本轮允许")
+                check(result == ApprovalOutcome.AllowTurn)
+                request++
+                layout(510)
+                click("本次允许")
+                check(result == ApprovalOutcome.AllowOnce)
+                request++
+                result = null
+                layout(510)
                 val input=all().single { it.config.contains(SemanticsActions.SetText) }
                 check(input.config[SemanticsActions.SetText].action!!.invoke(androidx.compose.ui.text.AnnotatedString("先跳过这一步")))
                 layout()
                 picture("comment")
-                check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text=="允许一次" }==true })
-                click("发送并跳过")
+                val send = all().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("发送并跳过") == true }
+                check(send.config[SemanticsActions.OnClick].action!!.invoke())
+                layout()
                 check(comment=="先跳过这一步" && result==null)
                 showShell = true
                 layout()

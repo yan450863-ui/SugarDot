@@ -16,8 +16,8 @@ data class PendingApproval(
     val reason: String?,
     val arguments: String?,
     val risk: Risk,
-    /** dsh shows 始终允许 only when the host offers it; we offer a per-session grant except for dangerous tools. */
-    val canAlwaysAllow: Boolean,
+    val canAllowTurn: Boolean,
+    val screenGroup: Boolean = false,
 )
 
 data class PendingQuestion(

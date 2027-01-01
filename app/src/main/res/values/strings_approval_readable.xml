@@ -7,4 +7,11 @@
     <string name="approval_show_details">查看原始操作</string>
     <string name="approval_hide_details">收起原始操作</string>
     <string name="approval_allow_session">本对话允许</string>
+    <string name="approval_allow_turn">本轮允许</string>
+    <string name="approval_allow_once">本次允许</string>
+    <string name="approval_type_text">输入“%1$s”</string>
+    <string name="approval_append_text">追加“%1$s”</string>
+    <string name="approval_search_after">并搜索</string>
+    <string name="approval_clear_field">清空输入框</string>
+    <string name="approval_screen_scope">本轮含同屏点击、输入、滑动和滚动</string>
 </resources>

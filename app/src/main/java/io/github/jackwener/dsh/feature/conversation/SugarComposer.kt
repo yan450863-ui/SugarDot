@@ -364,8 +364,6 @@ internal fun SugarComposerFrame(
 ) {
     val colors = Dsh.colors
     val motion = rememberHomeMotion()
-    val scope = rememberCoroutineScope()
-    val launchScale = remember(motion) { Animatable(1f) }
     var focused by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var keyboardWasVisible by remember { mutableStateOf(false) }
@@ -492,47 +490,9 @@ internal fun SugarComposerFrame(
                     }
                     if (!compact) trailing()
                     val sendEnabled = stop || (attachmentsReady && canSend && !pending && !readOnly)
-                    val sendIcon = when {
-                        stop -> R.drawable.dsw_stop_fill
-                        editingMessage -> R.drawable.sugar_resend
-                        else -> R.drawable.sugar_send_arrow
-                    }
-                    val sendLabel = when {
-                        stop -> R.string.stop_generating
-                        editingMessage -> R.string.edit_resend
-                        else -> R.string.send_message
-                    }
-                    val ready = sendEnabled && !stop
-                    val readyScale = remember(motion) { Animatable(1f) }
-                    LaunchedEffect(ready, motion) {
-                        if (ready && motion) readyScale.buttonPulse(.8f) else readyScale.snapTo(1f)
-                    }
-                    val targetFill = when {
-                        stop -> colors.labelPrimary
-                        ready -> colors.brandPrimary
-                        else -> colors.buttonPrimaryDimmed
-                    }
-                    val fill = animateColorAsState(targetFill, tween(if (motion && !stop) 220 else 0), label = "send-fill")
-                    IconButton(onClick = {
-                        if (stop) onStop() else {
-                            if (motion) scope.launch { launchScale.buttonPulse(.88f) }
-                            closeEditor()
-                            onSend()
-                        }
-                    }, enabled = sendEnabled, modifier = Modifier.size(48.dp)) {
-                        Box(Modifier.size(38.dp).graphicsLayer {
-                            scaleX = if (stop) 1f else launchScale.value
-                            scaleY = scaleX
-                        }.clip(CircleShape).drawBehind { drawCircle(if (stop) targetFill else fill.value) },
-                            contentAlignment = Alignment.Center) {
-                            if (pending) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
-                                Spinner(20.dp, colors.info)
-                            } else DIcon(sendIcon, modifier = Modifier.graphicsLayer {
-                                scaleX = if (ready) readyScale.value else 1f
-                                scaleY = scaleX
-                            }, size = 21.dp, tint = if (sendEnabled) colors.labelOnPrimary else colors.labelTertiary,
-                                contentDescription = stringResource(sendLabel))
-                        }
+                    ComposerSendAction(sendEnabled, stop, editingMessage, pending, onStop = onStop) {
+                        closeEditor()
+                        onSend()
                     }
                 }
 
@@ -892,6 +852,58 @@ internal fun SugarModelChip(compactModelName: String, modelSummary: String, expa
                 DIcon(R.drawable.dsw_chevron_down_outline, Modifier.graphicsLayer { rotationZ = 180f * opened },
                     size = 12.dp, tint = accent.copy(.72f))
             }
+        }
+    }
+}
+
+@Composable
+internal fun ComposerSendAction(
+    enabled: Boolean, stop: Boolean = false, editingMessage: Boolean = false, pending: Boolean = false,
+    sendLabel: Int = when {
+        stop -> R.string.stop_generating
+        editingMessage -> R.string.edit_resend
+        else -> R.string.send_message
+    },
+    onStop: () -> Unit = {}, onSend: () -> Unit,
+) {
+    val colors = Dsh.colors
+    val motion = rememberHomeMotion()
+    val scope = rememberCoroutineScope()
+    val launchScale = remember(motion) { Animatable(1f) }
+    val sendIcon = when {
+        stop -> R.drawable.dsw_stop_fill
+        editingMessage -> R.drawable.sugar_resend
+        else -> R.drawable.sugar_send_arrow
+    }
+    val ready = enabled && !stop
+    val readyScale = remember(motion) { Animatable(1f) }
+    LaunchedEffect(ready, motion) {
+        if (ready && motion) readyScale.buttonPulse(.8f) else readyScale.snapTo(1f)
+    }
+    val targetFill = when {
+        stop -> colors.labelPrimary
+        ready -> colors.brandPrimary
+        else -> colors.buttonPrimaryDimmed
+    }
+    val fill = animateColorAsState(targetFill, tween(if (motion && !stop) 220 else 0), label = "send-fill")
+    IconButton(onClick = {
+        if (stop) onStop() else {
+            if (motion) scope.launch { launchScale.buttonPulse(.88f) }
+            onSend()
+        }
+    }, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Box(Modifier.size(38.dp).graphicsLayer {
+            scaleX = if (stop) 1f else launchScale.value
+            scaleY = scaleX
+        }.clip(CircleShape).drawBehind { drawCircle(if (stop) targetFill else fill.value) },
+            contentAlignment = Alignment.Center) {
+            if (pending) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
+                Spinner(20.dp, colors.info)
+            } else DIcon(sendIcon, modifier = Modifier.graphicsLayer {
+                scaleX = if (ready) readyScale.value else 1f
+                scaleY = scaleX
+            }, size = 21.dp, tint = if (enabled) colors.labelOnPrimary else colors.labelTertiary,
+                contentDescription = stringResource(sendLabel))
         }
     }
 }

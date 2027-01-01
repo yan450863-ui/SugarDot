@@ -60,4 +60,14 @@ class ApprovalSummaryTest {
             assertNull(command, approvalFileSummary("bash", buildJsonObject { put("command", command) }))
         }
     }
+
+    @Test fun deviceReceiptIsOnlyADisplayFallbackForTheMatchingAction() {
+        val json = """{"node":"e391","screen":"main","text":"喜鹊"}"""
+        val reason = """Android screen tool "screen_type" (risk: write, needs unlock) wants to run with $json"""
+        assertEquals(json, deviceApprovalPayload("screen_type", reason))
+        assertEquals("喜鹊", approvalDisplayArgs("screen_type", null, reason)?.approvalString("text"))
+        assertNull(approvalDisplayArgs("screen_tap", null, reason))
+        assertNull(approvalDisplayArgs("screen_type", null, reason.dropLast(1)))
+        assertEquals("新值", approvalDisplayArgs("screen_type", """{"text":"新值"}""", reason)?.approvalString("text"))
+    }
 }

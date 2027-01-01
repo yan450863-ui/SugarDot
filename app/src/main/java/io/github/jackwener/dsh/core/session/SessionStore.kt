@@ -100,7 +100,7 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class ApprovalOutcome { AllowOnce, AllowSession, Reject }
+enum class ApprovalOutcome { AllowOnce, AllowTurn, Reject }
 
 internal fun LoggedEvent.recordEngineUsage(metrics: EngineMetrics, generation: Int, local: Boolean, appended: Boolean) {
     if (local && appended && type == "assistant/message" && !isReplacement()) {
@@ -153,7 +153,7 @@ class SessionStore @Inject constructor(
     private val jianBrowser: dagger.Lazy<JianBrowserClient>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> android.util.Log.e(TAG, "session task crashed", e) })
-    private val states = SessionStates { sessionGrants.containsKey(it) }
+    private val states = SessionStates { turnGrants.containsKey(it) }
     private val recoveryText by lazy { io.github.jackwener.dsh.core.readPromptDefaults(context, "recovery.json") }
     private fun recoveryPrompt(key: String) = APP_PROMPT_PREFIX + recoveryText.getString(key)
     private val loadLock = Mutex()
@@ -174,7 +174,7 @@ class SessionStore @Inject constructor(
      * non-app prompt on an idle or network-waiting session, 重试) or stops the run.
      */
     private val autoContinued = ConcurrentHashMap.newKeySet<String>()
-    private val sessionGrants = ConcurrentHashMap<String, MutableSet<String>>()
+    private val turnGrants = ConcurrentHashMap<String, MutableSet<Pair<Long, String>>>()
     /** sessionId -> engine generation it was last resumed/created in. */
     private val resumedIn = ConcurrentHashMap<String, Int>()
     /** 工作目录 chosen for conversations that have not reached the engine yet (#76); sent before their first prompt. */
@@ -441,7 +441,7 @@ class SessionStore @Inject constructor(
 
     fun hasRunning() = states.values.any { it.value.running }
     internal fun importedSessions(ids: Set<String>) {
-        ids.forEach { id -> states.remove(id); resumedIn.remove(id); permissionGeneration.remove(id); sessionGrants.remove(id) }
+        ids.forEach { id -> states.remove(id); resumedIn.remove(id); permissionGeneration.remove(id); turnGrants.remove(id) }
     }
     private val maintenance = java.util.concurrent.atomic.AtomicBoolean()
     private val dataAdmission = Any()
@@ -1387,7 +1387,7 @@ class SessionStore @Inject constructor(
 
     // A preset change invalidates previous grants and pending cards, even after switching back.
     private fun revokeSessionApprovals(live: SessionLive) {
-        sessionGrants.remove(live.sessionId)
+        turnGrants.remove(live.sessionId)
         systemPermissionRequests.revoke(live.sessionId)
         states[live.sessionId]?.let(states::refresh)
         for (card in live.approvals) approvals[card.requestKey]?.complete(ApprovalOutcome.Reject)
@@ -1569,7 +1569,7 @@ class SessionStore @Inject constructor(
         withContext(Dispatchers.IO) { ShotStore.deleteSession(context, sessionId) }
         _status.update { it - sessionId }
         // The engine keeps the session's log: its id must not come back as a new conversation (#57).
-        resumedIn.remove(sessionId); permissionGeneration.remove(sessionId); sessionGrants.remove(sessionId); logSeqs.forget(sessionId)
+        resumedIn.remove(sessionId); permissionGeneration.remove(sessionId); turnGrants.remove(sessionId); logSeqs.forget(sessionId)
         memoryTurns.remove(sessionId)
         agentExport.removeSession(sessionId)
         clearConversationInstructions(sessionId)
@@ -1805,6 +1805,7 @@ class SessionStore @Inject constructor(
                         },
                     ).withLogged(logged)
                 }
+                if (appended && (type == "turn/start" || type == "turn/end")) turnGrants.remove(sessionId)
                 if (appended && resumingSteer) appendLocal(sessionId, "app/notice", buildJsonObject {
                     put("text", context.getString(R.string.steer_resumed))
                 })
@@ -1892,25 +1893,27 @@ class SessionStore @Inject constructor(
         val originalReason = p.s("reason")
         val extensionReason = extensionApprovalReason(originalReason, tool)
         val explicitAsk = review || extensionReason != null
-        val allowSession = canGrantToolForSession(tool, risk, explicitAsk)
         automaticToolApproval(preset, tool, risk, explicitAsk)?.let { return if (it) "allowed-once" else "rejected" }
-        if (allowSession && sessionGrants[sessionId]?.contains(tool) == true) return "allowed-once"
         val key = UUID.randomUUID().toString()
         val callId = p.s("callId")
         val args = callArguments(sessionId, p.s("sessionId"), callId)
+        val flow = flowOf(sessionId)
+        val turn = flow.value.approvalTurn()
+        val grant = if (turn != null && canGrantToolForTurn(tool, risk, explicitAsk))
+            turnApprovalScope(tool, args)?.let { turn to it } else null
+        if (grant != null && turnGrants[sessionId]?.contains(grant) == true) return "allowed-once"
         val deferred = CompletableDeferred<ApprovalOutcome>()
         approvals[key] = deferred
         val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, tool, callId, extensionReason ?: originalReason,
-            args, risk, canAlwaysAllow = allowSession), key, approvals, deferred) {
+            args, risk, canAllowTurn = grant != null, screenGroup = grant?.second?.startsWith("screen:") == true), key, approvals, deferred) {
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         android.util.Log.i(TAG, "approval $tool answered $outcome; preset now ${flowOf(sessionId).value.preset.id}")
-        if (currentPermission(sessionId) != preset) return "rejected"
+        if (currentPermission(sessionId) != preset || flow.value.approvalTurn() != turn) return "rejected"
         return when (outcome) {
             ApprovalOutcome.AllowOnce -> "allowed-once"
-            ApprovalOutcome.AllowSession -> if (allowSession) {
-                val flow = flowOf(sessionId)
-                sessionGrants.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(tool)
+            ApprovalOutcome.AllowTurn -> if (grant != null) {
+                turnGrants.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(grant)
                 states.refresh(flow)
                 "allowed-once"
             } else "rejected"
@@ -1928,7 +1931,7 @@ class SessionStore @Inject constructor(
         approvals[key] = answer
         val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, "memory_search", callId,
             "允许本次搜索${scopeName}中你发过的「$term」，并向当前模型提供最多 5 条匹配原文？", null,
-            Risk.sensitive, canAlwaysAllow = false), key, approvals, answer) {
+            Risk.sensitive, canAllowTurn = false), key, approvals, answer) {
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, "memory_search"))
         }
         if (outcome != ApprovalOutcome.AllowOnce || memoryAccess(sessionId) !== access) return null
@@ -1959,7 +1962,7 @@ class SessionStore @Inject constructor(
         val answer = CompletableDeferred<ApprovalOutcome>()
         approvals[key] = answer
         val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, tool, callId, headline, null,
-            if (write) Risk.write else Risk.sensitive, canAlwaysAllow = false), key, approvals, answer) {
+            if (write) Risk.write else Risk.sensitive, canAllowTurn = false), key, approvals, answer) {
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         return outcome == ApprovalOutcome.AllowOnce && memoryAccess(sessionId, write) === access
@@ -1989,7 +1992,7 @@ class SessionStore @Inject constructor(
         val answer = CompletableDeferred<ApprovalOutcome>()
         approvals[key] = answer
         val headline = context.getString(if (move) R.string.agent_move_approval else R.string.agent_copy_approval, path, directory)
-        val outcome = awaitCard(owner, PendingApproval(key, owner, tool, callId, headline, null, risk, canAlwaysAllow = false), key, approvals, answer) {
+        val outcome = awaitCard(owner, PendingApproval(key, owner, tool, callId, headline, null, risk, canAllowTurn = false), key, approvals, answer) {
             if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         return (binding to directory).takeIf {
@@ -2036,7 +2039,7 @@ class SessionStore @Inject constructor(
                 val tool = BrowserTools.DOWNLOAD
                 approvals[key] = answer
                 awaitCard(owner, PendingApproval(key, owner, tool, callId, headline, null, Risk.write,
-                    canAlwaysAllow = false), key, approvals, answer) {
+                    canAllowTurn = false), key, approvals, answer) {
                     if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
                 }
             }
@@ -2343,6 +2346,7 @@ class SessionStore @Inject constructor(
     }
 
     private suspend fun onTurnFinished(sessionId: String) {
+        turnGrants.remove(sessionId)
         if (missions.peek(sessionId)?.let { it.active && it.turn != null } == true) haltMission(sessionId, "interrupted")
         if (missions.peek(sessionId)?.terminal != false && waitForNetwork(sessionId)) return
         val flow = flowOf(sessionId)
