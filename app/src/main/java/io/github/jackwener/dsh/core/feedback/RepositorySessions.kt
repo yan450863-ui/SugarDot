@@ -14,18 +14,19 @@ import kotlinx.serialization.json.Json
 @Serializable
 internal class RepositoryGrant(
     val app: String, val login: String, val access: String, val until: Long,
-    val renewal: String? = null, val renewUntil: Long = 0,
+    val renewal: String? = null, val renewUntil: Long = 0, val web: Boolean = false,
 ) {
     companion object {
-        fun authorized(app: String, login: String, result: GitHubFeedbackApi.Poll.Authorized, now: Long) =
+        fun authorized(app: String, login: String, result: GitHubFeedbackApi.Poll.Authorized, now: Long, web: Boolean) =
             RepositoryGrant(app, login, result.token, now + result.expiresIn * 1000L,
-                result.renewal, now + result.renewalSeconds * 1000L)
+                result.renewal, now + result.renewalSeconds * 1000L, web)
     }
 }
 
 internal class RepositorySessions(
     private val client: String, private val read: () -> String?, private val save: (String) -> Unit,
     private val remove: () -> Unit, private val renew: (String, String) -> GitHubFeedbackApi.Poll.Authorized,
+    private val webRenew: (String, String) -> GitHubFeedbackApi.Poll.Authorized = renew,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
@@ -33,7 +34,6 @@ internal class RepositorySessions(
     private val changed = MutableStateFlow(0L)
     val revision = changed.asStateFlow()
     private var temporary: RepositoryGrant? = null
-    private var denied = false
     private var pendingAfter = 0L
     class Changed : IllegalStateException()
     class LoginRequired : IllegalStateException()
@@ -43,14 +43,13 @@ internal class RepositorySessions(
         val raw = read() ?: return null
         val grant = Json.decodeFromString<RepositoryGrant>(raw)
         check(client.isNotEmpty() && grant.app == client && GitHubFeedbackApi.loginPattern.matches(grant.login) &&
-            GitHubFeedbackApi.tokenPattern.matches(grant.access))
+            (GitHubFeedbackApi.tokenPattern.matches(grant.access) || grant.access.isEmpty() && grant.until == 0L && grant.renewal == null))
         return grant
     }
 
     private fun checkRevision(rev: Long) { if (rev != changed.value) throw Changed() }
     private fun replaced() {
         pendingAfter = 0
-        denied = false
         changed.value++
     }
     private fun persist(grant: RepositoryGrant) {
@@ -59,10 +58,10 @@ internal class RepositorySessions(
         check(read() == encoded)
     }
 
-    fun connect(rev: Long, login: String, result: GitHubFeedbackApi.Poll.Authorized) = synchronized(lock) {
+    fun connect(rev: Long, login: String, result: GitHubFeedbackApi.Poll.Authorized, web: Boolean = false) = synchronized(lock) {
         checkRevision(rev)
         check(client.isNotEmpty() && GitHubFeedbackApi.loginPattern.matches(login) && result.expiresIn > 30)
-        persist(RepositoryGrant.authorized(client, login, result, clock()))
+        persist(RepositoryGrant.authorized(client, login, result, clock(), web))
         temporary = null
         replaced()
     }
@@ -90,7 +89,7 @@ internal class RepositorySessions(
             else RepositoryAccess.State.Missing to null
         val time = clock() + 30_000
         val state = when {
-            denied || (g.until <= time && (g.renewal == null || g.renewUntil <= time)) -> RepositoryAccess.State.Expired
+            g.until <= time && (g.renewal == null || g.renewUntil <= time) -> RepositoryAccess.State.Expired
             g === temporary -> RepositoryAccess.State.Temporary
             else -> RepositoryAccess.State.Saved
         }
@@ -99,14 +98,17 @@ internal class RepositorySessions(
 
     fun rejected(rev: Long, grant: RepositoryGrant) = synchronized(lock) {
         if (rev == changed.value && current()?.access == grant.access) {
-            if (temporary != null) dropTemporary() else { denied = true; changed.value++ }
+            if (temporary != null) dropTemporary() else {
+                // Retain the login for the reconnect prompt, never the rejected credentials.
+                persist(RepositoryGrant(client, grant.login, "", 0))
+                replaced()
+            }
         }
     }
 
     suspend fun acquire(rev: Long): RepositoryGrant = rotation.withLock {
         val previous = synchronized(lock) {
             checkRevision(rev)
-            if (denied) throw LoginRequired()
             current() ?: throw LoginRequired()
         }
         val now = clock()
@@ -124,14 +126,14 @@ internal class RepositorySessions(
         }
         // The old renewal becomes invalid at rotation. Commit the response even if the caller
         // cancelled in flight, but never restore an account that was disconnected or switched.
-        val result = try { renew(client, renewal) } catch (e: GitHubFeedbackApi.Rejected) {
+        val result = try { (if (previous.web) webRenew else renew)(client, renewal) } catch (e: GitHubFeedbackApi.Rejected) {
             if (e.status == 401) { rejected(rev, previous); throw LoginRequired() }
             throw e
         }
         synchronized(lock) {
             checkRevision(rev)
             check(result.expiresIn > 60 && GitHubFeedbackApi.tokenPattern.matches(result.token))
-            val next = RepositoryGrant.authorized(client, previous.login, result, now)
+            val next = RepositoryGrant.authorized(client, previous.login, result, now, previous.web)
             persist(next)
             pendingAfter = 0L
             next

@@ -84,7 +84,7 @@ function companion(study = false) {
   const details = node('details', null, 'compHelp', panel);
   node('summary', '怎么悬浮？', '', details);
   note(
-    '在另一应用中，从屏幕侧边滑入并停顿，在智慧多窗侧边栏点小点。用顶部横条移动或收起。不是分屏，但其他应用可能失去焦点、暂停或限制显示。小点不接管其他应用。',
+    '在另一应用中，从屏幕侧边滑入并停顿，在智慧多窗侧边栏点糖点。用顶部横条移动或收起。不是分屏，但其他应用可能失去焦点、暂停或限制显示。糖点不接管其他应用。',
     details
   );
   if (!native) note('当前是网页。悬浮取决于浏览器和系统，截屏需原生版；可手动选图。', details);
@@ -116,7 +116,7 @@ function companion(study = false) {
     editor.replaceChildren();
     cropped = null;
   }
-  btn('问小点', explain, 'primary compSend');
+  btn('问糖点', explain, 'primary compSend');
   const result = node('div', '', 'compAnswer', panel);
   result.setAttribute('aria-live', 'polite');
   const actions = node('div', null, 'compLine', panel);
@@ -162,7 +162,7 @@ function companion(study = false) {
   note(
     study
       ? '先设置视觉模型，再选图并拖动框选。确认后只发送提问和选区，不带对话历史。'
-      : '快捷工具在本机运行。问小点只发送本次文字和选区，不带历史、不执行工具。'
+      : '快捷工具在本机运行。问糖点只发送本次文字和选区，不带历史、不执行工具。'
   );
   if (!hasModelKey())
     btn(

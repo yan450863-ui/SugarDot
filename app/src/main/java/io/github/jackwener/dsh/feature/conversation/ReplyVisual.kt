@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.core.designsystem.LocalReadingNight
+import io.github.jackwener.dsh.core.designsystem.replyContentWidth
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.DarkDsh
 import io.github.jackwener.dsh.R
@@ -129,7 +130,7 @@ internal fun ReplyMarkdown(
     val palette = if (night) DarkDsh else Dsh.colors
     androidx.compose.runtime.CompositionLocalProvider(LocalDshColors provides palette) {
     val surface = if (night) Modifier.clip(Radius.md).background(palette.bgBase).padding(10.dp) else Modifier
-    Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(replyContentWidth.then(surface), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         parts.forEachIndexed { index, source ->
             val parsed = if (source is ReplyPart.Deferred) {
                 remember(source) { resolveVisual(source.payload) }
@@ -174,12 +175,7 @@ internal fun ReplyMarkdown(
                 is ReplyPart.Canvas -> {
                     val region = canvas[part.region]
                     if (region == null) Text(part.fallback, style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                    else Column {
-                        ReplyCanvas(region)
-                        LocalBoard.current?.let { open ->
-                            androidx.compose.material3.TextButton({ open(part.region) }, Modifier.align(Alignment.End)) { Text("编辑画布 ↗") }
-                        }
-                    }
+                    else BoardMessageCard(part.region, region.fallback, region)
                 }
                 ReplyPart.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
             }

@@ -168,7 +168,15 @@ internal fun NavHostController.openFromSection(entry: NavBackStackEntry, from: S
 private fun InSettings(nav: NavHostController, e: NavBackStackEntry, content: @Composable (onTop: Boolean) -> Unit) {
     val graph = remember(e) { nav.getBackStackEntry<SettingsGraph>() }
     val top by nav.currentBackStackEntryAsState()
-    CompositionLocalProvider(LocalViewModelStoreOwner provides graph, LocalSugarSettings provides true) { content(top?.id == e.id) }
+    val depth = remember(e) {
+        when {
+            e.destination.hasRoute(SettingsRoute::class) -> 1
+            nav.previousBackStackEntry?.destination?.hasRoute(SettingsRoute::class) == true -> 2
+            else -> 3
+        }
+    }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides graph, LocalSugarSettings provides true,
+        io.github.jackwener.dsh.feature.settings.LocalSettingsDepth provides depth) { content(top?.id == e.id) }
 }
 
 /** 扩展 sub-pages (plugin, index entry, 管理索引). */

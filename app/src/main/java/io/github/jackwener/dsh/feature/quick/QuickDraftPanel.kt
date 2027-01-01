@@ -1,6 +1,5 @@
 package io.github.jackwener.dsh.feature.quick
 
-import androidx.compose.foundation.Image
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,47 +16,58 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
-import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.pressable
-import io.github.jackwener.dsh.feature.conversation.ImageAttachment
+import io.github.jackwener.dsh.feature.conversation.DraftImageThumbnail
 import io.github.jackwener.dsh.feature.conversation.modelLabel
 
 @Composable
-internal fun ScreenDraftActions(onClick: (String?) -> Unit) {
+internal fun ScreenDraftActions(onAsk: (() -> Unit)? = null, onClick: (String?) -> Unit) {
     val translate = stringResource(R.string.quick_draft_translate_image)
     val extract = stringResource(R.string.quick_draft_extract_text)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DButton(stringResource(R.string.quick_draft_translate), { onClick(translate) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-        DButton(stringResource(R.string.quick_draft_extract), { onClick(extract) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-        DButton(stringResource(R.string.quick_draft_ask_screen), { onClick(null) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+    val layout = if (onAsk != null) Modifier.wrapContentWidth().widthIn(max = 242.dp).fillMaxWidth().padding(top = 3.dp)
+        else Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)
+    Row(Modifier.fillMaxWidth().then(layout).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (onAsk != null) 8.dp else 6.dp)) {
+        @Composable
+        fun Action(label: Int, click: () -> Unit) {
+            if (onAsk == null) {
+                DButton(stringResource(label), click, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            } else {
+                Text(stringResource(label), Modifier.weight(1f).pressable(click, CircleShape)
+                    .background(Dsh.colors.bgModule, CircleShape).padding(horizontal = 4.dp, vertical = 6.dp),
+                    color = Dsh.colors.labelSecondary, style = DshType.xxs12, textAlign = TextAlign.Center,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Action(R.string.quick_draft_translate) { onClick(translate) }
+        if (onAsk != null) Action(R.string.float_ask, onAsk) else Action(R.string.quick_draft_extract) { onClick(extract) }
+        Action(if (onAsk != null) R.string.screenshot else R.string.quick_draft_ask_screen) { onClick(null) }
     }
 }
 
@@ -81,7 +91,6 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
             finally { draft.busy = false }
         }
     }
-    var preview by remember(draft) { mutableStateOf<ImageAttachment?>(null) }
     val presets = when (draft.kind.takeUnless { draft.isScreen && draft.composer.images.isEmpty() }) {
         QuickDraftKind.Image -> listOf(R.string.quick_draft_translate to R.string.quick_draft_translate_image, R.string.quick_draft_extract to R.string.quick_draft_extract_text)
         QuickDraftKind.Pdf -> listOf(R.string.quick_draft_summary to R.string.quick_draft_summary_pdf, R.string.quick_draft_translate to R.string.quick_draft_translate_pdf)
@@ -92,11 +101,11 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
         Column(Modifier.weight(1f, fill = false).heightIn(max = 270.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (draft.composer.images.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                draft.composer.images.forEach { image ->
+                draft.composer.images.forEachIndexed { index, image ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(image.thumb.asImageBitmap(), stringResource(R.string.quick_draft_image_preview),
-                            Modifier.size(80.dp).clip(Radius.md).background(colors.bgModule)
-                                .pressable({ preview = image }, Radius.md, !draft.busy))
+                        DraftImageThumbnail(draft.composer, image, index,
+                            Modifier.size(80.dp).clip(Radius.md).background(colors.bgModule),
+                            Radius.md, enabled = !draft.busy, scale = ContentScale.Fit)
                         IconBtn(R.drawable.dsw_close_outline, { draft.removeImage(image) },
                             enabled = !draft.busy, size = 44.dp, contentDescription = stringResource(R.string.remove_attachment))
                     }
@@ -162,19 +171,6 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
             DButton(stringResource(R.string.cancel), onCancel, variant = BtnVariant.Ghost, enabled = !draft.busy)
             DButton(stringResource(if (draft.busy) R.string.quick_draft_preparing else R.string.quick_draft_send), onSend,
                 enabled = imagesReady && sendEnabled && draft.canSend(acceptsImages))
-        }
-    }
-    preview?.let { image ->
-        DDialog({ preview = null }, stringResource(R.string.quick_draft_image_preview), {
-            DButton(stringResource(R.string.close), { preview = null }, variant = BtnVariant.Ghost)
-        }) {
-            val full = remember(image) {
-                runCatching {
-                    val bytes = android.util.Base64.decode(image.base64, android.util.Base64.NO_WRAP)
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }.getOrNull() ?: image.thumb
-            }
-            Image(full.asImageBitmap(), null, Modifier.fillMaxWidth().heightIn(max = 430.dp))
         }
     }
 }

@@ -2,7 +2,7 @@
   "string": [
     {
       "name": "app_name",
-      "value": "SugarDot 小点"
+      "value": "SugarDot 糖点"
     },
     {
       "name": "capture_reason",
@@ -10,11 +10,11 @@
     },
     {
       "name": "study_share_name",
-      "value": "小点闪控球"
+      "value": "糖点闪控球"
     },
     {
       "name": "study_access_name",
-      "value": "小点闪控球直读"
+      "value": "糖点闪控球直读"
     },
     {
       "name": "study_access_reason",

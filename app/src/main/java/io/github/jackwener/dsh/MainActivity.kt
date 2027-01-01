@@ -74,6 +74,7 @@ import io.github.jackwener.dsh.nav.onboardingOnStack
 import io.github.jackwener.dsh.nav.startOnboarding
 import io.github.jackwener.dsh.nav.openSetupModel
 import io.github.jackwener.dsh.nav.toHome
+import io.github.jackwener.dsh.service.AccessibilityRecovery
 import io.github.jackwener.dsh.service.TapTargets
 import io.github.jackwener.dsh.nav.openSettings
 import androidx.navigation.NavBackStackEntry
@@ -106,6 +107,7 @@ class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: S
 class MainActivity : ComponentActivity() {
     @Inject lateinit var account: AccountRepository
     @Inject lateinit var providerSettings: SettingsRepository
+    @Inject lateinit var repositoryAccess: io.github.jackwener.dsh.core.feedback.RepositoryAccess
     @Inject lateinit var mcpLogin: io.github.jackwener.dsh.core.extensions.AgentsAnywhereConnection
     @Inject lateinit var extensions: io.github.jackwener.dsh.core.extensions.ExtensionsRepository
     @Inject lateinit var updater: io.github.jackwener.dsh.core.update.AppUpdater
@@ -131,6 +133,11 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         io.github.jackwener.dsh.core.platform.AutoStart.reopen(this)
+        if (intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
+            AccessibilityRecovery.onLaunch(applicationContext)?.let { message ->
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
         val vm = ViewModelProvider(this)[MainViewModel::class.java]
         // Give the saved palette a chance to load before drawing the first app frame.
         val deadline = android.os.SystemClock.uptimeMillis() + 650L
@@ -264,6 +271,12 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleAppLink(intent: Intent?) {
         val callback = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && callback?.scheme == "https" &&
+            callback.host == "jian.sugardot.top" && callback.path == "/auth/github") {
+            intent.data = null
+            repositoryAccess.receiveWeb(callback.toString())
+            return
+        }
         if (intent != null && intent.action == Intent.ACTION_VIEW && callback != null &&
             callback.scheme == "dsh-android" && callback.host == "agents-anywhere") {
             intent.data = null

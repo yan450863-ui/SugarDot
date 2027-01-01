@@ -45,6 +45,17 @@ function sample(data, at, start, previous) {
     requestStart, estimate: !exact, reported: raw != null }
 }
 
+// Never forward provider messages, custom codes or request identifiers.
+const routeCodes = new Set(['TRANSPORT', 'STREAM_CLOSED', 'TIMEOUT', 'RATE_LIMIT', 'RATE_LIMIT_EXCEEDED',
+  'SERVER', 'QUOTA', 'ACCOUNT_QUOTA', 'INSUFFICIENT_QUOTA', 'EMPTY_RESPONSE', 'MALFORMED_RESPONSE', 'INVALID_RESPONSE'])
+function routeIssue(error) {
+  const issue = {}
+  const status = count(error?.status ?? error?.statusCode ?? error?.httpStatus)
+  if (status >= 400 && status <= 599) issue.status = status
+  if (routeCodes.has(error?.code)) issue.code = error.code
+  return issue
+}
+
 // Same boundaries as DSH's durable token meter. A settlement can replace the last
 // attempt for that step. A retry event makes the previous billable sample independent.
 export function desktopMetrics(events, values, messages, zone) {
@@ -82,6 +93,8 @@ export function desktopMetrics(events, values, messages, zone) {
     }
     add(usage, total)
     out.calls += turn.samples.length
+    out.turnStart = turn.start
+    out.turnEnd = end >= turn.start ? end : undefined
     const record = bySeq.get(turn.reply)
     if (turn.route) out.route = turn.route
     else delete out.route
@@ -98,12 +111,24 @@ export function desktopMetrics(events, values, messages, zone) {
   for (const event of events) {
     const { type, data: d, time, seq } = event
     if (!d || (event.surfaceOp != null && event.surfaceOp !== 'append')) continue
-    if (type === 'turn/start') { finish(); begin(time, d.turn); delete out.result }
+    if (type === 'turn/start') { finish(); begin(time, d.turn); delete out.result; delete out.issue }
     if (type === 'user/message' && d.source?.kind === 'user') {
       if (turn?.samples.length) finish(time)
       if (!turn) begin(time, d.turn)
       turn.start = count(time) ?? turn.start
       out.turns++
+    }
+    if (turn && turn.n === d.turn) {
+      if (type === 'llm/retry' && positive(d.retry) && count(d.step) != null) {
+        turn.retryStep = d.step
+        out.issue = { ...routeIssue(d.failure), retry: d.retry }
+        if (d.mode !== 'always' && count(d.maxRetries) >= d.retry) out.issue.limit = d.maxRetries
+      }
+      if (out.issue?.retry && turn.retryStep === d.step) {
+        if (type === 'llm/retry-started') out.issue.started = true
+        if (type === 'step/end' || type === 'assistant/message') delete out.issue
+      }
+      if (type === 'step/start') delete out.issue
     }
     if (type === 'request/context') window = positive(d.contextWindow)
     if (type === 'step/start') step = { time: count(time), turn: d.turn, step: d.step }
@@ -148,7 +173,9 @@ export function desktopMetrics(events, values, messages, zone) {
     }
     if (type === 'turn/end' && (turn?.n == null || d.turn == null || d.turn === turn.n)) {
       finish(count(time))
-      const result = d.reason?.kind ?? d.status
+      const result = d.reason?.kind === 'error' ? 'failed' : d.reason?.kind ?? d.status
+      if (result === 'failed') out.issue = routeIssue(d.reason?.error)
+      else delete out.issue
       if (['completed', 'failed', 'stopped', 'interrupted', 'cancelled'].includes(result)) out.result = result
     }
   }
@@ -187,6 +214,11 @@ export function codexMetrics(thread, update) {
       if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall', 'webSearch', 'imageView'].includes(item.type)) summary.tools++
       if (item.type === 'contextCompaction') summary.compactions++
     }
+  }
+  const latest = thread.turns?.at(-1)
+  if (latest?.status === 'failed') {
+    summary.result = 'failed'
+    summary.issue = routeIssue(latest.error)
   }
   const info = thread.tokenUsage ?? update
   const total = info?.total

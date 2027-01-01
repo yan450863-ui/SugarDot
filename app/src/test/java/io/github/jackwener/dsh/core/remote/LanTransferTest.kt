@@ -3,7 +3,7 @@ package io.github.jackwener.dsh.core.remote
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.session.automaticToolApproval
-import io.github.jackwener.dsh.core.session.canGrantToolForSession
+import io.github.jackwener.dsh.core.session.canGrantToolForTurn
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -29,7 +29,7 @@ class LanTransferTest {
             assertEquals(false,automaticToolApproval(PermissionPreset.ReadOnly,tool,Risk.write))
             assertNull(automaticToolApproval(PermissionPreset.Ask,tool,Risk.write))
             assertEquals(true,automaticToolApproval(PermissionPreset.Full,tool,Risk.write))
-            assertFalse(canGrantToolForSession(tool,Risk.write,false))
+            assertFalse(canGrantToolForTurn(tool,Risk.write,false))
         }
     }
 
@@ -86,9 +86,16 @@ class LanTransferTest {
         try {
             runBlocking {
                 withTimeout(40000) {
-                    val qr = RemotePairing.parse(proc.inputStream.bufferedReader().readLine() ?: error("No test host"))
+                    val pipe = proc.inputStream.bufferedReader()
+                    val qr = RemotePairing.parse(pipe.readLine() ?: error("No test host"))
                     assertTrue(qr.filesOnly)
                     val (host, secrets) = qr.exchange("test")
+                    assertEquals(32, host.deviceGroup.length)
+                    assertEquals(43, secrets.relay?.length)
+                    proc.outputStream.apply { write(1); flush() }
+                    val next = RemotePairing.parse(pipe.readLine())
+                    val (same, saved) = next.exchange(host.id, host.copy(relayEnabled = false), secrets.password)
+                    assertTrue(same.user == host.user && !same.relayEnabled && saved.password == null && saved.relay == secrets.relay)
                     assertFalse(host.shareApiKey || host.workspaceHost || host.desktopBridge || host.canRestoreDsh())
                     val ssh = SshTarget(host.host,host.port,host.user,password=secrets.password,trustedHostKey=host.hostKey)
                     val files = LanFiles(RuntimeEnvironment.getApplication()) { ssh }

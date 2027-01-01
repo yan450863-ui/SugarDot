@@ -53,8 +53,8 @@ internal fun rememberHomeMotion(): Boolean {
 @Composable
 internal fun HomeBackdrop(welcome: Boolean) {
     val skin = LocalSkin.current
-    if (skin.id != "glow") {
-        SkinBackdrop(skin, Dsh.colors.isDark)
+    if (skin.wall != "glow" || skin.gradientEnd.isNotEmpty() || skin.base != "#e9e3fb" || skin.opacity != 62) {
+        SkinBackdrop(skin, Dsh.colors.isDark, LocalSkinTrial.current.value?.image)
         return
     }
     val dark = Dsh.colors.isDark

@@ -1,36 +1,100 @@
-# SugarDot 糖点
+<p align="center"><img src="docs/demo420/mark.svg" width="62" alt=""></p>
+<h1 align="center">SugarDot 糖点</h1>
 
-[Windows 连接助手](https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.1/SugarDotBridge.exe) · [DSH NEXT 插件](https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.0/sugardot-remote-bridge-1.13.0-lan.16.tgz) · [文件夹共享与手机配对说明](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
+<p align="center"><strong>免 Root 的 Android AI 助手</strong><br>在对话里用图表和表单交流。<br>在手机上开发应用、打包 APK、安装和更新。<br>内置联网搜索与多图源，支持视觉脱敏。<br>可接入多家模型供应商。</p>
 
-仅配对自己的可信手机。升级连接助手前请检查已配对设备。Codex 已配对手机可直接将对话切换至完全访问，允许执行命令和修改共享文件夹之外的文件。可在电脑「配对与设备」中限制或移除设备。
+<p align="center">
+  <a href="https://github.com/yan450863-ui/SugarDot/releases/latest"><img src="https://img.shields.io/github/v/release/yan450863-ui/SugarDot?label=Release&amp;color=2563eb" alt="最新正式版"></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/Android-10%2B-16836b" alt="Android 10 及以上"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-7654c4" alt="Apache 2.0 开源许可"></a>
+</p>
 
-**Android 手机上的开源 AI Agent。** 让小点查网页、整理文件，或在你授权后打开其他 App、读取页面、点按和输入。你可以自选模型，在同一个会话里查看执行步骤和结果。
+<p align="center"><a href="https://github.com/yan450863-ui/SugarDot/releases/latest"><strong>下载 Android 版</strong></a>　·　<a href="#安装">快速开始</a>　·　<a href="https://jian.sugardot.top/">官网</a></p>
 
-[下载最新正式版 APK（进入发行页）](https://github.com/yan450863-ui/SugarDot/releases/latest) · [安装](#安装) · [手机自动化](#手机自动化) · [隐私与权限](#隐私与权限) · [维护与反馈](#维护与反馈)
+<p align="center"><img src="docs/demo420/overview.webp" width="600" alt="从手机对话到可视化图表和应用打包"></p>
 
-**Android 10 及以上 · ARM64 · 免 Root。** SugarDot 内置原生 Node.js 引擎。日常对话只需安装一个 APK，配置模型即可使用，无需导入依赖包、开启无障碍服务或安装配套应用。
+## 可视化交流
 
-**连接助手使用说明**　仅连接 Codex 无需插件。使用 DSH NEXT 时，在糖点连接助手的「插件管理」打开内置插件目录，在 DSH NEXT 中安装并启用，随后回到助手首页点击「扫码连接」。查看设备和修改权限统一使用助手的「设备管理」。[安装与重连说明](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
+把账单变成趋势图，把出行计划做成能改人数、自动重算的预算表。也可以用表单收集偏好，用思维导图整理分工。　[看交互示例 →](docs/features/visual.md)
 
-**4.1.8 更新**　内置浏览器的登录共享开关、网站数据管理和 GitHub 仓库授权统一放在设置的「隐私保护」底部。已有登录和授权保持不变。
+<p align="center"><img src="docs/demo420/camping-4.2.1.png" width="46%" alt="露营预算调到 6 人，合计 780 元"> <img src="docs/demo420/traffic-4.2.1.png" width="46%" alt="交通费折线图，12 月多花 140 元"></p>
 
-**4.1.7 更新**　默认能力按用途分组，支持主题编辑与预览，调整计划和目标的交互。统一本机和远程对话的过程显示，修复部分安装包缺少引擎运行文件的问题。搭配本版连接助手及 DSH NEXT 插件，可一次扫码配对同一电脑上的 Codex 与 DSH，直接选择手机图片和文件发到获准的对话。旧设备的附件权限仍由电脑端管理。
+## 随身编程与 APK 打包
 
-**4.1.6 更新**　计划确认后可以执行一次，或启动可暂停的持续目标。SugarDive 支持按应用查询和更正操作经验。纯文字模型可使用已配置的识图模型代读图片。优化了对话卡片、模型设置和用量统计。桌面连接助手与 DSH NEXT 插件更新至 1.12.1。
+从一句需求开始，在手机上写代码、编译、签名并安装应用。想给单词卡加个错词本？在原项目里改好，沿用签名重新打包就能覆盖安装。　[看开发流程 →](docs/features/android.md)
 
-**手机截图里，往往不止你想问的内容。** 比如想让小点解释一张账单，截图里还可能带着手机号和银行卡号。SugarDot 支持**图片与屏幕视觉脱敏**，可在手机上识别并遮盖敏感文字，再把处理后的图片交给模型，减少无关信息外发。
+## 增强视觉脱敏
 
-在「设置 → 隐私保护」开启「发送前脱敏」和「图片脱敏」。图片脱敏默认关闭，适用于聊天图片、内置浏览器截图询问和已接入的屏幕视觉工具。识别可能遗漏，请在发送前检查图片，必要时先裁剪或手动遮挡。
+开启后，糖点在本机识别并遮盖图片和截图中的敏感文字。发送前还可以替换消息里的密钥、密码和自定义脱敏词。　[查看保护范围 →](docs/features/privacy.md)
 
-**首次安装时，文本「发送前脱敏」默认开启。** SugarDot 在手机上检查发往已接入模型和搜索服务的文本，将识别到的密钥、令牌和密码替换为占位符。你可以在[隐私保护](#隐私与权限)中选择是否同时处理个人信息。
+## 内置联网搜索与多图源
+
+查开放时间、对比预约条件、找展厅照片，一次提问就能得到带来源的对照表和图片画廊。网页和图片搜索无需另配搜索密钥。　[看图文检索 →](docs/features/search.md)
+
+## 多供应商模型接入
+
+支持 DeepSeek、ChatGPT 和兼容 OpenAI 的接口。对话、识图、生图、视频生成可以分别选模型，纯文字模型也能请识图模型代读图片。　[看接入方式 →](docs/features/models.md)
+
+## 手机自动化与后台屏
+
+授权后，让糖点跨应用读取商品规格、换算单价，或定时整理报价。支持后台屏的设备还能让糖点在另一块屏幕上操作，主屏留给你。　[看自动化示例 →](docs/features/phone.md)
+
+## 网页制作
+
+说出想做的工具，再边用边改。比如先做一张收支明细表，再加环形图，每记一笔就能看到分类占比的变化。　[看记账示例 →](docs/features/web.md)
+
+<p align="center"><img src="docs/demo420/ledger.gif" width="420" alt="糖点提问、DeepSeek 生成网页与浏览器记账演示"></p>
+
+## 子代理协作与持续任务
+
+筹备团建时，让多个子代理同时查交通、场地和餐费，再汇总成人均预算。长任务可以按计划逐项核验，途中也能暂停、调整和继续。　[看任务分工 →](docs/features/agents.md)
+
+## 文件、录音与数据分析
+
+在工作区预览 PDF、PPTX 和 SVG，把会议录音转成带负责人和截止日期的待办，或对比两份 CSV 账单找出超支项。　[看处理示例 →](docs/features/files.md)
+
+## 电脑互联
+
+扫码接续电脑上的 Codex 或 DSH NEXT 对话。用手机发设计稿，让电脑修改项目、运行测试，再从手机查看改动。　[看连接步骤 →](docs/features/remote.md)
+
+<p align="center"><img src="docs/demo420/devices.webp" width="520" alt="手机与电脑共享项目文件、接续任务"></p>
+
+> 仅配对可信手机。已配对手机可将 Codex 对话切换到完全访问，执行命令和修改共享文件夹以外的文件。升级前请检查电脑上的配对设备，按需限制或移除。
+
+<details>
+<summary>如何连接 Windows 电脑</summary>
+
+1. 在 Windows 上打开[连接助手](https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.1/SugarDotBridge.exe)，让手机和电脑连入同一局域网。
+2. 用糖点扫码配对，选择电脑上的 Codex 或 DSH NEXT 对话。
+3. 在手机上继续提问，查看电脑端的执行结果。[查看配对与共享步骤](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
+
+连接 Codex 无需插件。使用 [DSH NEXT 插件](https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.0/sugardot-remote-bridge-1.13.0-lan.16.tgz)时，在连接助手的「插件管理」打开内置插件目录，在 DSH NEXT 中安装并启用插件，再回到助手首页扫码连接。
+
+</details>
 
 ## 安装
 
-1. 打开[最新发行页](https://github.com/yan450863-ui/SugarDot/releases/latest)，选择「安卓手机安装包（ARM64 APK）」。旧版发行页可按 `.apk` 后缀查找。只在手机上使用糖点，下载这一项即可。
-2. 安装后打开「设置 → 模型服务」，登录支持的模型服务，或填写 OpenAI 兼容接口地址和密钥。获取模型列表，选择默认模型。使用远程模型需要联网，费用取决于服务商。
-3. 发一条消息试试「车费 240 元，住宿 600 元，门票每人 80 元。做一张 4 人出游预算表，列出总价和人均费用。」核对结果应为总计 1160 元、人均 290 元。
+Android 10 及以上 · ARM64 · 免 Root。普通对话无需开启无障碍服务。
 
-### 增强模块
+1. 从[最新发行页](https://github.com/yan450863-ui/SugarDot/releases/latest)下载并安装 ARM64 APK。
+2. 打开「设置 → 模型服务」，登录服务商或填写兼容接口地址和密钥，获取模型列表并选择默认模型。
+3. 新建对话，试试“午餐 28 元，地铁 6 元，今天一共花了多少？”
+
+使用远程模型需要联网，费用由服务商决定。
+
+<details>
+<summary>手机操作与后台屏权限</summary>
+
+在「设置 → 应用授权与手机能力」按需开启无障碍服务。
+
+系统和应用支持后台屏时，授权 Shizuku 后可以试试“在后台屏打开计算器，算 240 加 600”。登录状态和受保护页面可能限制操作。
+
+可查看[应用启动实现](app/src/main/java/io/github/jackwener/dsh/core/capability/tools/AppTools.kt)、[屏幕读取与操作实现](app/src/main/java/io/github/jackwener/dsh/core/capability/tools/ScreenTools.kt)和[权限说明](app/src/main/java/io/github/jackwener/dsh/feature/settings/PermissionCatalog.kt)。
+
+</details>
+
+<details>
+<summary>增强模块与 APK 构建</summary>
 
 打开「设置 → 增强模块」。**联网搜索**已内置，网页和图片搜索无需安装或配置搜索密钥。**Linux v2** 和**编程工具**按需安装。可选模块装好后，「安装」变为「更新」。想暂时停用可关闭开关，确定不再需要时再点「卸载」。
 
@@ -39,6 +103,8 @@
 - **本地导入**使用页面共用的「导入」入口。选择匹配的 `DSH-Linux-Dependencies-v2-arm64-v8a.zip`、`SugarDot-Android-Java-1.zip` 或 `SugarDot-Android-2.zip`，糖点会识别对应的模块和版本。请核对来源、版本和设备架构。
 
 需要签名时，在「增强模块 → 编程工具」内打开 APK 签名，手动选择未签名 APK 和自己的证书。请保管好私钥、密钥库和密码，不要发给模型。更新已有应用前先核对签名证书是否一致。
+
+</details>
 
 <details>
 <summary>升级、校验与新手指引</summary>
@@ -49,28 +115,21 @@
 
 </details>
 
-## 手机自动化
+## 配套应用
 
-**小点能在其他 App 里做什么？** 在系统和目标应用允许的页面上，小点可以打开应用、读取界面元素、点按按钮、滚动列表和填写文本。你可以在「设置 → 应用授权与手机能力」查看授权状态，按任务开启所需权限。
+在 SugarDot 与配套应用的设置中开启「多应用联通」。首次安装后先打开一次配套应用。
 
-| 想做的事 | 可以这样试 | 使用条件 |
-| --- | --- | --- |
-| 在手机上查设置 | 打开系统设置，搜索“字体大小”，找到入口就停下，不修改设置。 | 读取控件和点按可使用 SugarDot 无障碍服务 |
-| 在其他 App 中整理信息 | 在当前页面向下滚动一次，把可见的商品名称和价格整理成表。 | 页面需允许读取，先确认可见信息适合交给所选模型 |
-| 在后台屏操作应用 | 在后台屏打开计算器，算一下 240 加 600。 | 需要已授权的 Shizuku，且系统与目标应用支持后台屏 |
-
-**微信、外卖等应用能用吗？** 可以尝试查找入口、浏览列表、填写草稿等步骤。应用版本、登录状态、受保护页面和系统限制都会影响结果。涉及验证码、发送消息、提交订单或付款时，建议让小点停在确认前，由你核对并完成。具体应用的全流程兼容性需要在你的设备上验证。
-
-可查看[应用启动实现](app/src/main/java/io/github/jackwener/dsh/core/capability/tools/AppTools.kt)、[屏幕读取与操作实现](app/src/main/java/io/github/jackwener/dsh/core/capability/tools/ScreenTools.kt)和[权限说明](app/src/main/java/io/github/jackwener/dsh/feature/settings/PermissionCatalog.kt)。
-
-## 网页、文件与模型
-
-- **查资料**　让小点比较几个网页的内容，列出差异和来源。需要沿用浏览器登录状态时，可按需连接[简浏览器](#配套应用)。
-- **处理文件**　工作区可预览 PDF、CSV、Excel 和压缩包目录。图片可以圈选和标注。会话、草稿与附件独立保存，重新打开后可继续工作。
-- **按任务选模型**　在「默认能力」中调整供应商和模型优先级，选择自动切换或锁定首选。图片理解、图片生成和视频生成可以分别选模，实际可用性取决于服务商。
-- **连接电脑**　可扫码连接同一局域网内的 DSH NEXT，电脑端插件需单独安装。详见 [4.0.2 发行说明](https://github.com/yan450863-ui/SugarDot/releases/tag/v4.0.2)。
+- **[简浏览器](https://github.com/yan450863-ui/jian-browser/releases/latest)**　支持为当前任务选择浏览空间。「专用 AI 空间」独立保存网站登录，「通用空间」沿用日常浏览登录。可以直接说「用 AI 空间打开这个网页」，也可以等选择卡出现后点选或取消。访问已打开的标签仍需单独授权。旧版简浏览器不支持专用空间时会提示升级。
+- **[简应用](https://github.com/yan450863-ui/jian-app/releases/latest)**　可提供文件处理、网页模块和后台下载。实际可用功能取决于已安装版本和授权，下载进度可在任务面板查看。
 
 ## 隐私与权限
+
+**哪些数据仍会发出？** 使用远程模型时，服务商会收到处理后的请求和必要的认证凭据。文本和图片识别都可能漏判或误判。图片脱敏只遮盖识别出的敏感文字，不保证遮盖人脸、二维码或其他视觉内容。未接入的图片通道、音频、网页 GET 地址、Shell 和第三方插件自行发起的请求不在统一脱敏范围内。发送前请检查附件和页面内容。
+
+**如何控制手机访问？** 在「设置 → 应用授权与手机能力」中按任务管理屏幕操作、文件、通知等能力。关闭应用内的能力开关后，如需撤销系统授权，请到 Android 系统设置中操作。
+
+<details>
+<summary>查看脱敏范围、默认开关与设置截图</summary>
 
 在「设置 → 隐私保护」中，你可以查看本机脱敏流程、调整规则，并按服务查看检查和替换次数。修改从下一次请求生效，升级时沿用已保存的选择。
 
@@ -91,9 +150,7 @@
 
 以上为 SugarDot 4.0.4 在 Android 16 上的真机截图，已裁去状态栏和使用统计。
 
-**哪些数据仍会发出？** 使用远程模型时，服务商会收到处理后的请求和必要的认证凭据。文本和图片识别都可能漏判或误判。图片脱敏只遮盖识别出的敏感文字，不保证遮盖人脸、二维码或其他视觉内容。未接入的图片通道、音频、网页 GET 地址、Shell 和第三方插件自行发起的请求不在统一脱敏范围内。发送前请检查附件和页面内容。
-
-**如何控制手机访问？** 在「设置 → 应用授权与手机能力」中按任务管理屏幕操作、文件、通知等能力。关闭应用内的能力开关后，如需撤销系统授权，请到 Android 系统设置中操作。
+</details>
 
 [隐私说明](docs/PRIVACY.md) · [默认配置测试用例](app/src/test/java/io/github/jackwener/dsh/core/privacy/PrivacyConfigTest.kt) · [本地脱敏源码](js/packages/bundle-android/privacy-core.mjs) · [请求处理测试](js/test/privacy-fetch.test.mjs)
 
@@ -101,60 +158,12 @@
 
 [正式版与更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [主分支提交](https://github.com/yan450863-ui/SugarDot/commits/main/) · [已关闭的问题](https://github.com/yan450863-ui/SugarDot/issues?q=is%3Aissue%20is%3Aclosed) · [使用讨论](https://github.com/yan450863-ui/SugarDot/discussions) · [提交问题](https://github.com/yan450863-ui/SugarDot/issues/new/choose)
 
-| 版本 | 主要变化 |
-| --- | --- |
-| [4.0.4](https://github.com/yan450863-ui/SugarDot/releases/tag/v4.0.4) | 修复「默认能力」和「手机能力」抽屉悬空，长列表可滚动 |
-| [4.0.3](https://github.com/yan450863-ui/SugarDot/releases/tag/v4.0.3) | 支持模型优先级和多模态独立选模，集中查看手机授权 |
-| [4.0.2](https://github.com/yan450863-ui/SugarDot/releases/tag/v4.0.2) | 修复部分设备引擎启动失败，改进崩溃恢复与兼容模式 |
-
 **设备兼容性**　项目曾在 Android 16 的 ARM64 手机上测试。HarmonyOS 5 及以上的安卓兼容环境尚未完成验证。已有 HarmonyOS 6 用户反馈安装 Python 时出现 `signal 11`，原因仍在排查。遇到此问题无需反复下载已校验的依赖包。
 
 **分享实测或报告问题**　请写明 SugarDot 版本、机型、系统版本、目标 App 版本、操作步骤、预期和实际结果。若使用兼容环境，请附上兼容应用版本。可在「设置 → 关于」生成诊断报告。公开提交前请检查并移除密钥、账号、个人文件、聊天内容和截图中的隐私信息。
 
-## 交互示例
-
-下面是早期版本的功能截图，当前界面可能有所调整。
-
-| 分步填写活动安排 | 把导图带到画布里 | 播放录音并在本机转录 |
-| --- | --- | --- |
-| ![在表单里选择户外并勾选伞和水](docs/screenshots/form-3.1.15.png) | ![水果店分工导图进入可编辑画布](docs/screenshots/board-3.1.15.png) | ![暂停播放并查看合成样例的转录文字](docs/screenshots/audio-3.1.15.png) |
-| 日期和时间用系统选择器填写。 | 移动节点时连线跟随，可撤销、恢复和导出。 | 首次使用需下载或导入约 42 MB 的中文识别包。 |
-
-试试让小点「按人数和人均费用做个可调的预算，再让我选择时间、地点和携带物品」。拖动人数滑块就能重算总价。点「放入输入栏」后，还能修改内容再发送。
-
-回复支持公式、代码高亮、多组趋势和甘特图。长回复里的第四个及后续图示可以点开查看。
-
-### 在对话里查看和比较数据
-
-| 看趋势和变化 | 对比不同方案 | 在表格里查找 |
-| --- | --- | --- |
-| ![下载量与延迟的变化趋势](docs/screenshots/overview-3.1.14.png) | ![速度、成本与离线使用对比](docs/screenshots/compare-3.1.14.png) | ![在名称列搜索 H 得到一条记录](docs/screenshots/filter-3.1.14.png) |
-| 点指标查看上期数值和历史记录。 | 点「仅看差异」隐藏相同项。 | 选择搜索范围，点行查看详情。 |
-
-以上是同一条示例回复的真机截图。示例中，启动时间从 820 毫秒缩短到 640 毫秒，点「查看差值」可以把下降 21.95% 换算成减少 180 毫秒。原值为零时只显示差值。
-
-表格支持按表头切换升序、降序和原顺序。长按可以复制单元格、整行或整张表。打开画布即可添加文字、图形和箭头，调整描边、填充和图层。
-
-## 会话与任务
-
-点击会话标题打开右侧面板，顶部可以切换「信息」和「任务」。向左滑动聊天页面可直接查看后台任务。
-
-- **信息**里可以查看运行轨迹、上下文用量、工作区和余额，调整思考深度与权限。打开计划模式后，下一条消息会使用计划模式。
-- **任务**里可以查看下载进度和后台对话，点击「回到对话」继续处理。
-- **笔记、记忆和计划**在信息页底部。手动添加的记忆保存在本机，不会自动发送给模型。
-
-标题右侧的盾牌和圆环分别打开权限与上下文详情。展开输入栏即可选择模型。
-
-执行时可以看到当前步骤和耗时。完成后，点摘要展开工具记录、结果和错误。需要你确认的操作会单独显示。点回复下方的扬声器朗读正文，再点一次停止。
-
-## 配套应用
-
-在 SugarDot 与配套应用的设置中开启「多应用联通」。首次安装后先打开一次配套应用。可在[简系列发行页](https://github.com/yan450863-ui/jian-app/releases)查看可用版本。
-
-- **简浏览器**支持为当前任务选择浏览空间。「专用 AI 空间」独立保存网站登录，「通用空间」沿用日常浏览登录。可以直接说「用 AI 空间打开这个网页」，也可以等选择卡出现后点选或取消。访问已打开的标签仍需单独授权。旧版简浏览器不支持专用空间时会提示升级。
-- **简应用**可提供文件处理、网页模块和后台下载。实际可用功能取决于已安装版本和授权，下载进度可在任务面板查看。
-
-## 从源码构建
+<details>
+<summary>从源码构建</summary>
 
 构建环境和依赖来源记录在 [构建说明](docs/BUILD-LINUX.md)。版本配置见 [`tools/release.properties`](tools/release.properties)。正式构建使用固定签名和共享入口。
 
@@ -164,6 +173,8 @@
   -NpmCli C:\path\to\npm-cli.js `
   -GoExe C:\path\to\go.exe -Publish
 ```
+
+</details>
 
 ## 开源许可
 

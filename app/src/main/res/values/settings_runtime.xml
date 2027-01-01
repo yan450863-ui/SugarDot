@@ -1,0 +1,15 @@
+<resources>
+    <string name="runtime_device">设备</string>
+    <string name="runtime_devices">运行设备</string>
+    <string name="runtime_state">运行状态</string>
+    <string name="runtime_connection">连接状态</string>
+    <string name="runtime_arch">架构</string>
+    <string name="runtime_start">启动</string>
+    <string name="runtime_engine">引擎</string>
+    <string name="runtime_yes">支持%1$s</string>
+    <string name="runtime_no">不支持%1$s</string>
+    <string name="runtime_unknown">%1$s · 未确认</string>
+    <string name="runtime_model_number">型号</string>
+    <string name="runtime_protocol">协议</string>
+    <string name="runtime_address">地址</string>
+</resources>

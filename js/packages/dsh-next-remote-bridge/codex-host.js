@@ -67,7 +67,7 @@ export async function installCodex(channel, variables, extra, registry, manager,
       if (!valid() || signal.aborted) throw new Error('Disconnected')
       if (method === 'initialize') {
         initialized = true
-        const sugarDotRelay = manager.remoteGrant?.(username) ?? ''
+        const sugarDotRelay = manager.registration?.(username) ?? ''
         if (files) return {sugarDotFiles:1, ...(sugarDotRelay && {sugarDotRelay})}
         return { ...(sugarDotRelay && {sugarDotRelay}), sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotMetrics: 1 }
       }
@@ -371,9 +371,10 @@ export async function run(root, background = false, token, desktop, extraRoots =
           return
         }
         if (stopping) return
-        if (/^invite:[a-f0-9]{32}$/.test(command)) {
-          const code = manager.refresh(filesOnly || coopOnly ? undefined : 'chat') || ''
-          process.stdout.write(command + ':' + Buffer.from(code).toString('base64') + '\n')
+        if (/^invite:[a-f0-9]{32}(?::[a-f0-9]{32}:[01])?$/.test(command)) {
+          const [, id, group, remote] = command.split(':')
+          const code = manager.refresh(filesOnly || coopOnly ? undefined : 'chat', group, remote === '1') || ''
+          process.stdout.write('invite:' + id + ':' + Buffer.from(code).toString('base64') + '\n')
           return
         }
         if (command.startsWith('permissions:')) {

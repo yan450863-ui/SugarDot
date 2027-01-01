@@ -83,7 +83,7 @@ function openHistory() {
   const links = grouped();
   panelLink('模型与隐私', 'shield', openChild(settings, openHistory), links);
   if (s.messages.length) panelLink('导出当前对话', 'paper', () => exportText('SugarDot.md',
-    s.messages.map(m => '## ' + (m.role === 'user' ? '我' : '小点') + '\n\n' + m.content).join('\n\n')), links, 'Markdown');
+    s.messages.map(m => '## ' + (m.role === 'user' ? '我' : '糖点') + '\n\n' + m.content).join('\n\n')), links, 'Markdown');
 }
 $('history').onclick = openHistory;
 

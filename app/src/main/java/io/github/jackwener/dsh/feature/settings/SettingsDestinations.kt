@@ -60,11 +60,10 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     page(storage, R.string.storage_used, SectionRoute(storage), "软件大小 应用大小 数据占用 缓存明细 自动清理 清理缓存 图片预览缓存 cache")
     page(storage, R.string.storage_archived, SectionRoute(storage, panel = "archived"), "归档对话 删除对话 恢复对话 归档会话 删除会话 archive delete")
     val general = SettingsSection.General
-    row(general, R.string.floating_ball, "悬浮按钮 浮窗 悬浮窗 浮球 小窗")
+    row(general, R.string.floating_ball, "悬浮球 悬浮按钮 浮窗 悬浮窗 浮球 小窗")
     row(general, R.string.ball_status_setting, "悬浮球状态", target = if (settings.floatingBall && android.provider.Settings.canDrawOverlays(context)) R.string.ball_status_setting else R.string.floating_ball)
-    row(general, R.string.task_position, "灵动岛 任务岛 顶部胶囊 悬浮球旁", target = when {
+    row(general, R.string.task_position, "灵动岛 任务岛 顶部胶囊 悬浮球", target = when {
         !settings.floatingBall || !android.provider.Settings.canDrawOverlays(context) -> R.string.floating_ball
-        !settings.ballStatus -> R.string.ball_status_setting
         else -> R.string.task_position
     })
     row(general, R.string.default_assistant, "语音助手 系统助手 默认助手")
@@ -78,8 +77,9 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     row(privacy, R.string.privacy_personal, "脱敏 手机号 身份证 邮箱")
     row(privacy, R.string.privacy_notice_title, "短信验证码 通知保护")
     row(privacy, R.string.privacy_scope_title, "脱敏规则", R.string.privacy_scope_title)
-    row(privacy, R.string.privacy_browser_sharing, "本机钥匙串 跨对话 登录共享 隔离 keychain browser sign-in")
-    row(privacy, R.string.privacy_repository_access, "GitHub 仓库授权 发行版 CLI", R.string.privacy_repository_access)
+    row(privacy, R.string.privacy_browser_sharing, "跨对话 登录共享 隔离 browser sign-in")
+    page(SettingsSection.Keychain, R.string.conn_repo, SectionRoute(SettingsSection.Keychain),
+        "本机钥匙串 密码与密钥 GitHub 登录 仓库授权 发行版 CLI keychain")
     row(privacy, R.string.browser_site_data, "清理缓存 清除网站数据 cookie 浏览器数据 登录状态")
     row(privacy, R.string.privacy_stats_title, "脱敏次数 清空统计")
     val phone = SettingsSection.Phone

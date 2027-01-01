@@ -1,0 +1,14 @@
+<resources>
+    <string name="device_tools">电脑工具</string>
+    <string name="device_files">文件共享</string>
+    <string name="device_lan">局域网</string>
+    <string name="device_relay">中继</string>
+    <string name="device_use_remote">使用远程</string>
+    <string name="device_registered">本机已登记中继</string>
+    <string name="device_unregistered">中继未登记</string>
+    <string name="device_register">扫码登记远程</string>
+    <string name="device_register_hint">扫描这台电脑的配对码。远程权限由电脑控制。</string>
+    <string name="device_services">服务与设置</string>
+    <string name="device_paired">已配对 %1$s</string>
+    <string name="device_partial">已配对 %1$s，%2$s 配对失败</string>
+</resources>

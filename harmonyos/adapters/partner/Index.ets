@@ -53,7 +53,7 @@ struct Index {
               Button('允许本次练习点球直读').width('100%').height(44).backgroundColor('#13685B')
                 .onClick(() => practiceSource.consent(true))
             }
-            Button(this.info.host ? '重新核对' : '核对小点连接').width('100%').height(44)
+            Button(this.info.host ? '重新核对' : '核对糖点连接').width('100%').height(44)
               .enabled(this.info.canCheck).backgroundColor('#E0EEEA').fontColor('#175D50')
               .onClick(() => practiceSource.check())
           }

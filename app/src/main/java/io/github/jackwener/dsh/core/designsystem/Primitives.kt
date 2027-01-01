@@ -23,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,8 +102,6 @@ import ui.feice.mochi.basic.MochiRadioButton
 import ui.feice.mochi.basic.MochiRadioButtonDefaults
 import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.basic.MochiSliderDefaults
-import ui.feice.mochi.basic.MochiSwitch
-import ui.feice.mochi.basic.MochiSwitchDefaults
 
 // A small component kit mirroring dsh ui-primitives (Button, Switch, StateDot, DisclosureRow,
 // TextShimmer, Pill, SegmentedControl, Menu, Modal, RiskConfirmation, settings cards).
@@ -166,13 +165,14 @@ fun DButton(
     val sugar = LocalSugarSettings.current
     val minHeight = if (sugar) maxOf(44.dp, size.height) else size.height
     val source = remember { MutableInteractionSource() }
-    val buttonShape = if (sugar) Radius.lg else size.shape
+    val buttonShape = LocalSkin.current.controlShape(if (sugar) Radius.lg else size.shape)
     val buttonModifier = modifier.heightIn(min = maxOf(minHeight, if (sugar) 48.dp else minHeight))
         .pressMotion(source, buttonShape).clip(buttonShape)
     val padding = PaddingValues(horizontal = size.hPad, vertical = 6.dp)
     val enabledAlpha = if (enabled) 1f else .52f
     val contentColor = when (variant) {
-        BtnVariant.Primary, BtnVariant.Info -> if (enabled) c.labelOnPrimary else c.labelSecondary
+        BtnVariant.Primary -> if (enabled) c.labelOnPrimary else c.labelSecondary
+        BtnVariant.Info -> if (enabled) c.onSelectionAccent else c.labelSecondary
         BtnVariant.Danger -> c.error
         BtnVariant.Outline -> c.labelPrimary
         BtnVariant.Ghost -> c.labelSecondary
@@ -220,9 +220,50 @@ internal fun NamedSwitch(label: String, checked: Boolean, enabled: Boolean = tru
 @Composable
 internal fun SwitchControl(checked: Boolean, change: ((Boolean) -> Unit)?, enabled: Boolean, modifier: Modifier = Modifier) {
     val c = Dsh.colors
-    val off = if (c.isDark) Color(0xFF58677F) else Color(0xFF737F95)
-    MochiSwitch(checked, change, modifier, enabled, colors = MochiSwitchDefaults.colors(
-        checkedTrack = c.selectionAccent, uncheckedTrack = off, thumb = Color.White))
+    val drag = remember { mutableStateOf<Float?>(null) }
+    val source = remember { MutableInteractionSource() }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val index = if (checked) 1 else 0
+    val target = drag.value ?: index.toFloat()
+    val progress by animateFloatAsState(target,
+        if (drag.value != null) androidx.compose.animation.core.snap()
+        else tween(175, easing = { t -> t*t*(3f - 2f*t) }), label = "switch")
+    val tick by animateFloatAsState(index.toFloat(), tween(if (checked) 150 else 90,
+        delayMillis = if (checked) 35 else 0, easing = SugarEase), label = "switch check")
+    val input = if (change == null) Modifier else {
+        fun request(next: Boolean) {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+            change(next)
+        }
+        Modifier.toggleable(checked, source, indication = null, enabled = enabled, role = Role.Switch,
+            onValueChange = ::request)
+            .then(if (enabled) Modifier.slideChoice(index, 2, 20f / 52f, drag, { true }) { request(it == 1) }
+                else Modifier)
+    }
+    val focus by source.collectIsFocusedAsState()
+    Canvas(modifier.size(52.dp, 48.dp).then(input).graphicsLayer { alpha = if (enabled) 1f else .48f }) {
+        val p = drag.value ?: progress
+        val off = if (c.isDark) Color(0xFF505D72) else Color(0xFFC9D2E0)
+        val blue = if (c.isDark && c.controlTint == Color.Unspecified) Color(0xFF5287F8) else c.selectionAccent
+        val top = Offset(0f, center.y - 16.dp.toPx())
+        val bounds = androidx.compose.ui.geometry.Size(size.width, 32.dp.toPx())
+        val radius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx())
+        drawRoundRect(androidx.compose.ui.graphics.lerp(off, blue, p), top, bounds, radius)
+        if (focus) drawRoundRect(c.selectionAccent, top, bounds, radius, style = Stroke(2.dp.toPx()))
+        val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f-p else p
+        val mid = Offset(16.dp.toPx() + (size.width - 32.dp.toPx()) * x, center.y)
+        drawCircle(Color(0x15152540), 12.dp.toPx(), mid + Offset(0f, 1.dp.toPx()))
+        if (c.controlTint == Color.Unspecified) drawCircle(Color.White, 12.dp.toPx(), mid)
+        else drawCircle(androidx.compose.ui.graphics.lerp(Color.White, c.controlThumb, p), 12.dp.toPx(), mid)
+        if (tick > 0f) {
+            val a = mid + Offset(-5.dp.toPx(), 0f)
+            val b = mid + Offset(-1.5.dp.toPx(), 3.4.dp.toPx())
+            val end = mid + Offset(5.dp.toPx(), -3.5.dp.toPx())
+            val ink = if (c.controlTint == Color.Unspecified) Color(0xFF2461D6) else c.selectionAccent
+            drawLine(ink, a, a + (b-a) * (tick * 3).coerceAtMost(1f), 2.2.dp.toPx(), StrokeCap.Round)
+            if (tick > 1f/3f) drawLine(ink, b, b + (end-b) * ((tick*3-1)/2), 2.2.dp.toPx(), StrokeCap.Round)
+        }
+    }
 }
 
 @Composable
@@ -246,7 +287,8 @@ internal fun DSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Mod
     val c = Dsh.colors
     MochiSlider(value, onValueChange, modifier, enabled = enabled, valueRange = valueRange, steps = steps,
         onValueChangeFinished = onValueChangeFinished,
-        colors = MochiSliderDefaults.colors(activeTrack = accent, inactiveTrack = c.borderL3, thumb = Color.White))
+        colors = MochiSliderDefaults.colors(activeTrack = accent, inactiveTrack = c.borderL3,
+            thumb = if (accent == c.selectionAccent) c.controlThumb else Color.White))
 }
 
 enum class DotKind { Done, Warn, Error, Idle, Info }
@@ -533,10 +575,11 @@ fun DInput(
     inputStyle: TextStyle = DshType.s14,
 ) {
     val c = Dsh.colors
+    val shape = LocalSkin.current.controlShape(Radius.md)
     if (expandedContent == null) {
         OutlinedTextField(value, onChange, modifier.fillMaxWidth().heightIn(min = minHeight),
             enabled = enabled, textStyle = inputStyle, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
-            isError = isError, shape = Radius.md, keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            isError = isError, shape = shape, keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             placeholder = { Text(placeholder, style = inputStyle, color = c.labelCaption) }, trailingIcon = trailing,
             colors = OutlinedTextFieldDefaults.colors(
@@ -564,8 +607,8 @@ fun DInput(
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         decorationBox = { inner ->
-            Column(Modifier.clip(Radius.md).background(c.bgModule)
-                .border(if (focused || isError) 1.dp else Hairline, edge, Radius.md)) {
+            Column(Modifier.clip(shape).background(c.bgModule)
+                .border(if (focused || isError) 1.dp else Hairline, edge, shape)) {
                 Row(Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing == null) 12.dp else 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).padding(vertical = 9.dp)) {

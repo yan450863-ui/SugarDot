@@ -24,7 +24,11 @@ test('screen tool, teaching and snapshot paths guard the protected window', () =
   assert.match(ui, /BiometricPrompt\.Builder/)
   assert.match(ui, /if \(epoch != token\) return@launch/)
   assert.match(kotlin('core/capability/tools/ScreenTools'), /KeychainWindow.active\)\s+return ToolResult.error\("secure_page"/)
-  assert.equal(kotlin('service/DshAccessibilityService').match(/KeychainWindow\.active/g)?.length, 2)
+  const service = kotlin('service/DshAccessibilityService')
+  for (const name of ['onAccessibilityEvent', 'snapshot', 'launchPackage', 'launchSnapshot']) {
+    const entry = service.split('fun ' + name + '(')[1]?.split('{')[1]?.trimStart()
+    assert.match(entry, /^if \([^{}]*?KeychainWindow\.active\)\s+return/, name)
+  }
 })
 test('three locales cover all referenced keychain strings', () => {
   const used = [...new Set(Array.from((ui + kotlin('feature/settings/SettingsScreen')).matchAll(/R\.string\.(kc_\w+)/g), m => m[1]))].sort()

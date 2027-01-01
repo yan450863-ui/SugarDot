@@ -114,6 +114,30 @@ test('invalid usage placeholders preserve real counters and a missing attempt do
   assert.deepEqual([last.stats.usage.read, last.stats.timed, last.stats.ms], [800, 20, 1000])
 })
 
+test('request retries expose only a safe cause, reset on reply and distinguish terminal errors', () => {
+  const failure = { status: 429, code: 'private', message: 'private' }
+  const retry = event(3, 'llm/retry', 1400, { retry: 2, maxRetries: 3, failure })
+  const events = [...start, retry]
+  const metrics = () => desktopMetrics(events, {}, [])
+  assert.deepEqual(metrics().issue, { status: 429, retry: 2, limit: 3 })
+  assert.equal(metrics().turnStart, 1100)
+  events.push(event(4, 'llm/retry-started', 1500, { step: 0 }))
+  assert.equal(metrics().issue.started, undefined)
+  events.push(event(5, 'llm/retry-started', 1600))
+  assert.equal(metrics().issue.started, true)
+  events.push({ ...answer, seq: 6 })
+  assert.equal(metrics().issue, undefined)
+  events.push(event(7, 'turn/end', 3000, { reason: { kind: 'error', error: { ...failure, status: 503, code: 'SERVER' } } }))
+  assert.equal(metrics().result, 'failed')
+  assert.equal(metrics().turnEnd, 3000)
+  assert.deepEqual(metrics().issue, { status: 503, code: 'SERVER' })
+  events.push(event(8, 'turn/start', 4000, { turn: 2 }), { ...retry, seq: 9, time: 4100 })
+  assert.equal(metrics().issue, undefined)
+  assert.equal(metrics().result, undefined)
+  assert.equal(metrics().turnEnd, undefined)
+  assert.deepEqual(codexMetrics({ turns: [{ status: 'failed', error: failure }] }).issue, { status: 429 })
+})
+
 test('Codex input already includes hits and last request is not used for whole-turn totals', () => {
   const thread = { turns: [{ items: [{ type: 'userMessage' }, { type: 'webSearch' }] }] }
   assert.equal(codexMetrics(thread).usage, undefined)

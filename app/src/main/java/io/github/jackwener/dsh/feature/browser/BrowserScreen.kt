@@ -109,7 +109,31 @@ internal fun BrowserScreen(
     val sessionId = if (linkViewer) ownerId else layout.active
     val mainTab = sessionId == ownerId
     val pageFlow = remember(controller, sessionId) { controller.state(sessionId) }
-    val page by pageFlow.collectAsStateWithLifecycle()
+    val localPage by pageFlow.collectAsStateWithLifecycle()
+    val client = controller.jian
+    val linked by client.linked.collectAsStateWithLifecycle()
+    val previews by client.previews.collectAsStateWithLifecycle()
+    val preview = previews[sessionId].takeUnless { linkViewer }
+    var selected by remember(sessionId, request, preview) {
+        mutableStateOf(preview?.let { !it.builtIn } ?: false.takeUnless { client.gecko.value && linked })
+    }
+    LaunchedEffect(sessionId, request, preview) {
+        if (selected == null) selected = client.defaultGecko()
+    }
+    val remote = selected ?: return
+    val unavailable = stringResource(R.string.browser_gecko_unavailable)
+    val panel = remember(sessionId, request, remote, preview, linked) {
+        if (remote) GeckoPanel(client, preview, request?.url.orEmpty(), unavailable) else null
+    }
+    LaunchedEffect(panel) { panel?.run() }
+    val page = panel?.page ?: localPage
+    val closePanel: () -> Unit = {
+        if (remote && preview != null) scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { client.closePreview(preview) } }
+        }
+        if (!remote) controller.cancelLogin(ownerId)
+        onClose?.invoke()
+    }
     val popupFlow = remember(controller, sessionId) { controller.popupState(sessionId) }
     val popup by popupFlow.collectAsStateWithLifecycle()
     val shared by controller.sharedData.collectAsStateWithLifecycle()
@@ -142,10 +166,11 @@ internal fun BrowserScreen(
     var confirmClear by rememberSaveable(sessionId) { mutableStateOf(false) }
     var busy by remember(sessionId) { mutableStateOf(false) }
     var actionError by remember(sessionId) { mutableStateOf<String?>(null) }
-    val web = remember(controller, sessionId, page.revision) { controller.activeView(sessionId) }
+    val web = if (remote) null else remember(controller, sessionId, page.revision) { controller.activeView(sessionId) }
     var firstFrame by remember(web, page.url) { mutableStateOf(false) }
     var frameTimedOut by remember(web, page.url) { mutableStateOf(false) }
     val hasPage = page.url.isNotBlank() && page.url != "about:blank"
+    val empty = !hasPage || (!remote && web == null)
     val unknownError = stringResource(R.string.browser_error)
 
     fun runAction(action: suspend () -> Unit) {
@@ -165,13 +190,23 @@ internal fun BrowserScreen(
         }
     }
 
+    suspend fun navigate(action: String, url: String? = null) {
+        if (panel != null) return panel.navigate(action, url)
+        when (action) {
+            "load" -> controller.open(sessionId, requireNotNull(url))
+            "back" -> controller.back(sessionId)
+            "forward" -> controller.forward(sessionId)
+            "reload" -> controller.reload(sessionId)
+        }
+    }
+
     val openAddress = {
         if (address.isNotBlank() && !busy && page.supported && page.manualControl) {
             val target = address.trim()
             focus.clearFocus()
             keyboard?.hide()
             addressEdited = false
-            runAction { controller.open(sessionId, target) }
+            runAction { navigate("load", target) }
         }
     }
 
@@ -181,8 +216,8 @@ internal fun BrowserScreen(
         web?.clearFocus()
     }
 
-    LaunchedEffect(controller, sessionId, linkViewer) {
-        if (!linkViewer) {
+    LaunchedEffect(controller, sessionId, linkViewer, remote) {
+        if (!remote && !linkViewer) {
             try { controller.restoreVisibleTab(sessionId) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { actionError = error.message ?: unknownError }
@@ -190,8 +225,8 @@ internal fun BrowserScreen(
     }
 
     var handledLink by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(request) {
-        if (request == null || (handledLink == request.id && controller.activeView(sessionId) != null)) return@LaunchedEffect
+    LaunchedEffect(request, remote) {
+        if (remote || request == null || (handledLink == request.id && controller.activeView(sessionId) != null)) return@LaunchedEffect
         busy = true
         actionError = null
         try {
@@ -235,7 +270,7 @@ internal fun BrowserScreen(
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(controller, sessionId, lifecycle) {
+    if (!remote) DisposableEffect(controller, sessionId, lifecycle) {
         controller.setVisible(sessionId, lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) controller.setVisible(sessionId, true)
@@ -255,7 +290,7 @@ internal fun BrowserScreen(
             val canNavigate = page.supported && page.manualControl && !busy
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { controller.back(sessionId) } },
+                IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { navigate("back") } },
                     size = 44.dp, contentDescription = stringResource(R.string.browser_back), enabled = canNavigate && page.canGoBack)
                 Text(page.title.ifBlank {
                     android.net.Uri.parse(page.url.ifBlank { request?.url.orEmpty() }).host.orEmpty()
@@ -268,21 +303,21 @@ internal fun BrowserScreen(
                     DMenu(options, { options = false }) {
                         MenuItem(stringResource(R.string.browser_forward), {
                             options = false
-                            runAction { controller.forward(sessionId) }
+                            runAction { navigate("forward") }
                         }, R.drawable.dsw_chevron_right_outline, enabled = canNavigate && page.canGoForward)
                         MenuItem(stringResource(R.string.browser_reload), {
                             options = false
-                            runAction { controller.reload(sessionId) }
+                            runAction { navigate("reload") }
                         }, R.drawable.dsw_refresh_outline, enabled = canNavigate && page.url.isNotBlank())
                     }
                 }
-                if (onClose != null) IconBtn(R.drawable.dsw_close_outline, { controller.cancelLogin(ownerId); onClose() }, size = 44.dp,
+                if (onClose != null) IconBtn(R.drawable.dsw_close_outline, closePanel, size = 44.dp,
                     contentDescription = stringResource(R.string.browser_close))
             }
         } else {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = if (onClose == null) 10.dp else 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (onClose != null) IconBtn(R.drawable.dsw_close_outline, { controller.cancelLogin(ownerId); onClose() },
+            if (onClose != null) IconBtn(R.drawable.dsw_close_outline, closePanel,
                 contentDescription = stringResource(R.string.browser_close), iconSize = 18.dp, size = 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(page.title.ifBlank { stringResource(R.string.browser_title) },
@@ -298,7 +333,7 @@ internal fun BrowserScreen(
                     style = DshType.xxs12, color = if (!page.loading && frameTimedOut && page.error == null) colors.warnLabel else colors.labelSecondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (mainTab) DButton(
+            if (!remote && mainTab) DButton(
                 stringResource(if (page.manualControl) R.string.browser_resume_agent else R.string.browser_take_over),
                 {
                     leaveCurrentTab()
@@ -306,7 +341,7 @@ internal fun BrowserScreen(
                 },
                 variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = page.supported && !busy,
             )
-            IconBtn(R.drawable.dsw_settings_outline, { options = true }, size = 44.dp,
+            if (!remote) IconBtn(R.drawable.dsw_settings_outline, { options = true }, size = 44.dp,
                 contentDescription = stringResource(R.string.browser_options))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -332,15 +367,15 @@ internal fun BrowserScreen(
                 })
             DButton(stringResource(R.string.browser_go), openAddress, size = BtnSize.Md,
                 enabled = page.supported && page.manualControl && !busy && address.isNotBlank())
-            IconBtn(R.drawable.dsw_refresh_outline, { runAction { controller.reload(sessionId) } },
+            IconBtn(R.drawable.dsw_refresh_outline, { runAction { navigate("reload") } },
                 contentDescription = stringResource(R.string.browser_reload), enabled = page.supported && page.manualControl && page.url.isNotBlank() && !busy)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { controller.back(sessionId) } },
+            IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { navigate("back") } },
                 contentDescription = stringResource(R.string.browser_back), enabled = page.supported && page.manualControl && page.canGoBack && !busy)
-            IconBtn(R.drawable.dsw_chevron_right_outline, { runAction { controller.forward(sessionId) } },
+            IconBtn(R.drawable.dsw_chevron_right_outline, { runAction { navigate("forward") } },
                 contentDescription = stringResource(R.string.browser_forward), enabled = page.supported && page.manualControl && page.canGoForward && !busy)
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+                if (!remote) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically) {
                     layout.ids.forEachIndexed { index, tabId ->
@@ -361,7 +396,7 @@ internal fun BrowserScreen(
                     leaveCurrentTab()
                     controller.closeTab(ownerId, sessionId)
                 }, size = 34.dp, contentDescription = stringResource(R.string.sugar_browser_close_tab), enabled = !busy)
-                IconBtn(R.drawable.dsw_plus_outline, {
+                if (!remote) IconBtn(R.drawable.dsw_plus_outline, {
                     leaveCurrentTab()
                     controller.addTab(ownerId)
                 }, size = 34.dp, contentDescription = stringResource(R.string.sugar_browser_new_tab),
@@ -380,7 +415,7 @@ internal fun BrowserScreen(
                 Text(error, Modifier.weight(1f), style = DshType.xs13, color = colors.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 DButton(stringResource(R.string.browser_retry), {
                     runAction {
-                        if (page.url.isNotBlank()) controller.reload(sessionId)
+                        if (page.url.isNotBlank()) navigate("reload")
                         else request?.let { controller.open(sessionId, it.url) }
                     }
                 }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = page.manualControl && !busy && (page.url.isNotBlank() || linkViewer))
@@ -391,6 +426,9 @@ internal fun BrowserScreen(
                 Text(page.error ?: stringResource(R.string.browser_unavailable), Modifier.align(Alignment.Center).padding(28.dp),
                     style = DshType.s14, color = colors.labelSecondary)
             } else {
+                if (panel != null && hasPage && android.os.Build.VERSION.SDK_INT >= 30) {
+                    key(panel) { GeckoSurface(panel) }
+                }
                 web?.let { current ->
                     val observing = hasPage && !page.manualControl
                     var viewport by key(sessionId, page.url, page.manualControl) {
@@ -433,14 +471,16 @@ internal fun BrowserScreen(
                             })
                     }
                 }
-                if ((web == null || !hasPage) && page.loading && error == null) {
+                if (empty && page.loading && error == null) {
                     Text(stringResource(R.string.browser_frame_loading),
                         Modifier.align(Alignment.Center).background(colors.bgBase, Radius.md).padding(horizontal = 16.dp, vertical = 10.dp),
                         style = DshType.s14, color = colors.labelSecondary)
-                } else if (web == null || !hasPage) {
+                } else if (empty) {
                     Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.browser_empty_title), style = DshType.s14, color = colors.labelSecondary)
+                        if (remote && floating && page.manualControl) {
+                            DButton(stringResource(R.string.browser_address), { titleOptions = true }, variant = BtnVariant.Outline)
+                        } else Text(stringResource(R.string.browser_empty_title), style = DshType.s14, color = colors.labelSecondary)
                     }
                 }
             }
@@ -453,7 +493,7 @@ internal fun BrowserScreen(
             android.net.Uri.parse(page.url.ifBlank { request?.url.orEmpty() }).host.orEmpty()
                 .ifBlank { stringResource(R.string.browser_title) }
         }
-        CapsulePreview(title, onClose ?: {},
+        CapsulePreview(title, closePanel,
             onTitle = { titleOptions = true }, expandedReading = expandedReading,
             progress = if (page.loading) page.progress / 100f else null,
             titleMenu = {
@@ -480,7 +520,7 @@ internal fun BrowserScreen(
                             contentDescription = stringResource(R.string.browser_go), enabled = canNavigate && address.isNotBlank())
                     }
                     val currentUrl = page.url.takeUnless { it == "about:blank" }.orEmpty().ifBlank { request?.url.orEmpty() }
-                    if (!linkViewer && mainTab && onCapture!=null && context.getSharedPreferences("visual-web",0).getBoolean("capture",true)) MenuItem("截取当前区域并提问", {
+                    if (!remote && !linkViewer && mainTab && onCapture!=null && context.getSharedPreferences("visual-web",0).getBoolean("capture",true)) MenuItem("截取当前区域并提问", {
                         titleOptions=false
                         runAction {
                             val bitmap=controller.inspectPage(ownerId,manual=true) { it.draw(false) }
@@ -492,7 +532,7 @@ internal fun BrowserScreen(
                         copyText(context, currentUrl)
                         titleOptions = false
                     }, R.drawable.dsw_copy_outline, enabled = currentUrl.isNotBlank())
-                    if (!linkViewer && mainTab) MenuItem(
+                    if (!remote && !linkViewer && mainTab) MenuItem(
                         stringResource(if (page.manualControl) R.string.browser_resume_agent else R.string.browser_take_over), {
                             titleOptions = false
                             leaveCurrentTab()
@@ -500,13 +540,13 @@ internal fun BrowserScreen(
                         }, R.drawable.dsw_user_outline, enabled = page.supported && !busy)
                     MenuItem(stringResource(R.string.browser_forward), {
                         titleOptions = false
-                        runAction { controller.forward(sessionId) }
+                        runAction { navigate("forward") }
                     }, R.drawable.dsw_chevron_right_outline, enabled = canNavigate && page.canGoForward)
                     MenuItem(stringResource(if (expandedReading) R.string.capsule_collapse else R.string.capsule_expand), {
                         titleOptions = false
                         expandedReading = !expandedReading
                     }, R.drawable.dsw_fullscreen_outline)
-                    if (!linkViewer) {
+                    if (!remote && !linkViewer) {
                         layout.ids.forEachIndexed { index, tabId ->
                             MenuItem(if (index == 0) stringResource(R.string.sugar_browser_main_tab)
                                 else stringResource(R.string.sugar_browser_numbered_tab, index + 1), {
@@ -531,20 +571,20 @@ internal fun BrowserScreen(
                     }
                 }
             }, actions = {
-                IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { controller.back(sessionId) } },
+                IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { navigate("back") } },
                     size = 48.dp, iconSize = 21.dp, contentDescription = stringResource(R.string.browser_back),
                     enabled = canNavigate && page.canGoBack)
-                IconBtn(R.drawable.dsw_refresh_outline, { runAction { controller.reload(sessionId) } },
+                IconBtn(R.drawable.dsw_refresh_outline, { runAction { navigate("reload") } },
                     size = 48.dp, iconSize = 21.dp, contentDescription = stringResource(R.string.browser_reload),
                     enabled = canNavigate && hasPage)
             }, content = body)
     } else Column(modifier.background(containerColor), content = body)
 
-    popup?.let { active ->
+    if (!remote) popup?.let { active ->
         BrowserPopupDialog(active) { controller.closePopup(sessionId, active) }
     }
 
-    if (options && !linkViewer) DDialog({ if (!busy) options = false }, stringResource(R.string.browser_options), buttons = {
+    if (!remote && options && !linkViewer) DDialog({ if (!busy) options = false }, stringResource(R.string.browser_options), buttons = {
         DButton(stringResource(R.string.browser_done), { options = false }, enabled = !busy)
     }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -563,10 +603,10 @@ internal fun BrowserScreen(
         if (busy) Text(stringResource(R.string.browser_working), style = DshType.xs13)
         actionError?.let { Text(it, style = DshType.xs13, color = colors.error) }
     }
-    if (siteDataOpen && !linkViewer) {
+    if (!remote && siteDataOpen && !linkViewer) {
         BrowserSiteDataDialog(controller, controller.siteDataScope(sessionId)) { siteDataOpen = false }
     }
-    if (bookmarksOpen && !linkViewer) {
+    if (!remote && bookmarksOpen && !linkViewer) {
         val entries by controller.bookmarks.entries.collectAsStateWithLifecycle()
         val url = remember(page.url) { bookmarkAddress(page.url) }
         val saved = entries.any { it.url == url }

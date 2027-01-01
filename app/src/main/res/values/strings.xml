@@ -7,7 +7,7 @@
     <string name="a11y_description">让 SugarDot 在你发起任务时读取屏幕内容，并替你点按、输入和滑动。数据只会作为你发起的任务的一部分发送给你配置的模型，不会被收集或发往其他地方。</string>
     <string name="engine_running">Agent 引擎运行中</string>
     <string name="monitor_running">正在监听自动化触发条件</string>
-    <string name="ball_running">悬浮球已开启</string>
+    <string name="ball_running">悬浮交互已开启</string>
     <string name="ball_working">智能体正在工作</string>
     <string name="ball_needs_you">有对话需要你处理</string>
     <string name="ball_screen_needs_a11y">开启 SugarDot 的无障碍服务后才能发送当前屏幕</string>
@@ -456,10 +456,10 @@
     <string name="busy_queue">排队发送</string>
     <string name="busy_steer">插话发送</string>
     <string name="set_entry_points">唤起方式</string>
-    <string name="floating_ball">悬浮球</string>
-    <string name="floating_ball_desc">轻点唤起SugarDot，双击打开快捷小窗。</string>
-    <string name="ball_status_setting">操作时显示状态</string>
-    <string name="ball_status_setting_desc">悬浮球旁显示智能体正在做什么；它操作你的屏幕时，屏幕边缘会亮起</string>
+    <string name="floating_ball">悬浮交互</string>
+    <string name="floating_ball_desc">轻点展开快捷栏</string>
+    <string name="ball_status_setting">状态提示与操作边框</string>
+    <string name="ball_status_setting_desc">显示状态提示与屏幕操作边框</string>
     <string name="ball_status_requires_floating_ball">开启悬浮球后可用</string>
     <string name="default_assistant">设为默认数字助手</string>
     <string name="default_assistant_desc">电源键或手势唤起。启用无障碍后可读屏。</string>

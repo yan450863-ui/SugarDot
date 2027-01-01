@@ -3,18 +3,27 @@ package io.github.jackwener.dsh.feature.conversation
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import io.github.jackwener.dsh.R
 import kotlin.math.*
 
-internal enum class ImageTool(val label: String) {
-    Browse("浏览"), Region("选区"), Arrow("箭头"), Box("方框"), Oval("圈选"), Label("文字"), Compare("对比")
+internal enum class ImageTool(val label: Int) {
+    Browse(R.string.mark_browse), Pen(R.string.mark_pen), Oval(R.string.mark_oval), Arrow(R.string.mark_arrow),
+    Box(R.string.mark_box), Label(R.string.sugar_photo_text), Region(R.string.mark_region), Compare(R.string.mark_compare),
+    Erase(R.string.mark_erase), Line(R.string.mark_line), Triangle(R.string.mark_triangle), Diamond(R.string.mark_diamond),
+    Star(R.string.mark_star), Heart(R.string.mark_heart)
 }
 
+internal val markShapes = listOf(ImageTool.Line, ImageTool.Arrow, ImageTool.Box, ImageTool.Oval,
+    ImageTool.Triangle, ImageTool.Diamond, ImageTool.Star, ImageTool.Heart)
+
 /** Marks are normalized to the image, independent of the screen, orientation and letterboxing. */
-internal data class ImageMark(val tool: ImageTool, val from: Offset, val to: Offset, val color: Int, val text: String = "") {
+internal data class ImageMark(val tool: ImageTool, val from: Offset, val to: Offset, val color: Int,
+    val text: String = "", val ink: PhotoInk? = null, val width: Float = .007f) {
     val bounds get() = Rect(min(from.x, to.x), min(from.y, to.y), max(from.x, to.x), max(from.y, to.y))
 }
 
@@ -27,12 +36,24 @@ internal fun imageBounds(viewport: Size, width: Int, height: Int): Rect {
 
 internal fun Rect.imagePoint(p: Offset) = Offset(((p.x - left) / width).coerceIn(0f, 1f), ((p.y - top) / height).coerceIn(0f, 1f))
 
+// A uniform scale keeps the pen round on both landscape and portrait images.
+internal fun Rect.penPoint(point: Offset) = (point - topLeft) / minDimension
+
+// Erasing only affects this layer, even when the source is a photograph.
+internal fun drawImageMarks(canvas: Canvas, area: Rect, marks: List<ImageMark>, pending: ImageMark? = null) {
+    val erase = pending?.tool == ImageTool.Erase || marks.any { it.tool == ImageTool.Erase }
+    if (erase) canvas.saveLayer(area.left, area.top, area.right, area.bottom, null)
+    marks.forEach { drawImageMark(canvas, area, it) }
+    pending?.let { drawImageMark(canvas, area, it) }
+    if (erase) canvas.restore()
+}
+
 internal fun drawImageMark(canvas: Canvas, area: Rect, mark: ImageMark) {
     val x = area.left + mark.from.x * area.width
     val y = area.top + mark.from.y * area.height
     val endX = area.left + mark.to.x * area.width
     val endY = area.top + mark.to.y * area.height
-    val weight = (min(area.width, area.height) * .007f).coerceAtLeast(1f)
+    val weight = (area.minDimension * mark.width).coerceAtLeast(1f)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = mark.color; strokeWidth = weight; strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE
     }
@@ -40,6 +61,12 @@ internal fun drawImageMark(canvas: Canvas, area: Rect, mark: ImageMark) {
     canvas.save()
     canvas.clipRect(area.left, area.top, area.right, area.bottom)
     when (mark.tool) {
+        ImageTool.Pen, ImageTool.Erase -> {
+            canvas.translate(area.left, area.top)
+            canvas.scale(area.minDimension, area.minDimension)
+            mark.ink?.draw(canvas)
+        }
+        ImageTool.Line -> canvas.drawLine(x, y, endX, endY, paint)
         ImageTool.Arrow -> {
             canvas.drawLine(x, y, endX, endY, paint)
             val angle = atan2(endY - y, endX - x)
@@ -49,6 +76,38 @@ internal fun drawImageMark(canvas: Canvas, area: Rect, mark: ImageMark) {
         }
         ImageTool.Box -> canvas.drawRoundRect(rect, weight, weight, paint)
         ImageTool.Oval -> canvas.drawOval(rect, paint)
+        ImageTool.Triangle, ImageTool.Diamond, ImageTool.Star, ImageTool.Heart -> {
+            val path = Path()
+            fun px(u: Float) = rect.left + rect.width() * u
+            fun py(v: Float) = rect.top + rect.height() * v
+            when (mark.tool) {
+                ImageTool.Heart -> {
+                    path.moveTo(px(.5f), py(.22f))
+                    path.cubicTo(px(.22f), py(-.2f), px(-.2f), py(.2f), px(.12f), py(.63f))
+                    path.lineTo(px(.5f), rect.bottom)
+                    path.lineTo(px(.88f), py(.63f))
+                    path.cubicTo(px(1.2f), py(.2f), px(.78f), py(-.2f), px(.5f), py(.22f))
+                }
+                ImageTool.Star -> {
+                    path.moveTo(px(.5f), rect.top)
+                    for (i in 1..9) {
+                        val angle = i * PI / 5
+                        val r = if (i % 2 == 0) .5f else .24f
+                        path.lineTo(px(.5f + sin(angle).toFloat() * r), py(.5f - cos(angle).toFloat() * r))
+                    }
+                }
+                else -> {
+                    path.moveTo(px(.5f), rect.top)
+                    val sideY = if (mark.tool == ImageTool.Triangle) rect.bottom else py(.5f)
+                    path.lineTo(rect.right, sideY)
+                    path.lineTo(px(.5f), rect.bottom)
+                    path.lineTo(rect.left, sideY)
+                }
+            }
+            path.close()
+            paint.strokeJoin = Paint.Join.ROUND
+            canvas.drawPath(path, paint)
+        }
         ImageTool.Label -> {
             paint.textSize = weight * 7f
             paint.isFakeBoldText = true
@@ -88,6 +147,6 @@ internal fun markedBitmap(source: Bitmap, marks: List<ImageMark>, crop: Rect?): 
     canvas.translate(-x.toFloat(), -y.toFloat())
     canvas.drawBitmap(source, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), null)
     val area = Rect(0f, 0f, w.toFloat(), h.toFloat())
-    marks.forEach { drawImageMark(canvas, area, it) }
+    drawImageMarks(canvas, area, marks)
     return output
 }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="device_tools">Инструменты ПК</string>
+    <string name="device_files">Обмен файлами</string>
+    <string name="device_lan">Локальная сеть</string>
+    <string name="device_relay">Ретранслятор</string>
+    <string name="device_use_remote">Использовать удалённый доступ</string>
+    <string name="device_registered">Ретранслятор зарегистрирован на телефоне</string>
+    <string name="device_unregistered">Ретранслятор не зарегистрирован</string>
+    <string name="device_register">Регистрация по QR-коду</string>
+    <string name="device_register_hint">Отсканируйте код сопряжения на этом ПК. Удалённый доступ разрешается на компьютере.</string>
+    <string name="device_services">Службы и настройки</string>
+    <string name="device_paired">Сопряжено %1$s</string>
+    <string name="device_partial">Сопряжено %1$s. Не удалось подключить %2$s.</string>
+</resources>

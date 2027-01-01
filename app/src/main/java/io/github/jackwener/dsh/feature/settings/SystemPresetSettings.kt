@@ -48,7 +48,8 @@ internal fun SystemPresetSettings() {
     val kinds = listOf("project" to R.string.settings_preset_projects,
         "temporary" to R.string.temporary_chat_title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it })
+        Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it },
+            Modifier.align(Alignment.CenterHorizontally), compact = true)
         kinds.forEachIndexed { index, (kind, title) ->
             key(kind) { PresetEditor(kind, stringResource(title), selected == index) }
         }

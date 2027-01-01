@@ -20,6 +20,7 @@ internal val shellApprovalTools = setOf("bash", "shell", "pwsh", "adb_shell", "t
 internal fun approvalDisplayArgs(tool: String, arguments: String?, reason: String?): JsonObject? {
     val raw = arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" }
     if (raw != null) return io.github.jackwener.dsh.core.session.parseArgs(raw)
+    deviceApprovalPayload(tool, reason)?.let { return io.github.jackwener.dsh.core.session.parseArgs(it) }
     if (tool !in setOf("write", "file_write", "edit", "str_replace_editor", "extension_manage")) return null
     val message = reason?.trim()?.takeIf { it.startsWith("$tool:") } ?: return null
     return io.github.jackwener.dsh.core.session.parseArgs(message.removePrefix("$tool:").trim())
@@ -96,4 +97,12 @@ private fun simpleFileCommand(command: String): ApprovalSummary? {
     }
     if (paths.size < 2 || paths.any { it.isBlank() || it == "-" || (!hasEndOfOptions && it.startsWith('-')) }) return null
     return ApprovalSummary(action, paths.dropLast(1).map { it to paths.last() })
+}
+
+private val deviceReceipt = Regex("""Android [^\n]+? tool "([^"]+)" \(risk: [^)]*\) wants to run with """)
+
+internal fun deviceApprovalPayload(tool: String, reason: String?): String? {
+    val text = reason?.trim() ?: return null
+    val prefix = deviceReceipt.matchAt(text, 0) ?: return null
+    return text.substring(prefix.value.length).takeIf { prefix.groupValues[1] == tool }
 }

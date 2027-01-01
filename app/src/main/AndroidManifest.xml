@@ -26,6 +26,7 @@
     <!-- Installs app updates through PackageInstaller. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -122,6 +123,12 @@
             </intent-filter>
             <!-- App shortcuts (#82): 新会话 / 发送当前屏幕, through .feature.quick.ShortcutActivity. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="jian.sugardot.top" android:path="/auth/github" />
+            </intent-filter>
             <!-- Account sign-in completion page (engine loopback) opened in a browser (用浏览器登录's
                  Custom Tab, or the copied sign-in link) returns here; singleTask clears a Custom Tab on
                  top of this task. The in-app sign-in screen intercepts the link itself. -->

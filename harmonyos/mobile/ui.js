@@ -798,7 +798,7 @@
   $('permission').onclick = modes;
   function memory() {
     if (!show('长期记忆')) return;
-    note('只写希望小点记住的内容。此处信息会随每次独立模式请求发给所选模型，不会同步到电脑引擎。');
+    note('只写希望糖点记住的内容。此处信息会随每次独立模式请求发给所选模型，不会同步到电脑引擎。');
     const a = field('个人偏好与约定', db.memory, 'textarea');
     a.maxLength = 4000;
     a.placeholder = '例如：称呼我为小何，回答尽量简洁。';
@@ -1052,7 +1052,7 @@
     };
     btn('新建文本文件', openFile());
     if (s.mode !== 'pc') {
-      btn('小点识题', () => studyRoom(), 'item active');
+      btn('糖点识题', () => studyRoom(), 'item active');
       btn('随屏助手', companion, 'item active');
       btn('工具与扩展', extensions);
     }
@@ -1212,7 +1212,7 @@
     const t = A.toolbox(s, db, {});
     const { regions } = await t.run('canvas_read', {});
     for (const report of [...(s.charts || [])].reverse()) drawChart(report);
-    if (!regions.length && !s.charts?.length) note('尚无画布。可以让小点“用画布画一张流程图”。');
+    if (!regions.length && !s.charts?.length) note('尚无画布。可以让糖点“用画布画一张流程图”。');
     for (const r of regions.reverse()) {
       const scene = await t.run('canvas_read', { region: r.region });
       draw(scene);
@@ -1273,7 +1273,7 @@
           const value =
             e.type === 'approve'
               ? await ask('允许电脑执行 ' + e.title + '？', e.detail)
-              : await ask('小点需要确认', '请填写答案', e.questions, '提交', '取消');
+              : await ask('糖点需要确认', '请填写答案', e.questions, '提交', '取消');
           await post('/answer', { id: e.id, value }, pair, signal);
         } else if (e.type === 'done') done = true;
       }

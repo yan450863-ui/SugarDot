@@ -5,6 +5,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 // Ported from DeepSeek Harness ui-theme design-platform.css (docs/design-tokens.md).
 
@@ -77,14 +78,16 @@ data class DshColors(
     val kindSystem: Color,
     val kindTools: Color,
     val kindMessages: Color,
+    val controlTint: Color = Color.Unspecified,
 ) {
     // Ink for compact actions on light tinted surfaces. Decorative fills keep their own hues.
-    val actionInk: Color get() = if (isDark) link else Color(0xFF194DAF)
+    val actionInk: Color get() = if (controlTint != Color.Unspecified) controlTint else if (isDark) link else Color(0xFF194DAF)
     val positiveInk: Color get() = if (isDark) success else Color(0xFF086344)
-    val selectionAccent: Color get() = if (isDark) Color(0xFF9EC5FF) else Color(0xFF2459CE)
-    val onSelectionAccent: Color get() = if (isDark) Color(0xFF10254A) else Color.White
-    val selectedFill: Color get() = if (isDark) Color(0xFF203E69) else Color(0xFFDBEAFE)
-    val selectedInk: Color get() = if (isDark) Color(0xFFDBEAFE) else Color(0xFF1E40AF)
+    val selectionAccent: Color get() = if (controlTint != Color.Unspecified) controlTint else if (isDark) Color(0xFF9EC5FF) else Color(0xFF2459CE)
+    val onSelectionAccent: Color get() = if (controlTint != Color.Unspecified) labelOnPrimary else if (isDark) Color(0xFF10254A) else Color.White
+    val controlThumb: Color get() = if (controlTint != Color.Unspecified) onSelectionAccent else Color.White
+    val selectedFill: Color get() = if (controlTint != Color.Unspecified) lerp(bgLayer1, controlTint, .12f) else if (isDark) Color(0xFF203E69) else Color(0xFFDBEAFE)
+    val selectedInk: Color get() = if (controlTint != Color.Unspecified) labelPrimary else if (isDark) Color(0xFFDBEAFE) else Color(0xFF1E40AF)
 }
 
 val LightDsh = DshColors(

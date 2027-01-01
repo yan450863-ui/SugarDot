@@ -13,7 +13,7 @@ class ApprovalPolicyTest {
         assertNull(automaticToolApproval(Ask, tool, Risk.write))
         assertEquals(true, automaticToolApproval(Full, tool, Risk.write))
         assertNull(automaticToolApproval(Full, tool, Risk.write, explicitAsk = true))
-        assertFalse(canGrantToolForSession(tool, Risk.write, explicitAsk = false))
+        assertFalse(canGrantToolForTurn(tool, Risk.write, explicitAsk = false))
     }
 
     @Test fun fullAppliesToBrowserShellAndAuthorizedFileTransfers() {
@@ -24,12 +24,12 @@ class ApprovalPolicyTest {
         }
     }
 
-    @Test fun outwardMessagesStillAskAndReadOnlyCannotBorrowSessionGrants() {
+    @Test fun outwardMessagesStillAskAndReadOnlyCannotBorrowTurnGrants() {
         for (name in listOf("sms_send", "notification_reply")) {
             assertNull(automaticToolApproval(Full, name, Risk.write))
             assertNull(automaticToolApproval(Ask, name, Risk.write))
             assertEquals(false, automaticToolApproval(ReadOnly, name, Risk.write))
-            assertFalse(canGrantToolForSession(name, Risk.write, explicitAsk = false))
+            assertFalse(canGrantToolForTurn(name, Risk.write, explicitAsk = false))
         }
         assertEquals(true, automaticToolApproval(Ask, "location_get", Risk.sensitive))
         assertEquals(true, automaticToolApproval(Ask, "browser_read", Risk.read))
@@ -45,15 +45,15 @@ class ApprovalPolicyTest {
         assertNull(automaticToolApproval(Full, tool, Risk.write, explicitAsk = true))
         assertNull(automaticToolApproval(Ask, tool, Risk.sensitive, explicitAsk = true))
         assertEquals(false, automaticToolApproval(ReadOnly, tool, Risk.write, explicitAsk = true))
-        assertFalse(canGrantToolForSession(tool, Risk.write, explicitAsk = true))
-        assertTrue(canGrantToolForSession(tool, Risk.write, explicitAsk = false))
+        assertFalse(canGrantToolForTurn(tool, Risk.write, explicitAsk = true))
+        assertTrue(canGrantToolForTurn(tool, Risk.write, explicitAsk = false))
     }
 
-    @Test fun publicIssueInAskCannotReuseSessionApproval() {
+    @Test fun publicIssueInAskCannotReuseTurnApproval() {
         assertNull(automaticToolApproval(Ask, PUBLIC_FEEDBACK_TOOL, Risk.write))
         assertNull(automaticToolApproval(Full, PUBLIC_FEEDBACK_TOOL, Risk.write))
         assertEquals(false, automaticToolApproval(ReadOnly, PUBLIC_FEEDBACK_TOOL, Risk.write))
-        assertFalse(canGrantToolForSession(PUBLIC_FEEDBACK_TOOL, Risk.write, explicitAsk = false))
+        assertFalse(canGrantToolForTurn(PUBLIC_FEEDBACK_TOOL, Risk.write, explicitAsk = false))
     }
 
     @Test fun anExplicitReviewIsNeverApprovedByTheCurrentPreset() {
@@ -67,11 +67,61 @@ class ApprovalPolicyTest {
     @Test fun destructiveTransactionsAndBrowserSubmissionAreAlwaysReviewed() {
         for (name in listOf("file_delete", "setting_put", "rule_delete")) {
             assertNull(automaticToolApproval(Full, name, Risk.dangerous))
-            assertFalse(canGrantToolForSession(name, Risk.write, false))
+            assertFalse(canGrantToolForTurn(name, Risk.write, false))
         }
         assertTrue(browserRequiresReview("click", "支付"))
         assertTrue(browserRequiresReview("press", "删除"))
         assertTrue(browserRequiresReview("submit", ""))
         assertFalse(browserRequiresReview("click", "下一页"))
+    }
+
+    @Test fun screenGrantCoversOnlyOrdinaryActionsOnTheApprovedDisplay() {
+        val main = turnApprovalScope("screen_tap", """{"screen":"main","node":"e350"}""")
+        assertEquals("screen:main", main)
+        assertEquals(main, turnApprovalScope("screen_type", """{"node":"e391","screen":"main","text":"喜鹊"}"""))
+        assertEquals(main, turnApprovalScope("screen_swipe", """{"screen":"main"}"""))
+        assertNotEquals(main, turnApprovalScope("screen_scroll", """{"direction":"up"}"""))
+        assertNotEquals(main, turnApprovalScope("file_write", null))
+        assertNull(turnApprovalScope("screen_type", null))
+        assertNull(turnApprovalScope("screen_tap", """{"kind":"long","node":"e1"}"""))
+        assertNull(turnApprovalScope("screen_tap", """{"routeId":"r1"}"""))
+        assertNull(turnApprovalScope("screen_tap", """{"text":"发送"}"""))
+        assertNull(turnApprovalScope("screen_type", """{"screen":"main","submit":true}"""))
+        assertNull(turnApprovalScope("screen_tap", """{"screen":"main","text":"支付"}"""))
+    }
+
+    @Test fun keyGrantsStayOnOneDisplayAndOneNavigationKey() {
+        val back = turnApprovalScope("screen_key", """{"screen":"main","key":"back"}""")
+        assertEquals("key:screen:main:back", back)
+        assertNotEquals(back, turnApprovalScope("screen_key", """{"key":"back"}"""))
+        assertNotEquals(back, turnApprovalScope("screen_key", """{"screen":"main","key":"home"}"""))
+        assertNull(turnApprovalScope("screen_key", """{"screen":"main","key":"enter"}"""))
+        assertNull(turnApprovalScope("screen_key", null))
+    }
+
+    @Test fun turnGrantsExpireAtTheEndEvenIfTheConversationKeepsRunning() {
+        fun event(seq: Long, type: String) = LoggedEvent(seq, type, 0, kotlinx.serialization.json.JsonObject(emptyMap()))
+        val first = SessionLive("a", running = true, events = listOf(event(1, "turn/start"), event(2, "tool/call")))
+        assertEquals(1L, first.approvalTurn())
+        assertNull(first.copy(running = false).approvalTurn())
+        val done = first.copy(events = first.events + event(3, "turn/end"))
+        assertNull(done.approvalTurn())
+        assertEquals(4L, done.copy(events = done.events + event(4, "turn/start")).approvalTurn())
+    }
+
+    @Test fun approvalPurposeIsBoundToOnePublicCall() {
+        fun event(type: String, data: String) = LoggedEvent(1, type, 0, requireNotNull(parseArgs(data)))
+        val call = """{"type":"tool-call","name":"screen_type","id":"c"}"""
+        fun reply(parts: String) = event("assistant/message", """{"message":{"content":[$parts]}}""")
+        val text = """{"type":"text","text":"查找喜鹊网关入口。"}"""
+        val sample = listOf(reply("$text,$call"), event("tool/call", """{"callId":"c"}"""))
+        assertEquals("查找喜鹊网关入口。", sample.approvalPurpose("screen_type", "c"))
+        assertNull(sample.approvalPurpose("screen_type", "other"))
+        assertNull(sample.approvalPurpose("screen_tap", "c"))
+        assertNull((sample + event("turn/end", "{}")).approvalPurpose("screen_type", "c"))
+        assertNull((sample + reply(call)).approvalPurpose("screen_type", "c"))
+        assertNull(listOf(reply("$text,$call,$call")).approvalPurpose("screen_type", "c"))
+        assertNull(listOf(reply("""{"type":"reasoning","text":"hidden"},$call""")).approvalPurpose("screen_type", "c"))
+        assertNull(listOf(reply("""{"type":"text","text":"{}"},$call""")).approvalPurpose("screen_type", "c"))
     }
 }

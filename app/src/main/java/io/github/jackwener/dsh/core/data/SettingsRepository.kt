@@ -631,11 +631,15 @@ private fun String?.asMode() = ThemeMode.entries.firstOrNull { it.name == this }
 internal fun Context.skinBooks() = store.data.map { it[skinKey] to it[legacyModeKey] }.distinctUntilChanged()
     .map { (raw, mode) -> ThemeLibrary.load(raw, mode.asMode()).takeUnless { it.recovered } }
 
-internal suspend fun Context.changeSkin(skipDamaged: Boolean = false, select: (ThemeLibrary) -> Skin) {
+internal suspend fun Context.changeSkin(skipDamaged: Boolean = false, select: (ThemeLibrary) -> Skin) =
+    updateSkinBook(skipDamaged) { it.applied(select(it)) }
+
+internal suspend fun Context.updateSkinBook(skipDamaged: Boolean = false, update: (ThemeLibrary) -> ThemeLibrary) {
     store.edit { prefs ->
         val before = ThemeLibrary.load(prefs[skinKey], prefs[legacyModeKey].asMode())
         if (before.recovered && skipDamaged) return@edit
-        val after = before.applied(select(before))
+        check(!before.recovered)
+        val after = update(before)
         prefs[skinKey] = kotlinx.serialization.json.Json.encodeToString(ThemeLibrary.serializer(), after)
         prefs[legacyModeKey] = after.current.mode.name
     }

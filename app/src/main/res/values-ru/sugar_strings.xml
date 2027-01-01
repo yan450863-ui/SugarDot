@@ -49,7 +49,7 @@
     <string name="sugar_effort_medium">Средняя</string>
     <string name="sugar_effort_high">Высокая</string>
     <string name="sugar_effort_max">Макс.</string>
-    <string name="sugar_default_greeting">Привет, я 小点.</string>
+    <string name="sugar_default_greeting">Привет, я SugarDot.</string>
     <string name="sugar_new_chat">Новый чат</string>
     <string name="sugar_new_conversation">Новый разговор</string>
     <string name="sugar_projects">Проекты</string>

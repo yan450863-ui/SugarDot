@@ -72,6 +72,8 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.session.ApprovalOutcome
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.LocalSkin
+import io.github.jackwener.dsh.core.designsystem.composerPadding
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -128,6 +130,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     if (panelHost == null && panelId == currentId)
         PhoneRequests(vm, currentId, panelRunning)
     val panelComposer = rememberComposerState(panelId)
+    val board = rememberSaveable(currentId) { mutableStateOf<String?>(null) }
     var panelPage by rememberSaveable(currentId) { mutableStateOf(HeaderPage.Menu) }
     var recordId by rememberSaveable { mutableStateOf<String?>(null) }
     val openPanel: (HeaderPage) -> Unit = { target ->
@@ -363,6 +366,11 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 }
                 val entries = remember(visibleDownloads, visibleTasks) { drawerTasks(visibleDownloads, visibleTasks) }
                 SessionPanel(vm, panelPage, recordId, temporary == null,
+                    openBoard = { id ->
+                        if (vm.view.value != SessionView.Chat) vm.closeDetails()
+                        board.value = id
+                        scope.launch { menus.show(HomeMenu.Closed) }
+                    },
                     command = { prefix ->
                         if (vm.view.value != SessionView.Chat) vm.closeDetails()
                         panelComposer.text = taskDraft(panelComposer.text, if (prefix.trim() == "/goal") IntentKind.Goal else IntentKind.Plan)
@@ -404,7 +412,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 DesktopEmpty(stringResource(R.string.loading), Modifier.fillMaxSize())
             } else if (temporary != null) androidx.compose.runtime.key(temporary) {
                 temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { menus.show(HomeMenu.Left) } }) }
-            } else ConversationPane(vm, panelComposer, leftActive || rightActive, onMenu = {
+            } else ConversationPane(vm, panelComposer, board, leftActive || rightActive, onMenu = {
                 focusManager.clearFocus()
                 keyboard?.hide()
                 scope.launch { menus.show(HomeMenu.Left) }
@@ -470,7 +478,7 @@ internal fun composerBottomSpace(modelPicker: ModelPickerDock, pickerOpen: Boole
 }
 
 @Composable
-private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerOpen: Boolean,
+private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: androidx.compose.runtime.MutableState<String?>, drawerOpen: Boolean,
                              onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
                              downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit, onDesktop: (() -> Unit)?) {
     val c = Dsh.colors
@@ -557,16 +565,11 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     LaunchedEffect(pickerAllowed) {
         if (!pickerAllowed && (modelPicker.open || modelPicker.returningToEditor)) closeModelPicker()
     }
-    var boardId by rememberSaveable(currentId) { mutableStateOf<String?>(null) }
+    var boardId by board
     val boardContext = androidx.compose.ui.platform.LocalContext.current
     boardId?.let { id ->
-        if (live.sessionId == currentId && conv != null) androidx.compose.runtime.key(currentId, id) {
-            BoardEditor(currentId, id, conv.canvas[id], { boardId = null }) { patch, photo ->
-                if (photo != null && !addBitmap(boardContext, composer, photo) { vm.id == currentId }) return@BoardEditor false
-                composer.attachComponent("画布修改", patch)
-                boardId = null
-                true
-            }
+        if (live.hostId == null && conv != null && composer.sessionId == currentId) androidx.compose.runtime.key(currentId, id) {
+            BoardEditor(composer, id, conv.canvas[id], { vm.id == currentId }, live.running) { boardId = null }
         }
     }
     CompositionLocalProvider(
@@ -598,6 +601,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         }
         androidx.compose.runtime.key(currentId) {
             SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
+            ThemeTrialBar()
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
@@ -735,7 +739,7 @@ private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, onQuickStart: (St
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueueDock(live.queue, onEdit = { q ->
             vm.editQueued(q.id)?.let { text ->
                 composer.restoreMessage(text)
@@ -746,7 +750,7 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
         if (live.running) Box(Modifier.padding(horizontal = 16.dp)) {
             RunningIndicator(live, conv.turns.lastOrNull(), docked = true)
         }
-        Box(Modifier.padding(horizontal = 12.dp)) {
+        Box(Modifier.composerPadding(LocalSkin.current, live.hasActionCard)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
                 sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)
         }
@@ -948,10 +952,10 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         when {
             live.takeover != null -> TakeoverCard(live.takeover, reply) { vm.answerTakeover(live.takeover.requestKey, it) }
             live.permission != null -> PermissionCard(live.permission, reply) { vm.answerPermission(live.permission.requestKey, it) }
-            live.approval != null -> ApprovalCard(live.approval, live.preset, reply) { outcome ->
+            live.approval != null -> ApprovalCard(live.approval, reply) { outcome ->
                 if (vm.approve(live.approval, outcome)) receipt = cardContext.getString(when (outcome) {
                     ApprovalOutcome.AllowOnce -> R.string.card_allowed_once
-                    ApprovalOutcome.AllowSession -> R.string.approval_allow_session
+                    ApprovalOutcome.AllowTurn -> R.string.approval_allow_turn
                     ApprovalOutcome.Reject -> R.string.tool_rejected
                 })
             }

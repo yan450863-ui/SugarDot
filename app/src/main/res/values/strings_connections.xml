@@ -5,14 +5,14 @@
     <string name="conn_sites">管理共享网站数据</string>
     <string name="conn_jian">简浏览器</string>
     <string name="conn_space">选相同空间复用登录，不同步两个浏览器的数据</string>
-    <string name="conn_repo">仓库与发行版</string>
+    <string name="conn_repo">GitHub</string>
     <string name="conn_missing">未连接</string>
     <string name="conn_expired">需重新登录</string>
-    <string name="conn_saved">已保存，使用时核验</string>
+    <string name="conn_saved">已连接</string>
     <string name="conn_connected">已连接</string>
     <string name="conn_unknown">状态待确认</string>
-    <string name="conn_unconfigured">可使用本机 CLI 凭据</string>
-    <string name="conn_login">连接或切换账号</string>
+    <string name="conn_unconfigured">网页登录未配置</string>
+    <string name="conn_login">登录 GitHub</string>
     <string name="conn_issue_scope">本机对话共用授权，到期前按需续期。上传附件需确认。</string>
     <string name="conn_verify">检查连接</string>
     <string name="conn_forget">断开本机连接</string>
@@ -23,13 +23,13 @@
     <string name="conn_manage">管理服务和断开连接</string>
     <string name="conn_off">已停用</string>
     <string name="conn_read">仅申请设备和会话读取权限，每次调用仍需确认</string>
-    <string name="conn_wait">正在等待授权或验证服务</string>
+    <string name="conn_wait">正在连接…</string>
     <string name="conn_error">连接未完成，请检查服务或网络</string>
     <string name="conn_manual">手动凭据</string>
     <string name="conn_manual_note">网站密码与 CLI 令牌 · 系统验证后管理，不自动登录</string>
-    <string name="conn_open">打开钥匙串</string>
+    <string name="conn_open">连接 GitHub</string>
     <string name="conn_continue">连接 GitHub 后，本次操作会继续。上传前会单独确认。</string>
-    <string name="conn_choose">使用已有 GitHub CLI 凭据</string>
+    <string name="conn_choose">使用令牌</string>
     <string name="conn_choose_hint">解锁后选择 GitHub 细粒度令牌，仅供本机对话使用。</string>
     <string name="conn_grant">授权 %1$s · %2$s 给本机对话使用？\n\n可以读取授权仓库、Issue、PR 和发行版。上传附件仍需确认。连接最长 8 小时，断开或进程结束即失效。</string>
     <string name="conn_use">允许本机对话使用</string>
@@ -37,4 +37,9 @@
     <string name="conn_upload">上传到 GitHub 发行版</string>
     <string name="conn_upload_once">确认上传一次</string>
     <string name="conn_upload_summary">账号 %1$s\n仓库 %2$s\n版本 %3$s\n文件 %4$s\n大小 %5$d 字节\nSHA-256 %6$s\n\n文件将对该发行版的访问者可见。</string>
+    <string name="conn_switch">切换账号</string>
+    <string name="conn_other">其他登录方式</string>
+    <string name="conn_code">使用设备码</string>
+    <string name="conn_cancelled">已取消登录</string>
+    <string name="conn_repos">管理仓库访问</string>
 </resources>

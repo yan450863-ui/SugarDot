@@ -64,27 +64,30 @@ internal fun TitleCapsule(
     trailing: @Composable RowScope.() -> Unit = {},
     titleMenu: @Composable () -> Unit = {},
 ) {
-    Surface(modifier, shape = Radius.lg, color = if (plain) Color.Transparent else if (Dsh.colors.isDark) Dsh.colors.bgLayer1 else SugarChatSurface.title,
+    val skin = LocalSkin.current
+    val fill = skin.titleColor(Dsh.colors, plain)
+    val colors = if (!plain && skin.headerFill.isEmpty()) Dsh.colors else skin.barPalette(Dsh.colors, fill)
+    Surface(modifier, shape = skin.controlShape(Radius.lg), color = fill, contentColor = colors.labelPrimary,
         shadowElevation = if (plain) 0.dp else 1.dp,
         border = if (plain) null else androidx.compose.foundation.BorderStroke(Hairline, Dsh.colors.borderL1)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            leading?.invoke()
+            CompositionLocalProvider(LocalDshColors provides colors) { leading?.invoke() }
             Box(Modifier.weight(1f).fillMaxHeight()
                 .then(if (onTitle != null) Modifier.clickable(role = Role.Button, onClick = onTitle) else Modifier),
                 contentAlignment = Alignment.Center) {
                 Row(Modifier.padding(horizontal = if (leading == null) 12.dp else 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (icon != null) DIcon(icon, size = 16.dp, tint = Dsh.colors.labelSecondary)
+                    if (icon != null) DIcon(icon, size = 16.dp, tint = colors.labelSecondary)
                     key(title) {
                         Text(title, Modifier.weight(1f, fill = false),
-                            style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 1, softWrap = false,
+                            style = DshType.s14m, color = colors.labelPrimary, maxLines = 1, softWrap = false,
                             overflow = titleOverflow)
                     }
-                    if (onTitle != null && leading != null) DIcon(R.drawable.dsw_chevron_down_outline, size = 10.dp)
+                    if (onTitle != null && leading != null) DIcon(R.drawable.dsw_chevron_down_outline, size = 10.dp, tint = colors.labelPrimary)
                 }
                 titleMenu()
             }
-            trailing()
+            CompositionLocalProvider(LocalDshColors provides colors) { trailing() }
         }
     }
 }

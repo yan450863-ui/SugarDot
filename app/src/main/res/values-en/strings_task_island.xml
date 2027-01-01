@@ -1,0 +1,21 @@
+<resources>
+    <string name="task_position">Style</string>
+    <string name="task_beside">Ball</string>
+    <string name="task_island">Island</string>
+    <string name="float_idle">Ready</string>
+    <string name="float_think">Thinking</string>
+    <string name="float_reply">Replying</string>
+    <string name="float_execute">Working</string>
+    <string name="float_control">Acting</string>
+    <string name="float_approval">Confirm</string>
+    <string name="float_access">Allow</string>
+    <string name="float_takeover">Take over</string>
+    <string name="float_question">Reply</string>
+    <string name="float_done">Done</string>
+    <string name="float_stop">Stopped</string>
+    <string name="float_fail">Failed</string>
+    <string name="float_error">Action failed</string>
+    <string name="float_busy">Working</string>
+    <string name="float_ask">Ask</string>
+    <string name="float_new_chat">New chat</string>
+</resources>

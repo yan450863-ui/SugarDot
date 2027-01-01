@@ -18,6 +18,7 @@ import io.github.jackwener.dsh.core.capability.int
 import io.github.jackwener.dsh.core.capability.reqStr
 import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.capability.strs
+import io.github.jackwener.dsh.core.data.installThemeFont
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.platform.IShellService
@@ -363,6 +364,27 @@ class FileTools @Inject constructor(
             private fun looksBinary(open: () -> InputStream): Boolean = open().use { s ->
                 val buf = ByteArray(4096); val n = s.read(buf)
                 (0 until maxOf(n, 0)).any { buf[it] == 0.toByte() }
+            }
+        },
+        object : Tool("theme_font_install", ToolGroup.Files, Risk.write, false,
+            "Install a TTF or OTF (up to 64 MiB) in SugarDot only. Returns a face for a native theme card. Does not apply it.", {
+                string("path", "Chat workspace file, e.g. attachments/Font.ttf, or a shared storage path", required = true)
+                bool("workspace", "True for chat workspace (default), false for shared storage")
+            }) {
+            override suspend fun invoke(args: JsonObject, call: CallContext) = io {
+                val path = args.reqStr("path")
+                val file = if (args.bool("workspace") != false) {
+                    val root = workspaces.binding(call.sessionId)?.rootPath
+                        ?: return@io ToolResult.error("workspace_unavailable", "No workspace bound to this chat.")
+                    workspaces.fileFor(call.sessionId, path.removePrefix(root + File.separator))
+                } else localOnly(resolve(path), name)
+                if (!file.isFile || !file.canRead()) return@io ToolResult.error("file_unreadable", "Choose a readable font file.")
+                try {
+                    val face = context.installThemeFont(file.name) { file.inputStream() }
+                    ToolResult.text("""Installed in SugarDot. Not applied. Theme patch: {"face":"$face"}""")
+                } catch (_: IllegalArgumentException) {
+                    ToolResult.error("invalid_font", "Choose a valid TTF or OTF up to 64 MiB.")
+                }
             }
         },
         object : Tool("file_stat", ToolGroup.Files, Risk.read, false, "Get size/type/modified time of files or folders (folder size is computed).", {

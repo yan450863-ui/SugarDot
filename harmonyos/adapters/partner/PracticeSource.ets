@@ -41,7 +41,7 @@ function extract(page: PracticePage): string {
 
 // Only UI-safe data. Neither the session identifier nor the content is part of this snapshot.
 export class PracticeStatus {
-  message: string = '尚未核对小点';
+  message: string = '尚未核对糖点';
   host: string = '';
   search: boolean = false;
   canCheck: boolean = false;
@@ -69,7 +69,7 @@ export class PracticeSource {
     if (!this.sub) result.message = '练习通道未就绪';
     else if (!this.front) result.message = '当前练习不在前台';
     else if (!this.page || !permitted(this.page,false)) result.message = '本页不允许辅助';
-    else if (this.probe) result.message = '正在核对小点，不发送题目';
+    else if (this.probe) result.message = '正在核对糖点，不发送题目';
     else if (this.session && !result.canAllow) result.message = '本页不允许联网搜索，请关闭搜索再连接';
     else if (this.notice) result.message = this.notice;
     else if (this.session) result.message = result.allowed ? '本次练习已授权' : '已核对接收方，尚未授权';
@@ -96,7 +96,7 @@ export class PracticeSource {
     this.probe = id;
     this.checkingSince = Date.now();
     this.checkTimer = setTimeout(() => {
-      if (this.probe === id) this.disconnect('小点未响应，请先开启联调球');
+      if (this.probe === id) this.disconnect('糖点未响应，请先开启联调球');
     }, PracticeProtocol.wait);
     this.refresh();
     try {
@@ -108,7 +108,7 @@ export class PracticeSource {
   }
   private receiveCheck(msg: commonEventManager.CommonEventData, ticket: string, session: string): void {
     if (!this.probe || ticket !== this.probe || !this.front || !this.page || !permitted(this.page,false)) return;
-    if (!PracticeProtocol.fresh(this.checkingSince)) { this.disconnect('小点未响应，请重新核对'); return; }
+    if (!PracticeProtocol.fresh(this.checkingSince)) { this.disconnect('糖点未响应，请重新核对'); return; }
     const host = msg.parameters?.['host'] as string;
     const search = msg.parameters?.['search'] as boolean;
     if (!PracticeProtocol.validTicket(session) || !PracticeProtocol.validHost(host) || typeof search !== 'boolean') {
@@ -217,12 +217,12 @@ export class PracticeSource {
     const session = msg.parameters?.['session'] as string;
     if (stage === 'ready') { this.receiveCheck(msg,ticket,session); return; }
     if (stage === 'closed') {
-      if (this.session && session === this.session) this.disconnect('小点已关闭，授权已结束');
+      if (this.session && session === this.session) this.disconnect('糖点已关闭，授权已结束');
       return;
     }
     if (!this.session || session !== this.session) {
       if (stage === 'read') {
-        if (this.session) this.disconnect('小点会话已变化，请重新核对');
+        if (this.session) this.disconnect('糖点会话已变化，请重新核对');
         this.reply(ticket, stage, false);
       }
       return;
@@ -252,7 +252,7 @@ export class PracticeSource {
         this.next = 'submit';
       }
       this.reply(ticket, stage, !!text, text);
-      if (text) { this.notice = '本题已交给小点'; this.refresh(); }
+      if (text) { this.notice = '本题已交给糖点'; this.refresh(); }
       return;
     }
     if (stage !== 'submit' && stage !== 'display') return;

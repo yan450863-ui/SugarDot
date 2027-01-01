@@ -127,31 +127,51 @@ internal fun workRouteSource(live: SessionLive, conversation: Conversation) = co
 @Composable
 internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Boolean,
     providers: Map<String, String>, open: () -> Unit) {
-    val last = conversation.turns.lastOrNull()
-    val running = live.running && last?.status == TurnStatus.Running
-    val route = workRouteSource(live, conversation)
-    val provider = route?.s("provider")?.let { providers[it] ?: if (it.startsWith("deepseek-")) "DeepSeek" else null }
-    val status = when (last?.status) {
-        TurnStatus.Running -> R.string.work_active
-        TurnStatus.Completed -> R.string.work_finished
-        TurnStatus.Failed -> R.string.work_failed
-        null -> R.string.work_none
+    val last = conversation.turns.lastOrNull()?.takeIf { !live.running || it.status == TurnStatus.Running }
+    val route = workRouteSource(live, conversation)?.takeIf { last != null }
+    val provider = (route?.s("provider") ?: live.model?.provider?.takeIf { live.running })?.let {
+        providers[it] ?: if (it.startsWith("deepseek-")) "DeepSeek" else null
+    }
+    val status = when {
+        live.running -> R.string.work_active
+        last == null -> R.string.work_none
+        last.status == TurnStatus.Completed -> R.string.work_finished
+        last.status == TurnStatus.Failed -> R.string.work_failed
         else -> R.string.work_stopped
     }
-    val now = visibleClock(running)
-    val elapsed = last?.let { turn -> (turn.endTime ?: now.takeIf { running })?.minus(turn.startTime)?.coerceAtLeast(0) }
+    val progress = live.routeProgress(last)
+    val now = visibleClock(live.running)
+    val start = last?.startTime ?: live.runStartedAt
+    val end = if (live.running) now else last?.endTime
+    val elapsed = if (start != null && end != null) (end - start).coerceAtLeast(0) else null
+    val requests = remember(live.sessionId, last?.key, live.events.lastOrNull()?.seq) {
+        last?.let { Projector.latestRequests(live.events, it.startTime) }.orEmpty()
+    }
+    val preview = live.assistantPreview
+    val first = last?.firstTokenLatencyMs ?: preview?.firstResponseAt?.let { at ->
+        if (live.running && last != null && preview.turn == last.number && requests.none { !it.failed })
+            (at - last.startTime).takeIf { it >= 0 } else null
+    }
     WorkCard(if (detail) Modifier else Modifier.pressable(open, Radius.lg)) {
-        WorkRouteOverview(provider, status, running, live.assistantPreview != null, detail, last?.firstTokenLatencyMs, elapsed)
+        WorkRouteOverview(provider, status, progress, detail, first, elapsed, now)
         if (detail) {
-            Text(route?.s("model")?.takeIf { it.length <= 100 && !it.contains("://") } ?: stringResource(R.string.work_none),
-                style = DshType.s14, color = Dsh.colors.labelSecondary)
-            val requests = remember(live.sessionId, last?.key, live.events.lastOrNull()?.seq) {
-                last?.let { Projector.latestRequests(live.events, it.startTime) }.orEmpty()
-            }
-            requests.forEachIndexed { i, (failed, length, wait) ->
-                val label = stringResource(if (failed) R.string.work_stopped else R.string.work_finished)
+            (route?.s("model") ?: live.model?.model?.takeIf { live.running })
+                ?.takeIf { it.length <= 100 && !it.contains("://") }?.let {
+                    Text(it, style = DshType.s14, color = workMuted)
+                }
+            requests.forEachIndexed { i, request ->
+                val (failed, length, wait, retry) = request
+                val label = when {
+                    retry != null -> routeReason(routeFailureLabel(retry.reason, retry.httpStatus), retry.httpStatus)
+                    !failed -> stringResource(R.string.work_finished)
+                    request.interrupted -> stringResource(R.string.work_stopped)
+                    i == requests.lastIndex && status == R.string.work_failed && progress != null ->
+                        routeReason(progress.label, progress.httpStatus)
+                    else -> stringResource(R.string.work_request_failed)
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("#" + (i + 1) + "  " + label, Modifier.weight(1f), style = DshType.xs13m)
+                    Text("#" + (i + 1) + "  " + label, Modifier.weight(1f), style = DshType.xs13m,
+                        color = if (failed && !request.interrupted) Dsh.colors.error else workInk)
                     Text(length?.let { Fmt.shortDuration(it) } ?: "—", style = DshType.xxs12m)
                 }
                 if (wait != null && length != null) {
@@ -161,35 +181,64 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
                     Text(stringResource(R.string.work_first) + "  " + Fmt.shortDuration(wait), style = DshType.xxs12)
                 }
             }
-            Text(stringResource(R.string.work_route_hint), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         }
     }
 }
 
 @Composable
-internal fun WorkRouteOverview(provider: String?, status: Int, running: Boolean, returning: Boolean,
-                               detail: Boolean, first: Long?, elapsed: Long?) {
+private fun routeReason(label: Int, status: Int?) = stringResource(label) + (status?.let { " · $it" } ?: "")
+
+@Composable
+internal fun WorkRouteOverview(provider: String?, status: Int, progress: RouteProgress?,
+                               detail: Boolean, first: Long?, elapsed: Long?, now: Long) {
+    val running = status == R.string.work_active
+    val returning = progress?.returning == true
+    val thinking = progress?.thinking == true
+    val retry = progress?.retry
+    val failed = status == R.string.work_failed
+    val blocked = failed || (retry != null && !progress.waiting)
+    val flowing = running && (returning || progress?.waiting == true)
+    val context = LocalContext.current
     val motion = rememberHomeMotion()
-    val tint = workBlue
-    val accent = when (status) {
-        R.string.work_finished -> sea
-        R.string.work_failed -> Dsh.colors.error
-        R.string.work_active -> tint
+    val tint = when {
+        failed -> Dsh.colors.error
+        blocked -> Dsh.colors.warnLabel
+        thinking -> if (Dsh.colors.isDark) Color(0xFFC0ABFF) else Color(0xFF6844BE)
+        returning || status == R.string.work_finished -> sea
+        running -> workBlue
         else -> workMuted
     }
+    val badge = if (retry == null) stringResource(status) else {
+        val action = stringResource(if (blocked) R.string.work_retry_wait else R.string.work_retrying)
+        "$action " + retry.attempt + (retry.maxRetries?.let { "/$it" } ?: "")
+    }
     WorkTitle(R.drawable.dsw_globe_outline, stringResource(R.string.work_route)) {
-        Box(Modifier.size(5.dp).background(accent, CircleShape))
-        Text(stringResource(status), style = DshType.xxxs11, color = accent)
+        Box(Modifier.size(5.dp).background(tint, CircleShape))
+        Text(badge, style = DshType.xxxs11, color = tint)
         if (!detail) DIcon(R.drawable.dsw_chevron_down_outline, Modifier.rotate(-90f), size = 12.dp, tint = workMuted)
+    }
+    if (progress != null) {
+        val phase = if (blocked) routeReason(progress.label, progress.httpStatus) else stringResource(progress.label)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.animation.Crossfade(phase, Modifier.weight(1f),
+                animationSpec = tween(if (motion) 160 else 0), label = "routePhase") {
+                Text(it, style = DshType.base16m, color = if (blocked) tint else workInk)
+            }
+            progress.since?.let { since ->
+                val duration = Fmt.duration(context, now - since)
+                Text(if (progress.observed) "≥ $duration" else duration, style = DshType.base16m, color = tint)
+            }
+        }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 80.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(48.dp).background(tint.copy(alpha = .11f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                BuddyPortrait(BuddyStyle(BuddyRole.Ocean, BuddyHat.None, BuddyFace.Plain), Modifier.size(41.dp), active = motion && running)
+                BuddyPortrait(BuddyStyle(BuddyRole.Ocean, BuddyHat.None, BuddyFace.Plain), Modifier.size(41.dp), active = motion && flowing)
             }
             Text(stringResource(R.string.w_dot), style = DshType.xxxs11, color = workMuted)
         }
-        val pulse = if (motion && running) rememberInfiniteTransition(label = "request").animateFloat(0f, 1f,
+        val pulse = if (motion && (flowing || thinking)) rememberInfiniteTransition(label = "request").animateFloat(0f, 1f,
             infiniteRepeatable(tween(1050, easing = LinearEasing)), label = "link") else null
         val path = remember { Path() }
         Canvas(Modifier.weight(.55f).height(60.dp).graphicsLayer {}) {
@@ -198,30 +247,68 @@ internal fun WorkRouteOverview(provider: String?, status: Int, running: Boolean,
                 moveTo(0f, center.y - 8.dp.toPx())
                 cubicTo(size.width * .42f, center.y - 8.dp.toPx(), size.width * .55f, center.y + 7.dp.toPx(), size.width, center.y + 7.dp.toPx())
             }
-            // Use the pulse's frame instead of a separate 67 ms coroutine for the dashes.
-            val phase = if (pulse != null) (android.os.SystemClock.uptimeMillis() % 700) / 700f else 0f
-            drawPath(path, tint.copy(alpha = .5f), style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()), -phase * 8.dp.toPx())))
-            val p = pulse?.value?.let { if (returning) 1f - it else it } ?: .67f
-            val at = Offset(size.width * p, center.y + (p * p * (3f - 2f * p) * 15f - 8f).dp.toPx())
-            drawCircle(tint.copy(alpha = .12f), 6.dp.toPx(), at)
-            if (returning || !running) drawCircle(accent, 3.dp.toPx(), at, style = Stroke(1.6.dp.toPx()))
-            else drawCircle(tint, 2.5.dp.toPx(), at)
+            val phase = pulse?.value ?: .5f
+            val direction = if (returning) -1f else 1f
+            val shift = if (flowing) -direction * phase * 8.dp.toPx() else 0f
+            drawPath(path, tint.copy(alpha = .5f), style = Stroke(1.3.dp.toPx(), pathEffect =
+                PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()), shift)))
+            when {
+                blocked -> {
+                    drawCircle(tint, 8.dp.toPx(), center)
+                    val bar = Offset(3.5.dp.toPx(), 0f)
+                    drawLine(Color.White, center - bar, center + bar, 2.dp.toPx(), StrokeCap.Round)
+                }
+                thinking -> {
+                    val at = Offset(size.width - 10.dp.toPx(), center.y + 7.dp.toPx())
+                    drawCircle(tint.copy(alpha = .4f * (1 - phase)), (4 + phase * 8).dp.toPx(), at)
+                    drawCircle(tint, 3.dp.toPx(), at)
+                }
+                flowing -> {
+                    val p = .12f + .76f * if (returning) 1f - phase else phase
+                    val at = Offset(size.width * p, center.y + (p * p * (3f - 2f * p) * 15f - 8f).dp.toPx())
+                    val dx = direction * 3.dp.toPx()
+                    val tip = at + Offset(dx, 0f)
+                    drawLine(tint, at + Offset(-dx, -4.dp.toPx()), tip, 2.5.dp.toPx(), StrokeCap.Round)
+                    drawLine(tint, at + Offset(-dx, 4.dp.toPx()), tip, 2.5.dp.toPx(), StrokeCap.Round)
+                }
+            }
         }
         Row(Modifier.weight(1f).background(tint.copy(alpha = .08f), Radius.md).border(1.dp, tint.copy(alpha = .14f), Radius.md)
             .padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            DIcon(R.drawable.dsw_data_outline, size = 17.dp, tint = tint)
+            DIcon(when {
+                blocked -> R.drawable.dsw_warning_outline
+                thinking -> R.drawable.dsw_think_outline
+                else -> R.drawable.dsw_data_outline
+            }, size = 17.dp, tint = tint)
             Column(Modifier.weight(1f)) {
                 Text(provider ?: "—", maxLines = 2, overflow = TextOverflow.Ellipsis, style = DshType.xxs12m, color = workInk)
-                Text(stringResource(status), style = DshType.xxxs11, color = accent)
+                if (retry != null && !blocked) {
+                    Text(routeReason(routeFailureLabel(retry.reason, retry.httpStatus), retry.httpStatus),
+                        style = DshType.xxxs11, color = Dsh.colors.warnLabel)
+                }
+                if (progress?.lastContentAt != null) {
+                    val gap = now - progress.lastContentAt
+                    Text(stringResource(R.string.work_last_content), style = DshType.xxxs11, color = workMuted)
+                    Text(if (gap < 1000) stringResource(R.string.work_just_now)
+                        else stringResource(R.string.work_ago, Fmt.duration(context, gap)),
+                        style = DshType.xs13m, color = tint)
+                }
             }
-            Box(Modifier.size(6.dp).background(accent, CircleShape))
+            if (retry == null) Box(Modifier.size(6.dp).background(tint, CircleShape))
         }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(workLine))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf(R.string.work_first to first, R.string.w_time to elapsed, R.string.work_redirect to null).forEach { (label, ms) ->
-            Text(stringResource(label) + " " + (ms?.let { Fmt.shortDuration(it) } ?: "—"), style = DshType.xxxs11, color = workMuted)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for ((label, ms) in listOf(R.string.work_first to first, R.string.work_elapsed to elapsed)) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(label), style = DshType.xxxs11, color = workMuted)
+                Text(when {
+                    ms == null -> "—"
+                    running && label == R.string.work_elapsed -> Fmt.duration(context, ms)
+                    else -> Fmt.shortDuration(ms)
+                }, style = DshType.xs13m, color = workInk)
+            }
         }
     }
 }

@@ -54,9 +54,9 @@ internal fun DesktopContext(session: DesktopSummary, select: () -> Unit) {
 @Composable
 internal fun DesktopRoute(session: DesktopSummary, detail: Boolean, open: () -> Unit) {
     val info = session.metrics
-    val last = session.latest?.metrics()
+    val last = session.latest?.takeUnless { session.running && it.end != null }?.metrics()
     val route = info?.route
-    if (!session.running && last == null && route == null) return
+    if (!session.running && last == null && route == null && info?.result != "failed") return
     val status = when {
         session.running -> R.string.work_active
         info?.result == "failed" -> R.string.work_failed
@@ -64,10 +64,17 @@ internal fun DesktopRoute(session: DesktopSummary, detail: Boolean, open: () -> 
         info?.result == "completed" || last?.elapsed != null -> R.string.work_finished
         else -> R.string.work_none
     }
-    val display = session.selected?.takeIf { it.provider == route?.provider }?.providerName?.takeIf { it.isNotBlank() }
+    val provider = route?.provider ?: session.selected?.provider?.takeIf { session.running }
+    val display = session.selected?.takeIf { it.provider == provider }?.providerName?.takeIf { it.isNotBlank() }
     WorkCard(if (detail) Modifier else Modifier.pressable(open, Radius.lg)) {
-        WorkRouteOverview(display ?: route?.provider, status, session.running, false, detail,
-            last?.firstTokenLatencyMs, last?.elapsed)
+        val now = visibleClock(session.running)
+        val start = info?.turnStart ?: session.latest?.takeIf { it.end == null }?.start
+        val end = if (session.running) now else info?.turnEnd
+        val elapsed = if (start != null && end != null) (end - start).coerceAtLeast(0) else last?.elapsed
+        val progress = if (status == R.string.work_failed) routeFailure(info?.issue?.code, info?.issue?.status)
+            else session.progress.takeIf { session.running }
+        WorkRouteOverview(display ?: provider, status, progress, detail,
+            last?.firstTokenLatencyMs, elapsed, now)
         if (detail) {
             route?.let { Text(it.name.ifBlank { it.model }, color = workInk, style = DshType.s14m) }
             MeterPair(stringResource(R.string.desktop_requests), session.latest?.calls?.takeIf { it > 0 }?.toString(),

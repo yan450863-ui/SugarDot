@@ -4,7 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.jackwener.dsh.core.designsystem.replyBubble
+import io.github.jackwener.dsh.core.designsystem.ReplySurface
+import io.github.jackwener.dsh.core.designsystem.LocalSkin
 import io.github.jackwener.dsh.core.remote.DesktopReply
 import io.github.jackwener.dsh.core.remote.DesktopTool
 import io.github.jackwener.dsh.core.session.*
@@ -82,7 +83,7 @@ internal fun DesktopProcessSummary(row: DesktopReplyRow, active: List<DesktopToo
     }
     projected.forEach { item -> key(item.key) {
         if (item is ConversationRow.Text) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).replyBubble()) {
+            ReplySurface(Modifier.padding(vertical = LocalSkin.current.gap.dp)) {
                 ReplyLinkPreview { AssistantMarkdown(item.block.text, item.block.streaming, offline = true) }
             }
         } else TurnProcessRow(item, "", null, {}) { key, show ->

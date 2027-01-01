@@ -94,6 +94,7 @@ object ToolPresentation {
         "read_image", "view_image" -> ToolInfo(R.drawable.sugar_gallery, R.string.tool_view_image, Activity.Image, BodyKind.Read)
         "read", "file_read" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_read, Activity.Read, BodyKind.Read)
         "file_stat" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_file_stat, Activity.Read, BodyKind.Text)
+        "theme_font_install" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.skin_font_install, Activity.Files, BodyKind.Text)
         "file_list" -> ToolInfo(R.drawable.dsw_folder_open_outline, R.string.tool_file_list, Activity.Read, BodyKind.Text)
         "grep" -> ToolInfo(R.drawable.dsw_search_outline, R.string.tool_grep, Activity.Search, BodyKind.Search)
         "glob", "file_search" -> ToolInfo(R.drawable.dsw_search_outline, R.string.tool_glob, Activity.Search, BodyKind.Search)
