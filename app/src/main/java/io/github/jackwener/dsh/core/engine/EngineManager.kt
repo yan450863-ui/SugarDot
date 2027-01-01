@@ -139,6 +139,7 @@ class EngineManager @Inject constructor(
     @Volatile private var idleJob: Job? = null
     private val warmUpLock = Any()
     private var warmUpJob: Job? = null
+    @Volatile private var manuallyStopped = false
     var startupMillis: Long = 0; private set
 
     /** Incremented on every engine start; sessions must be resumed once per generation. */
@@ -484,7 +485,7 @@ class EngineManager @Inject constructor(
 
     /** App scope: opening a quick panel, importing dependencies, or recreating an activity can't strand boot. */
     fun warmUp(delayBeforeMs: Long = 0): Unit = synchronized(warmUpLock) {
-        if (warmUpJob?.isCompleted == false) return@synchronized
+        if (manuallyStopped || warmUpJob?.isCompleted == false) return@synchronized
         val job = scope.launch(start = CoroutineStart.LAZY) {
             if (delayBeforeMs > 0) delay(delayBeforeMs)
             for (attempt in 0 until RestartPolicy.MAX_FAILURES) {
@@ -558,6 +559,7 @@ class EngineManager @Inject constructor(
     }
 
     private suspend fun startLocked(): JsonRpcPeer {
+        manuallyStopped = false
         check(!io.github.jackwener.dsh.core.platform.AutoStart.stopped(context)) { "Application closed" }
         val t0 = SystemClock.elapsedRealtime()
         // Reserve the generation even if install, binding, or initialization fails.
@@ -762,7 +764,7 @@ class EngineManager @Inject constructor(
     }
 
     private suspend fun mayStartAutomatically() = withContext(Dispatchers.Main.immediate) {
-        !io.github.jackwener.dsh.core.platform.AutoStart.stopped(context) && (AppVisibility.isForeground || io.github.jackwener.dsh.core.platform.AutoStart.allowed(context))
+        !manuallyStopped && !io.github.jackwener.dsh.core.platform.AutoStart.stopped(context) && (AppVisibility.isForeground || io.github.jackwener.dsh.core.platform.AutoStart.allowed(context))
     }
 
     /** The 引擎常驻 switch: on starts the engine now; off lets it stop after the usual idle time. */
@@ -798,8 +800,16 @@ class EngineManager @Inject constructor(
 
     override suspend fun stop() { mutex.withLock { shutdownLocked() }; keepAlive(); warmUp() }
 
+    // Pause automatic startup until the next explicit start or conversation.
+    suspend fun stopManually() = mutex.withLock {
+        manuallyStopped = true
+        warmUpJob?.cancel()
+        shutdownLocked()
+    }
+
     /** Doctor's explicit restart can try once even after automatic recovery hit the crash limit. */
     fun restartInForeground() {
+        manuallyStopped = false
         if (!restarts.open) { warmUp(); return }
         scope.launch {
             mutex.withLock {

@@ -284,6 +284,12 @@ class MagpieGateway @Inject constructor(
         )
     }
 
+    internal fun providerEndpoints(providerId: String, protocols: List<String>): Map<String, String> {
+        val owner = providerId.removePrefix("$MAGPIE_PRESET-")
+        val vendor = imageCatalog?.objects("providers")?.find { it.optString("id") == owner } ?: return emptyMap()
+        return protocols.associateWith { vendor.optString(it) }.filterValues { it.isNotBlank() }
+    }
+
     internal val catalogPending get() = imageCatalog?.optBoolean("accountModelsPending") == true
     internal val videoEnabled get() = imageCatalog?.optString("videomaker")?.isNotBlank() == true
     internal val searchPlan get() = io.github.jackwener.dsh.core.data.FunctionPlan.decode(

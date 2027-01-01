@@ -1,0 +1,15 @@
+<resources>
+    <string name="runtime_device">Device</string>
+    <string name="runtime_devices">Runtime device</string>
+    <string name="runtime_state">Runtime status</string>
+    <string name="runtime_connection">Connection status</string>
+    <string name="runtime_arch">Architecture</string>
+    <string name="runtime_start">Start</string>
+    <string name="runtime_engine">Engine</string>
+    <string name="runtime_yes">%1$s supported</string>
+    <string name="runtime_no">%1$s unsupported</string>
+    <string name="runtime_unknown">%1$s · Unverified</string>
+    <string name="runtime_model_number">Model</string>
+    <string name="runtime_protocol">Protocol</string>
+    <string name="runtime_address">Address</string>
+</resources>

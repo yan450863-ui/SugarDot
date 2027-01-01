@@ -180,19 +180,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                 end = androidx.compose.ui.geometry.Offset(950f, 620f))) else Modifier
             Column(Modifier.fillMaxSize().background(colors.bgBase).then(backdrop).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(48.dp).pressable(onBack, CircleShape, onClickLabel = stringResource(R.string.back)),
-                        contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
-                            contentDescription = stringResource(R.string.back), tint = colors.labelPrimary)
-                    }
-                    if (searchField != null) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        searchField()
-                    } else Text(title, Modifier.weight(1f), style = if (serviceStyle) DshType.xl24.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) else DshType.l20, color = Dsh.colors.labelPrimary,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    actions()
-                }
+                SettingsTitle(title, onBack, scroll, search = searchField, actions = actions)
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { header() }
                 // Apply IME insets before scrolling so visible editor controls stay above the keyboard.
                 Column(Modifier.widthIn(max = 640.dp).weight(1f).fillMaxWidth()
@@ -270,7 +258,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             }
             if (section == SettingsSection.Usage) UsageHelp()
             if (modelServices && !filtering) {
-                ServiceTool(R.drawable.dsw_search_outline, stringResource(R.string.search_models)) { searchingServices = true }
+                TitleSearchButton(R.string.search_models) { searchingServices = true }
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }
         }, serviceStyle = modelServices || section == SettingsSection.Usage, providerBackdrop = modelServices,
@@ -503,7 +491,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         SettingsResults(query, groups, settings, open) { folderTab = it }
         return
     }
-    RuntimeCard(home, installed, open)
+    RuntimeCard(home, installed, vm)
     Spacer(Modifier.height(12.dp))
     val provider = model.provider?.name ?: if (DEEPSEEK_MODELS.any { it.first == model.model }) "DeepSeek" else "—"
     OverviewTiles(provider, onOpen)
