@@ -9,10 +9,13 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleStartEffect
 import cn.jian.ecosystem.browser.IBrowserBridge
 import io.github.jackwener.dsh.core.browser.BrowserFailure
 import io.github.jackwener.dsh.core.browser.BrowserPageState
@@ -51,6 +54,7 @@ internal class GeckoPanel(private val client: JianBrowserClient, private val pre
     }
 
     fun display(view: SurfaceView?) {
+        if (view == null && surface == null) return
         if (surface !== view) generation++
         surface = view
         commands.trySend(Command("display"))
@@ -121,7 +125,13 @@ internal class GeckoPanel(private val client: JianBrowserClient, private val pre
                 val reply = withContext(NonCancellable) { withContext(Dispatchers.IO) { bridge.attachView(token, host) } }
                 if (reply.getString("status") == "LOADING") { attached = -1; continue }
                 val child = reply.getParcelable<SurfacePackage>("surface") ?: return
-                if (generation == attached && view.isAttachedToWindow) view.setChildSurfacePackage(child) else child.release()
+                if (generation == attached && view.isAttachedToWindow && view.holder.surface.isValid) {
+                    view.setChildSurfacePackage(child)
+                } else {
+                    child.release()
+                    withContext(Dispatchers.IO) { bridge.detachView(token) }
+                    attached = -1
+                }
             }
         } finally {
             val session = token
@@ -135,6 +145,22 @@ internal class GeckoPanel(private val client: JianBrowserClient, private val pre
 @RequiresApi(30)
 @Composable
 internal fun GeckoSurface(panel: GeckoPanel) {
+    // A stopped window may skip recomposition until after the next start.
+    var host by remember(panel) { mutableStateOf<Any?>(null) }
+    LifecycleStartEffect(panel) {
+        host = Any()
+        onStopOrDispose {
+            host = null
+            panel.display(null)
+        }
+    }
+    val current = host ?: return
+    key(current) { GeckoHost(panel) { host === current } }
+}
+
+@RequiresApi(30)
+@Composable
+private fun GeckoHost(panel: GeckoPanel, active: () -> Boolean) {
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
         SurfaceView(context).apply {
             setZOrderOnTop(panel.page.manualControl)
@@ -144,8 +170,12 @@ internal fun GeckoSurface(panel: GeckoPanel) {
             }
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) = Unit
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = panel.display(this@apply)
-                override fun surfaceDestroyed(holder: SurfaceHolder) = panel.display(null)
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    if (active()) panel.display(this@apply)
+                }
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    if (active()) panel.display(null)
+                }
             })
         }
     })

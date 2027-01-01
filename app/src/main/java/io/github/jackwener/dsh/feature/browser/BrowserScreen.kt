@@ -270,7 +270,6 @@ internal fun BrowserScreen(
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
     if (!remote) DisposableEffect(controller, sessionId, lifecycle) {
         controller.setVisible(sessionId, lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
@@ -427,7 +426,7 @@ internal fun BrowserScreen(
                 Text(page.error ?: stringResource(R.string.browser_unavailable), Modifier.align(Alignment.Center).padding(28.dp),
                     style = DshType.s14, color = colors.labelSecondary)
             } else {
-                if (panel != null && hasPage && lifecycleState.isAtLeast(Lifecycle.State.STARTED) && android.os.Build.VERSION.SDK_INT >= 30) {
+                if (panel != null && hasPage && android.os.Build.VERSION.SDK_INT >= 30) {
                     key(panel) { GeckoSurface(panel) }
                 }
                 web?.let { current ->
