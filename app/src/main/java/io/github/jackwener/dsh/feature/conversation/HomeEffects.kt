@@ -5,6 +5,11 @@ import io.github.jackwener.dsh.core.designsystem.*
 import android.graphics.BitmapFactory
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.jackwener.dsh.core.session.RowStatus
+import java.util.Calendar
+import kotlin.math.tanh
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,14 +55,50 @@ internal fun rememberHomeMotion(): Boolean {
     return !exploring && (scale?.scaleFactor ?: 1f) > 0f && android.animation.ValueAnimator.areAnimatorsEnabled()
 }
 
+internal enum class HomePeriod(val fresh: Int, val resume: Int, val back: Int, val primary: Color, val secondary: Color, accent: Color) {
+    Morning(R.array.starlight_morning, R.array.starlight_morning_resume, R.array.starlight_morning_back,
+        Color(0xFFE99B4B), Color(0xFFE88B78), Color(0xFFB493CA)),
+    Noon(R.array.starlight_noon, R.array.starlight_noon_resume, R.array.starlight_noon_back,
+        Color(0xFF459BDC), Color(0xFF887BDA), Color(0xFF27ABB6)),
+    Afternoon(R.array.starlight_afternoon, R.array.starlight_afternoon_resume, R.array.starlight_afternoon_back,
+        Color(0xFF4799ED), Color(0xFF8F72E8), Color(0xFF27ABB6)),
+    Evening(R.array.starlight_evening, R.array.starlight_evening_resume, R.array.starlight_evening_back,
+        Color(0xFFC97489), Color(0xFF9371DA), Color(0xFFED9563)),
+    Night(R.array.starlight_night, R.array.starlight_night_resume, R.array.starlight_night_back,
+        Color(0xFF669DDC), Color(0xFF9483E3), Color(0xFF47B6CA));
+
+    val stars = listOf(primary, secondary, accent)
+
+    fun greetings(recent: Boolean, returning: Boolean, status: RowStatus) = when (status) {
+        RowStatus.Running -> R.array.starlight_running
+        RowStatus.Approval -> R.array.starlight_approval
+        RowStatus.Question -> R.array.starlight_question
+        RowStatus.Idle -> if (!recent) fresh else if (returning) back else resume
+    }
+}
+
+internal fun homePeriod(hour: Int) = when (hour) {
+    in 5..10 -> HomePeriod.Morning
+    in 11..13 -> HomePeriod.Noon
+    in 14..17 -> HomePeriod.Afternoon
+    in 18..21 -> HomePeriod.Evening
+    else -> HomePeriod.Night
+}
+
 @Composable
-internal fun HomeBackdrop(welcome: Boolean) {
+internal fun rememberHomePeriod(welcome: Boolean = true) = remember(welcome) {
+    homePeriod(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+}
+
+@Composable
+internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePeriod(welcome), motion: Boolean = rememberHomeMotion()) {
     val skin = LocalSkin.current
     if (skin.wall != "glow" || skin.gradientEnd.isNotEmpty() || skin.base != "#e9e3fb" || skin.opacity != 62) {
         SkinBackdrop(skin, Dsh.colors.isDark, LocalSkinTrial.current.value?.image)
         return
     }
     val dark = Dsh.colors.isDark
+    val progress by animateFloatAsState(if (welcome) 1f else 0f, tween(if (motion) 340 else 0))
     val base = if (dark) Dsh.colors.bgBase else ChatPalette.background
     val resources = LocalContext.current.resources
     val wallpaper by produceState<ImageBitmap?>(null, resources, dark) {
@@ -67,51 +108,101 @@ internal fun HomeBackdrop(welcome: Boolean) {
     }
     Box(Modifier.fillMaxSize().background(base).drawWithCache {
         val r = size.minDimension.coerceAtLeast(1f) * .88f
-        val left = Brush.radialGradient(listOf(Color(0x429ADFFF), Color(0x009ADFFF)),
+        val left = Brush.radialGradient(listOf(period.primary.copy(alpha = .18f), period.primary.copy(alpha = 0f)),
             Offset(size.width * .04f, size.height * .34f), r)
-        val right = Brush.radialGradient(listOf(Color(0x32B6A8F8), Color(0x00B6A8F8)),
+        val right = Brush.radialGradient(listOf(period.secondary.copy(alpha = .16f), period.secondary.copy(alpha = 0f)),
             Offset(size.width * .96f, size.height * .19f), r)
         onDrawWithContent {
             drawContent()
-            if (welcome) {
-                val strength = if (dark) .28f else 1f
+            if (progress > 0f) {
+                val strength = progress * if (dark) .28f else 1f
                 drawRect(left, alpha = strength)
                 drawRect(right, alpha = strength)
             }
         }
     }) {
         wallpaper?.let {
-            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop, alpha = if (welcome) .92f else .21f)
+            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()
+                .graphicsLayer { alpha = .21f + .71f * progress }, contentScale = ContentScale.Crop)
         }
+    }
+}
+
+internal class CandyMotion {
+    private var target = Offset.Zero
+    var offset = Offset.Zero
+        private set
+    private var velocity = Offset.Zero
+    private val hits = ArrayList<Float>()
+    private var combo = 0
+    private var lastTap = -1000f
+    private var spinStart = -1000f
+
+    fun follow(distance: Offset) {
+        target = Offset(tanh(distance.x / 130f), tanh(distance.y / 130f)) * 17f
+    }
+
+    fun advance(deltaMs: Float, time: Float) {
+        var remaining = deltaMs / 1000f
+        while (remaining > 0f) {
+            val dt = min(remaining, 1f / 120f)
+            velocity += ((target - offset) * 225f - velocity * 24f) * dt
+            offset += velocity * dt
+            remaining -= dt
+        }
+        hits.removeAll { time - it >= 820f }
+    }
+
+    fun hit(time: Float) { hits.add(time) }
+
+    fun tap(time: Float): Boolean {
+        combo = if (time - lastTap < 490f) combo + 1 else 1
+        lastTap = time
+        if (combo < 3) return false
+        combo = 0
+        if (time - spinStart < 760f) return false
+        spinStart = time
+        return true
+    }
+
+    fun pose(time: Float, width: Float): CrystalPose {
+        val spin = ((time - spinStart) / 760f).coerceIn(0f, 1f)
+        return crystalPose(time, width, hits, if (spin < 1f) 360f * spin * spin * (3f - 2f * spin) else 0f)
     }
 }
 
 internal data class CrystalPose(val dy: Float, val tilt: Float, val sx: Float, val sy: Float)
 
-internal fun crystalPose(time: Float, age: Float, width: Float): CrystalPose {
+internal fun crystalPose(time: Float, width: Float, hits: List<Float>, spin: Float = 0f): CrystalPose {
     val hover = (1f - cos((time % 4800f) * (2 * PI / 4800).toFloat())) * .5f
-    fun pulse(start: Float, peak: Float, end: Float): Float {
+    fun pulse(age: Float, start: Float, peak: Float, end: Float): Float {
         if (age <= start || age >= end) return 0f
         val p = if (age < peak) (age - start) / (peak - start) else (end - age) / (end - peak)
         return p * p * (3f - 2f * p)
     }
-    val press = pulse(0f, 197f, 435f)
-    val lift = pulse(197f, 435f, 820f)
+    var press = 0f
+    var lift = 0f
+    for (i in hits.indices) {
+        val age = time - hits[i]
+        press += pulse(age, 0f, 197f, 435f)
+        lift += pulse(age, 197f, 435f, 820f)
+    }
+    press = tanh(press)
+    lift = tanh(lift)
     val amplitude = (width / 86f).coerceIn(0f, 1f)
     return CrystalPose(
         (-8f * hover + 6f * press - 14f * lift) * amplitude,
-        2f * hover - 7f * press + 6f * lift,
+        2f * hover - 7f * press + 6f * lift + spin,
         1f + .1f * press - .04f * lift, 1f - .08f * press + .05f * lift,
     )
 }
 
 // Reuse the star field's dp coordinates. Reduce decoration when the keyboard takes space.
-internal fun DrawScope.crystalOrbits(center: Offset, width: Float, fieldWidth: Float, fieldHeight: Float, time: Float) {
+internal fun DrawScope.crystalOrbits(center: Offset, width: Float, fieldWidth: Float, fieldHeight: Float, time: Float, period: HomePeriod) {
     val r = min(width * 1.22f, min(fieldWidth * .38f, min(center.y - 5f, (fieldHeight - center.y) * .42f)))
     if (r < width * .76f || width < 36f || fieldHeight < 310f) return
-    val blue = Color(0xFF619FF4)
-    val violet = Color(0xFF9983EF)
+    val blue = period.primary
+    val violet = period.secondary
     val angle = time % 22000f * 360f / 22000f
     drawCircle(blue, r * .86f, center, alpha = .24f, style = Stroke(.78f))
     rotate(28f + angle, center) {

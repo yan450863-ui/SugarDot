@@ -1,30 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="starlight_morning">
-        <item>Доброе утро</item>
-        <item>С добрым утром!</item>
-        <item>Привет!</item>
+        <item>Доброе утро! Я SugarDot.</item>
+        <item>Доброе утро! Приятно познакомиться.</item>
+        <item>Доброе утро! Какие планы?</item>
+    </string-array>
+    <string-array name="starlight_morning_resume">
+        <item>Доброе утро! Как спалось?</item>
+        <item>Доброе утро! Снова вместе.</item>
+        <item>Доброе утро! Продолжим?</item>
+        <item>Доброе утро! За дело вместе?</item>
+    </string-array>
+    <string-array name="starlight_morning_back">
+        <item>С возвращением! Как завтрак?</item>
+        <item>Доброе утро! О чём ещё поговорим?</item>
+        <item>И снова доброе утро!</item>
     </string-array>
     <string-array name="starlight_noon">
-        <item>Добрый день</item>
-        <item>Хорошего дня!</item>
-        <item>Здравствуйте!</item>
+        <item>Добрый день! Я SugarDot.</item>
+        <item>Добрый день! Как прошло утро?</item>
+        <item>Привет! Поболтаем за обедом?</item>
+    </string-array>
+    <string-array name="starlight_noon_resume">
+        <item>Добрый день! Уже пообедали?</item>
+        <item>Добрый день! Много дел с утра?</item>
+        <item>Добрый день! Пора отдохнуть?</item>
+        <item>Продолжим за обедом?</item>
+    </string-array>
+    <string-array name="starlight_noon_back">
+        <item>С возвращением! Что было на обед?</item>
+        <item>Добрый день! О чём ещё поговорим?</item>
+        <item>Снова вместе! Приятного отдыха.</item>
     </string-array>
     <string-array name="starlight_afternoon">
-        <item>Добрый день</item>
-        <item>Привет!</item>
-        <item>Как ваш день?</item>
+        <item>Привет! Я SugarDot.</item>
+        <item>Привет! О чём поговорим?</item>
+        <item>Добрый день! Приятно познакомиться.</item>
+    </string-array>
+    <string-array name="starlight_afternoon_resume">
+        <item>Добрый день! Снова вместе.</item>
+        <item>Привет! Вернёмся к разговору?</item>
+        <item>Добрый день! Как проходит день?</item>
+        <item>Добрый день! Как идут дела?</item>
+    </string-array>
+    <string-array name="starlight_afternoon_back">
+        <item>С возвращением! О чём ещё поговорим?</item>
+        <item>Привет! Есть новые идеи?</item>
+        <item>Снова вместе! Сменим тему?</item>
     </string-array>
     <string-array name="starlight_evening">
-        <item>Добрый вечер</item>
-        <item>Доброго вечера!</item>
-        <item>Как ваш вечер?</item>
+        <item>Добрый вечер! Я SugarDot.</item>
+        <item>Привет! О чём поговорим вечером?</item>
+        <item>Добрый вечер! Приятно познакомиться.</item>
     </string-array>
-    <string-array name="starlight_hello">
-        <item>Привет</item>
-        <item>Здравствуйте</item>
-        <item>Приятно видеть вас</item>
-        <item>Как дела?</item>
+    <string-array name="starlight_evening_resume">
+        <item>Добрый вечер! Насыщенный день?</item>
+        <item>Привет! Продолжим разговор?</item>
+        <item>Добрый вечер! С возвращением.</item>
+        <item>Добрый вечер! Уже поужинали?</item>
+    </string-array>
+    <string-array name="starlight_evening_back">
+        <item>С возвращением! Как вечер?</item>
+        <item>Привет! О чём ещё поговорим?</item>
+        <item>И снова привет! О чём поболтаем?</item>
+    </string-array>
+    <string-array name="starlight_night">
+        <item>Привет! Поболтаем перед сном?</item>
+        <item>Доброй ночи! Я SugarDot.</item>
+        <item>Привет! О чём думается перед сном?</item>
+    </string-array>
+    <string-array name="starlight_night_resume">
+        <item>Уже поздно. Снова вместе!</item>
+        <item>Ещё не спите? Продолжим?</item>
+        <item>Уже поздно. Немного поболтаем?</item>
+        <item>Добрый вечер! Как прошёл день?</item>
+    </string-array>
+    <string-array name="starlight_night_back">
+        <item>С возвращением! Я ещё здесь.</item>
+        <item>Привет! Поболтаем ещё немного?</item>
+        <item>И снова привет! Поговорим перед сном?</item>
+    </string-array>
+    <string-array name="starlight_running">
+        <item>С возвращением! Работа ещё идёт.</item>
+        <item>Привет! Я ещё в процессе.</item>
+    </string-array>
+    <string-array name="starlight_approval">
+        <item>С возвращением! Нужна ваша проверка.</item>
+        <item>Привет! Нужно ваше одобрение.</item>
+    </string-array>
+    <string-array name="starlight_question">
+        <item>С возвращением! Есть вопрос.</item>
+        <item>Привет! Поможете с выбором?</item>
     </string-array>
     <string name="starlight_candy">SugarDot</string>
     <string name="starlight_ripple">Пустить волну</string>

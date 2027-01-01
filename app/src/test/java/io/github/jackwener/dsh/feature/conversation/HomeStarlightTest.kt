@@ -13,6 +13,9 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.text.TextLayoutResult
+import io.github.jackwener.dsh.R
+import org.robolectric.RuntimeEnvironment
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.session.RowStatus
@@ -42,34 +45,58 @@ class HomeStarlightTest {
         assertNull(recentHomeTask(hidden, "current", last.id))
     }
 
+    @Test fun greetingsMatchTimeAndTaskState() {
+        val period = HomePeriod.Afternoon
+        assertEquals(HomePeriod.entries, listOf(5, 11, 14, 18, 22).map(::homePeriod))
+        assertEquals(HomePeriod.Night, homePeriod(0))
+        assertEquals(period.fresh, period.greetings(false, false, RowStatus.Idle))
+        assertEquals(period.resume, period.greetings(true, false, RowStatus.Idle))
+        assertEquals(period.back, period.greetings(true, true, RowStatus.Idle))
+        assertEquals(R.array.starlight_running, period.greetings(true, true, RowStatus.Running))
+        assertEquals(R.array.starlight_approval, period.greetings(true, false, RowStatus.Approval))
+        assertEquals(R.array.starlight_question, period.greetings(true, false, RowStatus.Question))
+        val groups = HomePeriod.entries.flatMap { listOf(it.fresh, it.resume, it.back) } +
+            listOf(R.array.starlight_running, R.array.starlight_approval, R.array.starlight_question)
+        val resources = RuntimeEnvironment.getApplication().resources
+        for (id in groups) {
+            val lines = resources.getStringArray(id)
+            assertTrue(lines.size >= 2)
+            for (line in lines) assertTrue(line, line.count(Char::isLetter) in 7..10)
+        }
+    }
+
     @Test fun oneGreetingAndDirectResume() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val view = ComposeView(controller.get())
             controller.get().setContentView(view)
             var recent by mutableStateOf<SessionEntity?>(null)
+            var fontScale by mutableFloatStateOf(1f)
+            var status by mutableStateOf(RowStatus.Idle)
+            var period by mutableStateOf(HomePeriod.Afternoon)
             var opened: String? = null
             view.setContent {
                 DshTheme {
-                    CompositionLocalProvider(LocalDensity provides Density(2f), LocalDshColors provides SugarDsh) {
+                    val colors = if (period == HomePeriod.Night) NightSugar else SugarDsh
+                    CompositionLocalProvider(LocalDensity provides Density(2f, fontScale), LocalDshColors provides colors) {
                         Box {
-                            HomeBackdrop(welcome = true)
-                            HomeStarlight(recent, RowStatus.Idle, { opened = it }, animateHome = false)
+                            HomeBackdrop(welcome = true, period = period)
+                            HomeStarlight(recent, status, { opened = it }, animateHome = false, period = period)
                         }
                     }
                 }
             }
             view.createComposition()
             val root = view.getChildAt(0) as RootForTest
-            fun render(name: String): Map<String, SemanticsNode> {
+            fun render(name: String, width: Int = 720): Map<String, SemanticsNode> {
                 repeat(2) {
                     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
-                    view.measure(MeasureSpec.makeMeasureSpec(720, MeasureSpec.EXACTLY),
+                    view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(1024, MeasureSpec.EXACTLY))
-                    view.layout(0, 0, 720, 1024)
+                    view.layout(0, 0, width, 1024)
                     root.measureAndLayoutForTest()
                 }
-                val bitmap = Bitmap.createBitmap(720, 1024, Bitmap.Config.ARGB_8888)
+                val bitmap = Bitmap.createBitmap(width, 1024, Bitmap.Config.ARGB_8888)
                 view.draw(Canvas(bitmap))
                 File("build/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 return root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).mapNotNull { node ->
@@ -82,9 +109,26 @@ class HomeStarlightTest {
             recent = last
             val shown = render("home-recent")
             val title = "继续上次 · ${last.title}"
-            assertEquals(empty.keys + title, shown.keys)
+            val greeting = (shown.keys - title).single()
+            assertTrue(greeting in view.resources.getStringArray(period.resume))
+            fontScale = 1.6f
+            val narrow = render("home-narrow", 640)
+            val wrapped = (narrow.keys - title).single()
+            assertEquals(greeting, wrapped.replace("，\n", "，"))
+            val layouts = mutableListOf<TextLayoutResult>()
+            narrow.getValue(wrapped).config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+            assertFalse(layouts.single().hasVisualOverflow)
+            assertTrue(layouts.single().lineCount <= 2)
             assertTrue(shown.getValue(title).config[SemanticsActions.OnClick].action!!.invoke())
             assertEquals(last.id, opened)
+            status = RowStatus.Question
+            val question = render("home-question", 640)
+            assertTrue(question.keys.any { it.replace("\n", "") in view.resources.getStringArray(R.array.starlight_question) })
+            period = HomePeriod.Night
+            fontScale = 1f
+            status = RowStatus.Idle
+            val night = render("home-night")
+            assertTrue((night.keys - title).single() in view.resources.getStringArray(period.resume))
         } finally { controller.pause().stop().destroy() }
     }
 }
