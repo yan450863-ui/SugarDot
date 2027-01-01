@@ -271,10 +271,6 @@ private fun BrowserPrivacySection(viewModel: PrivacySettingsViewModel) {
         HDivider(Modifier.padding(start = 18.dp))
         PreferenceRow(stringResource(R.string.browser_site_data), stringResource(R.string.browser_site_scope_shared),
             icon = null) { browserDataOpen = true }
-        HDivider(Modifier.padding(start = 18.dp))
-        SettingsDisclosure(R.string.privacy_repository_access, stringResource(R.string.privacy_repository_access), page = true) {
-            RepositoryAccessSettings()
-        }
     }
     if (browserDataOpen) {
         BrowserSiteDataDialog(browser, browser.siteDataScope(null)) { browserDataOpen = false }

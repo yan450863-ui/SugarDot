@@ -1,7 +1,7 @@
 <resources>
-    <string name="kc_title">Локальная связка ключей</string>
+    <string name="kc_title">Пароли и ключи</string>
     <string name="kc_notice">Подтвердите личность на устройстве. Данные хранятся только здесь, без синхронизации и автовхода. При выходе или через 90 секунд черновики удаляются. Удаление приложения, очистка данных или сброс блокировки могут привести к потере записей.</string>
-    <string name="kc_locked">Связка заблокирована</string>
+    <string name="kc_locked">Заблокировано</string>
     <string name="kc_screen_lock">Сначала настройте блокировку экрана.</string>
     <string name="kc_unlock">Подтвердить и открыть</string>
     <string name="kc_lock">Закрыть</string>

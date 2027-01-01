@@ -110,7 +110,7 @@ internal class AgentsAnywhereOAuth(client: OkHttpClient = OkHttpClient()) {
         }.getOrNull()
 
         fun challenge(verifier: String): String = encode(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
-        private fun randomValue() = encode(ByteArray(32).also(random::nextBytes))
+        fun randomValue() = encode(ByteArray(32).also(random::nextBytes))
         private fun encode(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
         private fun https(raw: String?): HttpUrl {

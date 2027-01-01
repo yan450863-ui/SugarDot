@@ -111,6 +111,32 @@ class RepositoryUpgradeTest {
             .body(text.toResponseBody("application/json".toMediaType())).build()
     }.build()
 
+    @Test fun webGrantRotatesOnWorkerAcrossRestarts() = runBlocking {
+        var calls = 0
+        val api = GitHubFeedbackApi(client { request ->
+            assertEquals(GitHubWebLogin.TOKEN, request.url.toString())
+            val body = checkNotNull(request.body)
+            assertTrue(body.isOneShot())
+            val form = Buffer().also { body.writeTo(it) }.readUtf8()
+            assertFalse("client_secret" in form)
+            if (calls == 0) assertTrue("code_verifier=" in form && "code=" in form)
+            else assertTrue("refresh_token=" + result('a' + calls - 1).renewal in form)
+            val pair = result('a' + calls++)
+            200 to buildJsonObject {
+                put("access_token", pair.token); put("token_type", "bearer"); put("expires_in", 28800)
+                put("refresh_token", pair.renewal); put("refresh_token_expires_in", 15552000)
+            }.toString()
+        })
+        fun restart() = RepositorySessions("app", { saved }, { saved = it }, { saved = null },
+            { _, _ -> error("device route") }, api::webRenew) { now }
+        restart().connect(0, "tester", api.webCode("app", "abcdefgh", "v".repeat(43)), web = true)
+        repeat(2) {
+            now += 28_800_000L
+            assertTrue(restart().acquire(0).web)
+        }
+        assertEquals(3, calls)
+    }
+
     @Test fun refreshUsesDeviceFlowOnlyAndKeepsRotatedPair() {
         val api = GitHubFeedbackApi(client { request ->
             assertEquals("https://github.com/login/oauth/access_token", request.url.toString())

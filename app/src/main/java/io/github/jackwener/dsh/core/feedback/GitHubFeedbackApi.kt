@@ -71,6 +71,19 @@ internal class GitHubFeedbackApi(http: OkHttpClient = OkHttpClient()) {
         require(renewalPattern.matches(renewal))
         val request = oauth(TOKEN_ENDPOINT, "client_id" to clientId, "grant_type" to "refresh_token",
             "refresh_token" to renewal)
+        return exchange(request)
+    }
+
+    fun webCode(clientId: String, code: String, verifier: String) = exchange(oauth(GitHubWebLogin.TOKEN,
+        "client_id" to clientId, "code" to code, "code_verifier" to verifier)).also { check(it.renewal != null) }
+
+    fun webRenew(clientId: String, renewal: String): Poll.Authorized {
+        require(renewalPattern.matches(renewal))
+        return exchange(oauth(GitHubWebLogin.TOKEN, "client_id" to clientId, "refresh_token" to renewal))
+            .also { check(it.renewal != null) }
+    }
+
+    private fun exchange(request: Request): Poll.Authorized {
         val form = checkNotNull(request.body)
         val response = json(request.newBuilder().post(object : RequestBody() {
             override fun isOneShot() = true
@@ -82,6 +95,16 @@ internal class GitHubFeedbackApi(http: OkHttpClient = OkHttpClient()) {
             null -> authorization(response)
             "bad_refresh_token", "invalid_grant", "expired_token" -> throw Rejected(401)
             else -> error("GitHub did not confirm renewal")
+        }
+    }
+
+    fun avatar(login: String): android.graphics.Bitmap? {
+        require(loginPattern.matches(login))
+        val request = Request.Builder().url("https://avatars.githubusercontent.com/$login?size=96").build()
+        return client.newCall(request).execute().use {
+            val source = it.body?.source() ?: return null
+            if (!it.isSuccessful || source.request(MAX_RESPONSE_BYTES + 1)) return null
+            android.graphics.BitmapFactory.decodeStream(source.inputStream())
         }
     }
 

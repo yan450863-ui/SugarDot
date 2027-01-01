@@ -1,7 +1,7 @@
 <resources>
-    <string name="kc_title">Local keychain</string>
+    <string name="kc_title">Passwords and keys</string>
     <string name="kc_notice">Unlock with your device. Stored only here, without sync or automatic login. Leaving or waiting 90 seconds locks the vault and discards drafts. Uninstalling, clearing data or resetting the screen lock may make credentials unrecoverable.</string>
-    <string name="kc_locked">Keychain locked</string>
+    <string name="kc_locked">Locked</string>
     <string name="kc_screen_lock">Set a secure screen lock in system settings first.</string>
     <string name="kc_unlock">Verify and unlock</string>
     <string name="kc_lock">Lock</string>
