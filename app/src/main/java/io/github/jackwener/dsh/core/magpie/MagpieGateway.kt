@@ -178,6 +178,9 @@ class MagpieGateway @Inject constructor(
     suspend fun removeProvider(id: String): JSONObject =
         catalogRequest("/provider/remove", JSONObject().put("id", id))
     suspend fun probe(body: JSONObject): JSONObject = request("/probe", body, 125_000)
+    suspend fun modelFacts(ids: List<String>): JSONObject =
+        request("/model-facts", JSONObject().put("models", org.json.JSONArray(ids)))
+
     suspend fun listModels(body: JSONObject): JSONObject = request("/models", body, 30_000)
     internal suspend fun sessionMeter(id: String, routes: List<String>, start: Long, end: Long, balance: Boolean,
                                       source: String?, model: String?, usage: io.github.jackwener.dsh.core.session.Usage?): JSONObject {

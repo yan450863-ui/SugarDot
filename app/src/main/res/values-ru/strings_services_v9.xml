@@ -1,5 +1,25 @@
 <resources>
-    <string name="svc_official">Официальные</string>
+    <string name="svc_official">Официальные аккаунты</string>
+    <string name="svc_summary">Моделей %1$d, включено %2$d</string>
+    <string name="svc_multi">Выбрать</string>
+    <string name="svc_picked">Выбрано %1$d</string>
+    <string name="svc_test">Проверить связь</string>
+    <string name="svc_free">Бесплатно</string>
+    <string name="svc_thinking">Рассуждения</string>
+    <string name="svc_search_models">Поиск моделей</string>
+    <string name="svc_filter">Фильтр</string>
+    <string name="svc_supported">Поддерживает %1$s</string>
+    <string name="svc_unsupported">Не поддерживает %1$s</string>
+    <string name="svc_follow_vendor">Как у провайдера</string>
+    <string name="svc_icon">Настройки значка</string>
+    <string name="svc_icon_edit">Изменить значок</string>
+    <string name="svc_icon_change">Заменить</string>
+    <string name="svc_icon_url">Адрес значка сайта</string>
+    <string name="svc_icon_upload">Загрузить изображение</string>
+    <string name="svc_icon_error">Не удалось загрузить значок</string>
+    <string name="svc_icon_ok">Значок обновлён</string>
+    <string name="svc_updated">Обновлено моделей %1$d</string>
+    <string name="svc_chats">Чаты %1$d</string>
     <string name="svc_third">Сторонние</string>
     <string name="svc_models">Модели · %1$d</string>
     <string name="svc_untested">Не проверено</string>

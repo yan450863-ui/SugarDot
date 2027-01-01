@@ -49,27 +49,28 @@ internal fun WindowInput(value: String, invalid: Boolean, hint: String, change: 
 internal data class ModelChanges(val context: Long?, val images: Boolean?, val enabled: Boolean?)
 
 @Composable
-internal fun WindowBatch(ids: List<String>, filtered: Boolean, close: () -> Unit, apply: (ModelChanges) -> Unit) {
+internal fun WindowBatch(count: Int, chats: Int, close: () -> Unit, apply: (ModelChanges) -> Unit) {
     var value by remember { mutableStateOf("") }
     var images by remember { mutableIntStateOf(0) }
     var state by remember { mutableIntStateOf(0) }
     val parsed = parseTokenInput(value)
     val invalid = parsed.isFailure || parsed.getOrNull()?.let { it !in ThirdParty.MIN_CONTEXT_WINDOW..ThirdParty.MAX_CONTEXT_WINDOW } == true
     val keep = stringResource(R.string.svc_keep)
-    ServiceSheet(stringResource(R.string.svc_quick), close, done = false) {
+    ServiceSheet(stringResource(R.string.svc_quick) + " · " + count, close, done = false) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val scope = stringResource(if (filtered) R.string.svc_filtered else R.string.svc_all)
-            Text("$scope · " + ids.size, style = DshType.xs13, color = serviceMuted)
-            WindowInput(value, invalid, keep) { value = it }
-            Text(stringResource(R.string.prov_images), style = DshType.xs13m, color = serviceMuted)
-            Segmented(listOf(keep, stringResource(R.string.on), stringResource(R.string.off)), images, { images = it }, compact = true)
+            if (chats > 0) {
+                if (chats != count) Text(stringResource(R.string.svc_chats, chats), style = DshType.xs13, color = serviceMuted)
+                WindowInput(value, invalid, keep) { value = it }
+                Text(stringResource(R.string.prov_images), style = DshType.xs13m, color = serviceMuted)
+                Segmented(listOf(keep, stringResource(R.string.on), stringResource(R.string.off)), images, { images = it }, compact = true)
+            }
             Text(stringResource(R.string.svc_state), style = DshType.xs13m, color = serviceMuted)
             Segmented(listOf(keep, stringResource(R.string.ms_enabled), stringResource(R.string.ms_disabled)), state, { state = it }, compact = true)
-            if (!invalid && parsed.getOrNull() != null) Text(stringResource(R.string.svc_apply, ids.size),
+            if (!invalid && parsed.getOrNull() != null) Text(stringResource(R.string.svc_apply, chats),
                 style = DshType.xxs12, color = serviceMuted)
             DButton(stringResource(R.string.magpie_apply_models), {
                 apply(ModelChanges(parsed.getOrNull(), (images == 1).takeIf { images != 0 }, (state == 1).takeIf { state != 0 }))
-            }, Modifier.fillMaxWidth(), enabled = ids.isNotEmpty() && !invalid && (parsed.getOrNull() != null || images != 0 || state != 0))
+            }, Modifier.fillMaxWidth(), enabled = !invalid && (parsed.getOrNull() != null || images != 0 || state != 0))
         }
     }
 }

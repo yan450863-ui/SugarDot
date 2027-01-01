@@ -187,7 +187,9 @@ type Model struct {
 	// which a group's own id doesn't answer): dsh gives it pi-ai's
 	// forceAdaptiveThinking, as it does such a member alone, so its xhigh
 	// and max aren't clamped to a high budget (#6778).
-	AsksAdaptively bool `json:",omitempty"`
+	AsksAdaptively    bool  `json:",omitempty"`
+	ToolCall          *bool `json:",omitempty"`
+	ReasoningDeclared *bool `json:",omitempty"`
 	// DynamicTools is set on a model its vendor's list says loads tools
 	// mid-conversation: Kimi Code's supports_dynamic_tools
 	// (tools.dynamic_load). Kimi Code is told dynamically_loaded_tools.
@@ -459,6 +461,7 @@ type mdModel struct {
 	Family      string `json:"family"`
 	Temperature *bool  `json:"temperature"` // false: rejects temperature/top_p
 	Thinks      bool   `json:"reasoning"`
+	ToolCall    *bool  `json:"tool_call"`
 	Reasoning   []struct {
 		Type   string   `json:"type"`
 		Values []string `json:"values"`
@@ -612,7 +615,8 @@ var (
 	mdev  map[string]mdProvider
 	// images are the models, by bare id, most of the providers serving
 	// them say take images (a few mislabel a text model)
-	images map[string]bool
+	images    map[string]bool
+	toolCalls map[string]bool
 	// inputs are what the models take, by bare id, as most of the
 	// providers serving them list it: Gemini's audio, video and pdf beside
 	// text and images
@@ -712,7 +716,7 @@ func loadGen() (map[string]mdProvider, int) {
 					addEmbeddings(m, readEmbeddings())
 					shareCatalog(m)
 					mdev = m
-					votes, reasons := map[string]int{}, map[string]int{}
+					votes, reasons, tools := map[string]int{}, map[string]int{}, map[string]int{}
 					named := map[string]map[string]int{}
 					dated := map[string]map[string]int{}
 					sizes, outs := map[string]map[int]int{}, map[string]map[int]int{}
@@ -735,6 +739,13 @@ func loadGen() (map[string]mdProvider, int) {
 							return
 						}
 						spelt[who]++
+						if x.ToolCall != nil {
+							if *x.ToolCall {
+								tools[who]++
+							} else {
+								tools[who]--
+							}
+						}
 						if x.Name != "" && x.Name != own && x.Name != who {
 							if named[who] == nil {
 								named[who] = map[string]int{}
@@ -894,6 +905,10 @@ func loadGen() (map[string]mdProvider, int) {
 					for id, by := range dated {
 						dates[id] = mostDated(by)
 					}
+					toolCalls = map[string]bool{}
+					for id, v := range tools {
+						toolCalls[id] = v > 0
+					}
 					thinks = map[string]bool{}
 					for id, v := range reasons {
 						if v > 0 {
@@ -926,7 +941,7 @@ func Reset() {
 	gen++
 	resets.Add(1)
 	mdev, images, inputs, windows, outputs, efforts, thinks, names, listed, canonical, labs, normal = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
-	wholes, dates = nil, nil
+	wholes, dates, toolCalls = nil, nil, nil
 	loadMu.Unlock()
 	if Forget != nil {
 		Forget()
@@ -1535,6 +1550,13 @@ func mistralSeesImages(m *Model) {
 // for "github-copilot"), or "" when the catalog doesn't know it.
 func ProviderName(id string) string {
 	return load()[id].Name
+}
+
+// CallsTools reports ordinary function calling, independent of dynamic loading.
+func CallsTools(id string) bool {
+	load()
+	v, _ := lookup(id, toolCalls)
+	return v
 }
 
 // Thinks reports whether models.dev says a model of this id reasons, as

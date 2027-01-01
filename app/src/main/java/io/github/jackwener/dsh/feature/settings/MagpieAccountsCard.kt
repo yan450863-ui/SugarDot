@@ -270,14 +270,51 @@ private fun openAIAccountUrl(raw: String): Boolean {
     return uri.scheme == "https" && uri.host == "auth.openai.com" && uri.userInfo == null
 }
 
-@Composable
-internal fun ChatGptAccountsScreen(onBack: () -> Unit) {
-    SettingsPage(stringResource(R.string.chatgpt_manage_accounts), onBack) { MagpieAccountsCard(onChanged = {}) }
+private class ChatService(snapshot: org.json.JSONObject?) {
+    private val providers = snapshot?.rows("providers").orEmpty().filter { it.optBoolean("account") }
+    val ids = providers.map { it.getString("id") }
+    val enabled = providers.any { !it.optBoolean("off") }
+    private val listed = snapshot?.rows("entries").orEmpty().filter { it.optString("owner") in ids }
+    private fun models(field: String) = providers.flatMap { item ->
+        item.strings(field).ifEmpty {
+            if (item.has(field) && !item.isNull(field)) emptyList()
+            else listed.filter { it.optString("owner") == item.optString("id") }.map { it.optString("model") }
+        }
+    }.distinct()
+    val active = models("enabledModels")
+    val all = (models("models") + active).distinct()
 }
 
 @Composable
-internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false, onDeepSeek: (() -> Unit)? = null,
-                                filter: String = "", deepSeekStatus: String? = null, onAccounts: (() -> Unit)? = null,
+internal fun ChatGptAccountsScreen(onBack: () -> Unit, services: MagpieSettingsViewModel = hiltViewModel(),
+                                   vm: MagpieAccountsViewModel = hiltViewModel()) {
+    val gateway by services.state.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val chat = remember(gateway.snapshot) { ChatService(gateway.snapshot) }
+    var signIn by remember { mutableStateOf(false) }
+    SettingsPage(stringResource(R.string.ms_detail), onBack, serviceStyle = true) {
+        ServiceIdentity("ChatGPT", "builtin:openai", chat.enabled, !gateway.working && !state.busy,
+            signedIn = state.accounts.any { it.active && !it.lapsed }) {
+            if (chat.ids.isEmpty()) signIn = true else services.setProvidersEnabled(chat.ids, it)
+        }
+        ServiceSection(stringResource(R.string.chatgpt_manage_accounts))
+        MagpieAccountsCard(onChanged = services::refresh, requestSignIn = signIn, onSignInPrompt = { signIn = false }, vm = vm)
+        if (chat.all.isNotEmpty()) {
+            ServiceSection(stringResource(R.string.ms_manage), stringResource(R.string.svc_summary, chat.all.size, chat.active.size))
+            ServiceCard {
+                chat.all.forEach { model ->
+                    SettingsRow(model, trailing = { if (model in chat.active) DIcon(R.drawable.dsw_check_outline, tint = serviceGreen) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MagpieAccountsCard(onChanged: () -> Unit, onDeepSeek: (() -> Unit)? = null,
+                                filter: String = "", deepSeekSignedIn: Boolean = false, onAccounts: (() -> Unit)? = null,
+                                deepSeek: io.github.jackwener.dsh.core.provider.ProviderConfig? = null, toggleDeepSeek: (Boolean) -> Unit = {},
+                                snapshot: org.json.JSONObject? = null, working: Boolean = false, toggleChat: (List<String>, Boolean) -> Unit = { _, _ -> },
                                 requestSignIn: Boolean = false, onSignInPrompt: () -> Unit = {}, vm: MagpieAccountsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -301,34 +338,21 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
         }
     }
     ServiceCard {
-        if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column(Modifier.weight(1f)) {
-                SettingsRow("ChatGPT", divider = false, leading = { ProviderMark("builtin:openai", "ChatGPT") },
-                    onClick = if (enabled) ({ methods = true }) else null)
-            }
-            Column(Modifier.weight(1f)) {
-                SettingsRow("DeepSeek", divider = false, leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") }, onClick = onDeepSeek)
-            }
-        }
-        val showChat = !compact && "ChatGPT".contains(filter, true)
+        val showChat = "ChatGPT".contains(filter, true)
         if (showChat && onAccounts == null) {
             SettingsRow(stringResource(R.string.chatgpt_add_account),
                 if (state.busy) stringResource(R.string.chatgpt_working) else null,
                 divider = false, leading = { DIcon(R.drawable.dsw_plus_outline, tint = serviceBlue) },
                 onClick = if (enabled) ({ methods = true }) else null)
         } else if (showChat) {
-            val active = state.accounts.firstOrNull { it.active && !it.lapsed }
-            val detail = when {
-                state.busy -> stringResource(R.string.chatgpt_working)
-                active != null -> listOf(stringResource(R.string.deepseek_official_signed_in), active.plan)
-                    .filter(String::isNotBlank).joinToString(" · ")
-                state.accounts.any { it.lapsed } -> stringResource(R.string.chatgpt_expired)
-                state.accounts.isNotEmpty() -> stringResource(R.string.chatgpt_account_count, state.accounts.size)
-                else -> stringResource(R.string.ms_signed_out)
+            val chat = remember(snapshot) { ChatService(snapshot) }
+            val signedIn = state.accounts.any { it.active && !it.lapsed }
+            ServiceEntry("ChatGPT", "builtin:openai", stringResource(R.string.svc_summary, chat.all.size, chat.active.size),
+                false, onAccounts?.takeIf { enabled && !working }, signedIn = signedIn, enabled = chat.enabled) {
+                if (chat.ids.isEmpty()) methods = true else toggleChat(chat.ids, it)
             }
-            ServiceEntry("ChatGPT", "builtin:openai", detail, false, onAccounts.takeIf { enabled })
         }
-        if (!compact && onAccounts == null) state.accounts.forEach { account ->
+        if (onAccounts == null) state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
             SettingsRow(account.user,
                 listOfNotNull(label, account.plan.takeIf(String::isNotBlank),
@@ -336,8 +360,11 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
                 onClick = if (enabled) ({ selected = account }) else null,
                 trailing = { if (account.active) DIcon(R.drawable.dsw_check_outline, tint = Dsh.colors.labelSecondary) })
         }
-        if (!compact && onDeepSeek != null && "DeepSeek".contains(filter, true))
-            ServiceEntry("DeepSeek", "builtin:deepseek-color", deepSeekStatus, showChat, onDeepSeek)
+        if (deepSeek != null && onDeepSeek != null && "DeepSeek".contains(filter, true)) {
+            val count = io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS.size
+            ServiceEntry("DeepSeek", "builtin:deepseek-color", stringResource(R.string.svc_summary, count, count),
+                showChat, onDeepSeek, signedIn = deepSeekSignedIn, enabled = deepSeek.enabled, change = toggleDeepSeek)
+        }
         if (signIn != null) {
             SettingsRow(stringResource(R.string.magpie_plugin_sign_in_waiting), signIn.code.ifBlank { null },
                 onClick = { openBrowser(signIn.url) }, trailing = {

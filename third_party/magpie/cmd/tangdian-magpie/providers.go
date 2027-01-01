@@ -53,6 +53,7 @@ func vendorOf(p provider.Provider) vendor {
 	}
 	return vendor{
 		ID: p.ID, Name: p.Name, Icon: &p.Icon, IconData: mobileIconData(p.Icon), Headers: p.Headers,
+		IconURL: p.MobileIconURL, Abilities: p.MobileAbilities,
 		MagpieUserAgent: &p.MagpieUserAgent, OwnClient: p.OwnClient() || p.Account != nil || p.IsPlugin(),
 		Chat: p.Chat, Responses: p.Responses, Anthropic: p.Anthropic,
 		Gemini: p.Gemini, Decide: p.Decide, ModelsURL: p.ModelsURL, MediaURL: p.MediaURL, MediaAPI: p.MediaAPI,
@@ -78,6 +79,10 @@ func draftProvider(in vendorEdit) (*provider.Provider, error) {
 	p.Name, p.Chat, p.Responses, p.Anthropic = in.Name, in.Chat, in.Responses, in.Anthropic
 	if in.Icon != nil {
 		p.Icon = *in.Icon
+		p.MobileIconURL = in.IconURL
+	}
+	if in.Abilities != nil {
+		p.MobileAbilities = in.Abilities
 	}
 	if in.MagpieUserAgent != nil {
 		p.MagpieUserAgent = *in.MagpieUserAgent
@@ -252,6 +257,32 @@ func listingFailure(err error) string {
 	return "listing_unknown"
 }
 
+// Only look up IDs in the local catalog, including disabled models and unsaved drafts.
+func mobileModelFacts(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Models []string `json:"models"`
+	}
+	if !decodeInputSize(w, r, &in, 2<<20) {
+		return
+	}
+	type facts struct {
+		Vision   *bool `json:"vision,omitempty"`
+		Tools    bool  `json:"tools,omitempty"`
+		Thinking bool  `json:"thinking,omitempty"`
+		Context  int   `json:"context,omitempty"`
+	}
+	out := make(map[string]facts, len(in.Models))
+	for _, id := range in.Models {
+		f := facts{Tools: catalog.CallsTools(id), Thinking: catalog.Thinks(id), Context: provider.ListedWindow(catalog.Model{ID: id})}
+		if inputs := catalog.InputsOf(id); len(inputs) > 0 {
+			vision := slices.Contains(inputs, "image") || catalog.SeesImages(id)
+			f.Vision = &vision
+		}
+		out[id] = f
+	}
+	writeJSON(w, out)
+}
+
 func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 	var in vendorEdit
 	if !decodeInputSize(w, r, &in, 2<<20) {
@@ -278,6 +309,7 @@ func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 	}
 	ids := make([]string, 0, len(models))
 	abilities := make(map[string][]string)
+	prices, st := p.Pricer(), settings.Load()
 	limits := make(map[string]provider.MobileModelLimit, len(models))
 	for _, m := range models {
 		ids = append(ids, m.ID)
@@ -294,8 +326,18 @@ func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 		if m.WebSearch != "" {
 			abilities[m.ID] = append(abilities[m.ID], "search")
 		}
-		if m.DynamicTools {
+		if m.ToolCall != nil && !*m.ToolCall {
+			abilities[m.ID] = append(abilities[m.ID], "noTools")
+		} else if m.ToolCall != nil || m.DynamicTools {
 			abilities[m.ID] = append(abilities[m.ID], "tools")
+		}
+		if m.ReasoningDeclared != nil && !*m.ReasoningDeclared {
+			abilities[m.ID] = append(abilities[m.ID], "noThinking")
+		} else if m.ReasoningDeclared != nil || m.Reasoning || m.AlwaysThinks || len(m.Efforts) > 0 {
+			abilities[m.ID] = append(abilities[m.ID], "thinking")
+		}
+		if prices.ListsFree(st, m) {
+			abilities[m.ID] = append(abilities[m.ID], "free")
 		}
 		image := m.ImageInput
 		if image == nil && (m.Images || catalog.SeesImages(m.ID)) {

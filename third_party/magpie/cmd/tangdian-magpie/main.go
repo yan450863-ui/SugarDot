@@ -57,6 +57,8 @@ type vendor struct {
 	Name            string                               `json:"name"`
 	Icon            *string                              `json:"icon,omitempty"`
 	IconData        string                               `json:"iconData,omitempty"`
+	IconURL         string                               `json:"iconURL,omitempty"`
+	Abilities       map[string][]string                  `json:"abilities,omitempty"`
 	Headers         map[string]string                    `json:"headers,omitempty"`
 	Chat            string                               `json:"chat"`
 	Responses       string                               `json:"responses"`
@@ -204,6 +206,7 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 
 	manage("POST /android/probe", probeVendor)
 	manage("POST /android/models", fetchVendorModels)
+	manage("POST /android/model-facts", mobileModelFacts)
 	manage("POST /android/balance", vendorBalance)
 	manage("POST /android/icons", mobileProviderIcon)
 	manage("POST /android/provider/remove", removeVendor)

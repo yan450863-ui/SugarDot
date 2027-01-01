@@ -1162,6 +1162,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			}
 		}
 		kimiFacts(&m, r)
+		r.chatCapabilities(&m)
 		m.Free = m.Free || goFree(r.Go)
 		m.Via = slices.Clip(r.Via)
 		if p := EndpointAPIs([]string{r.Prefers}); len(p) == 1 {
@@ -1370,11 +1371,16 @@ type liveModel struct {
 	// that loads tools mid-conversation, think_efforts' default_effort
 	// the effort it thinks at unasked (Model.AlwaysThinks, DynamicTools,
 	// DefaultEffort). any, as an odd value mustn't lose the whole list
-	ThinkingType any `json:"supports_thinking_type"`
-	DynTools     any `json:"supports_dynamic_tools"`
-	ThinkEfforts any `json:"think_efforts"`
-	Reasoning    any `json:"reasoning"`
-	Tools        any `json:"tools"`
+	ThinkingType            any `json:"supports_thinking_type"`
+	ToolCall                any `json:"tool_call"`
+	SupportsTools           any `json:"supports_tools"`
+	SupportsFunctionCalling any `json:"supports_function_calling"`
+	SupportsReasoning       any `json:"supports_reasoning"`
+	Parameters              any `json:"supported_parameters"`
+	DynTools                any `json:"supports_dynamic_tools"`
+	ThinkEfforts            any `json:"think_efforts"`
+	Reasoning               any `json:"reasoning"`
+	Tools                   any `json:"tools"`
 	// Synthetic's own list names its reasoning levels and reply limit
 	// differently; any, so an odd value leaves the older fields usable.
 	ReasoningParameters any `json:"reasoning_parameters"`
@@ -1399,6 +1405,27 @@ func goFree(raw json.RawMessage) bool {
 	}
 	u, ok := g["monthly_usage"]
 	return ok && string(bytes.TrimSpace(u)) == "null"
+}
+
+// A partial feature list can confirm support, but omission is not a denial.
+func (r liveModel) chatCapabilities(m *Model) {
+	caps, _ := r.Capabilities.(map[string]any)
+	flag := func(key string, values ...any) *bool {
+		for _, value := range values {
+			if b, ok := value.(bool); ok {
+				return &b
+			}
+		}
+		for _, list := range []any{r.Capabilities, r.SupportedFeatures, r.Parameters} {
+			if names, ok := list.([]any); ok && slices.Contains(names, any(key)) {
+				yes := true
+				return &yes
+			}
+		}
+		return nil
+	}
+	m.ToolCall = flag("tools", r.ToolCall, r.SupportsTools, r.SupportsFunctionCalling, r.Tools, caps["tools"], caps["function_calling"])
+	m.ReasoningDeclared = flag("reasoning", r.SupportsReasoning, r.Reasoning, caps["reasoning"])
 }
 
 // kimiFacts reads what Kimi Code's model list says of a model's thinking

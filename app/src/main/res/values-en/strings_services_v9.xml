@@ -1,5 +1,25 @@
 <resources>
-    <string name="svc_official">Official</string>
+    <string name="svc_official">Official accounts</string>
+    <string name="svc_summary">%1$d models, %2$d enabled</string>
+    <string name="svc_multi">Select</string>
+    <string name="svc_picked">%1$d selected</string>
+    <string name="svc_test">Test connection</string>
+    <string name="svc_free">Free</string>
+    <string name="svc_thinking">Reasoning</string>
+    <string name="svc_search_models">Search models</string>
+    <string name="svc_filter">Filter</string>
+    <string name="svc_supported">Supports %1$s</string>
+    <string name="svc_unsupported">No %1$s</string>
+    <string name="svc_follow_vendor">Provider default</string>
+    <string name="svc_icon">Icon settings</string>
+    <string name="svc_icon_edit">Change icon</string>
+    <string name="svc_icon_change">Change</string>
+    <string name="svc_icon_url">Website icon URL</string>
+    <string name="svc_icon_upload">Upload image</string>
+    <string name="svc_icon_error">Couldn’t load icon</string>
+    <string name="svc_icon_ok">Icon updated</string>
+    <string name="svc_updated">Updated %1$d models</string>
+    <string name="svc_chats">%1$d chat models</string>
     <string name="svc_third">Third party</string>
     <string name="svc_models">Models · %1$d</string>
     <string name="svc_untested">Not tested</string>

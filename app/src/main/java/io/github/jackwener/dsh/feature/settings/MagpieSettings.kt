@@ -251,6 +251,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
     }
     fun removeProvider(id: String, failed: (String) -> Unit, done: () -> Unit) = run(done, failed = failed) { gateway.removeProvider(id).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }
     suspend fun probe(body: JSONObject) = gateway.probe(body)
+    suspend fun modelFacts(ids: List<String>) = gateway.modelFacts(ids)
     suspend fun listModels(body: JSONObject) = gateway.listModels(body)
     suspend fun balance(body: JSONObject) = gateway.balance(body)
 
@@ -298,15 +299,16 @@ Preview(R.string.magpie_preview),
 internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, term: String, requestChatGptSignIn: Boolean = false,
                              onSignInPrompt: () -> Unit = {}, vm: MagpieSettingsViewModel = hiltViewModel()) {
     val account by settings.account.state.collectAsStateWithLifecycle()
-    val keyed by settings.hasKeyFlow.collectAsStateWithLifecycle()
+    val config by settings.settings.collectAsStateWithLifecycle()
+    val gateway by vm.state.collectAsStateWithLifecycle()
+    val deepSeek = config.deepSeekProvider ?: settings.deepSeekProvider
     val official = listOf("ChatGPT", "DeepSeek").any { it.contains(term, true) }
     if (official) ServiceSection(stringResource(R.string.svc_official), listOf("ChatGPT", "DeepSeek").count { it.contains(term, true) }.toString())
     if (official || requestChatGptSignIn) MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt,
-        filter = term, deepSeekStatus = when {
-            account.signedIn -> stringResource(R.string.deepseek_official_signed_in)
-            keyed -> "API Key"
-            else -> stringResource(R.string.ms_signed_out)
-        }, onAccounts = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = CHATGPT_ACCOUNTS_ROUTE)) },
+        filter = term, deepSeekSignedIn = account.signedIn, deepSeek = deepSeek,
+        toggleDeepSeek = { settings.setProviderEnabled(deepSeek, it) },
+        snapshot = gateway.snapshot, working = gateway.working, toggleChat = vm::setProvidersEnabled,
+        onAccounts = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = CHATGPT_ACCOUNTS_ROUTE)) },
         onDeepSeek = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
     MagpieContent(vm) { snapshot, working ->
         val matches = remember(snapshot) {
@@ -351,19 +353,14 @@ internal fun MagpieProviders(providers: List<MagpieProviderRow>, working: Boolea
     ServiceCard {
         providers.forEachIndexed { index, item ->
             val feedback = serviceFeedback[item.id]
-            val status = when {
-                !item.enabled -> stringResource(R.string.magpie_provider_stopped)
-                item.partial -> stringResource(R.string.ms_diag_partial)
-                item.plugin && item.models.isEmpty() -> stringResource(R.string.ms_diag_empty)
-                item.plugin -> null
-                feedback?.connected == true -> stringResource(R.string.magpie_detect_ok)
-                feedback?.connected == false -> stringResource(R.string.ms_issues)
-                else -> null
+            val detail = stringResource(R.string.svc_summary, item.models.size, item.enabledModels.size)
+            val mark = item.iconData.ifBlank {
+                item.icon.takeIf(String::isNotBlank)?.let { "builtin:$it" }
+                    ?: serviceBrand(item.host)?.let { "builtin:$it" } ?: serviceIcons[item.id].orEmpty()
             }
-            val detail = listOfNotNull(item.host.takeIf(String::isNotBlank), stringResource(R.string.svc_models, item.models.size), status).joinToString(" · ")
             key(item.id) {
-                ServiceEntry(item.name, serviceBrand(item.host)?.let { "builtin:$it" } ?: item.iconData.ifBlank { serviceIcons[item.id] ?: "builtin:" + item.icon }, detail, index > 0,
-                    if (working) null else ({ openProvider(item) }), enabled = item.enabled, connected = feedback?.connected, amount = feedback?.amount,
+                ServiceEntry(item.name, mark, detail, index > 0,
+                    if (working) null else ({ openProvider(item) }), enabled = item.enabled, connected = feedback?.connected,
                     change = { setEnabled(item.providerIds, it) })
             }
         }
@@ -460,14 +457,19 @@ internal fun MagpiePage(
             }
             key(draftVersion) {
                 MagpieProviderForm(initial, stringResource(title), back, onTop,
-                    { body ->
+                    { body, checks ->
                         saveDetail = null
                         vm.saveProvider(body, failed = {
                             saveDetail = it.ifBlank { saveFailed }
                             feedback.show(saveFailed, error = true)
-                        }) { back(); feedback.show(saved) }
+                        }) {
+                            val id = body.optString("id")
+                            if (id.isNotBlank() && checks.isNotEmpty()) serviceFeedback[id] = ServiceFeedback(checks = checks)
+                            back()
+                            feedback.show(saved)
+                        }
                     },
-                    vm::probe, vm::listModels, vm::balance, state.working,
+                    vm::probe, vm::listModels, vm::modelFacts, vm::balance, state.working,
                     route.providerId?.let { { deleting = true } },
                     resetDraft = { draftVersion++ }, status = {
                         MagpieStatus(state, vm::refresh)
@@ -557,9 +559,10 @@ internal fun MagpieRedactionWords(enabled: Boolean, vm: MagpieSettingsViewModel 
 
 @Composable
 internal fun MagpieProviderForm(
-    initial: JSONObject, title: String, back: () -> Unit, onTop: Boolean, save: (JSONObject) -> Unit,
+    initial: JSONObject, title: String, back: () -> Unit, onTop: Boolean, save: (JSONObject, Map<String, Boolean>) -> Unit,
     probe: suspend (JSONObject) -> JSONObject,
     listModels: suspend (JSONObject) -> JSONObject,
+    modelFacts: suspend (List<String>) -> JSONObject,
     balance: suspend (JSONObject) -> JSONObject,
     working: Boolean,
     remove: (() -> Unit)?,
@@ -572,8 +575,10 @@ internal fun MagpieProviderForm(
     val context = LocalContext.current
     var name by remember { mutableStateOf(initial.optString("name").ifBlank { serviceNameFromHost(serviceHost(initial)) }) }
     var nameEdited by remember { mutableStateOf(initial.optString("name").isNotBlank()) }
-    val icon = initial.optString("icon")
-    val iconData = initial.optString("iconData")
+    var icon by remember { mutableStateOf(initial.optString("icon")) }
+    var iconData by remember { mutableStateOf(initial.optString("iconData")) }
+    var iconURL by remember { mutableStateOf(initial.optString("iconURL")) }
+    var editingIcon by remember { mutableStateOf(false) }
     val versionName = io.github.jackwener.dsh.BuildConfig.VERSION_NAME
     val dsh = io.github.jackwener.dsh.core.provider.appUserAgent(versionName)
     val profiles = listOf("$dsh SugarDot/$versionName", dsh, snapshot.optString("codexUserAgent"))
@@ -643,7 +648,9 @@ internal fun MagpieProviderForm(
     var modelError by remember { mutableStateOf<String?>(null) }
     var listingError by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var eachModel by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    val savedId = initial.optString("id")
+    var checks by remember { mutableStateOf(serviceFeedback[savedId]?.checks.orEmpty()) }
+    var testing by remember { mutableStateOf(emptySet<String>()) }
     var balanceDisplay by remember { mutableStateOf<String?>(null) }
     var balanceExpanded by remember { mutableStateOf(false) }
     var balanceError by remember { mutableStateOf<String?>(null) }
@@ -655,7 +662,7 @@ internal fun MagpieProviderForm(
     }
     fun resetChecks() {
         results = emptyList()
-        eachModel = emptyList()
+        checks = emptyMap()
         probeError = null
         modelError = null
         listingError = null
@@ -667,6 +674,24 @@ internal fun MagpieProviderForm(
     val modelChoices = remember(models, imageModels) {
         (models + imageModels.lines().map(String::trim).filter(String::isNotBlank)).distinct()
     }
+    var catalog by remember { mutableStateOf(JSONObject()) }
+    LaunchedEffect(choosingModels, modelChoices) {
+        if (choosingModels && modelChoices.isNotEmpty()) {
+            try {
+                catalog = modelFacts(modelChoices)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Keep provider facts. */ }
+        }
+    }
+    val displayAbilities = remember(modelChoices, abilities, catalog) {
+        modelChoices.associateWith { modelDefaults(abilities[it].orEmpty(), catalog.optJSONObject(it)) }
+    }
+    val displayLimits = remember(modelChoices, modelLimits, catalog) {
+        modelChoices.associateWith { id ->
+            val limit = modelLimits[id] ?: ModelLimits()
+            val window = catalog.optJSONObject(id)?.optLong("context")?.takeIf { it > 0 }
+            if (limit.detectedContextWindow == null && window != null) limit.copy(detectedContextWindow = window) else limit
+        }
+    }
     LaunchedEffect(probing) {
         if (probing) { delay(300); showProbing = true }
         else showProbing = false
@@ -676,13 +701,13 @@ internal fun MagpieProviderForm(
     val brand = serviceBrand(host)
     val oldHost = remember(initial) { serviceHost(initial) }
     val sameHost = host.equals(oldHost, true)
-    val mark = brand?.let { "builtin:$it" } ?: if (sameHost) iconData.ifBlank { "builtin:$icon" } else ""
+    val mark = iconData.ifBlank { "builtin:" + icon.ifBlank { brand.orEmpty() } }
     val needsKey = original.isNotEmpty() && apiKey.isBlank() && activeAddresses.any { (kind, url) ->
         url.isNotBlank() && url != initial.optString(kind).trim() && !sameServiceOrigin(initial.optString(kind).ifBlank { initial.optString(autoEndpoint) }, url)
     }
     fun request(saving: Boolean = false) = JSONObject()
         .put("id", initial.optString("id")).put("name", name.trim().ifBlank { serviceNameFromHost(host) }).put("base", base.trim())
-        .put("icon", brand ?: icon.takeIf { sameHost }.orEmpty()).put("headers", requestHeaders)
+        .put("icon", icon.ifBlank { brand.orEmpty() }).put("iconURL", iconURL).put("headers", requestHeaders)
         .apply {
             if (!ownClient && !agentConflict) put("magpieUserAgent", profile == asMagpie)
             activeAddresses.forEach { (id, url) -> put(id, url) }
@@ -695,6 +720,9 @@ internal fun MagpieProviderForm(
         .put("enabledModels", JSONArray(modelChoices.filter(selectedModels::contains)))
         .apply {
             if (saving) {
+                val facts = JSONObject()
+                abilities.forEach { (id, tags) -> if (tags.isNotEmpty() && id in modelChoices) facts.put(id, JSONArray(tags.toList())) }
+                put("abilities", facts)
                 val limits = JSONObject()
                 modelChoices.forEach { id ->
                     modelLimits[id]?.takeUnless { it.isEmpty }?.let { limits.put(id, it.magpieJson()) }
@@ -722,7 +750,6 @@ internal fun MagpieProviderForm(
         }
     }
 
-    val savedId = initial.optString("id")
     val formBody = request(saving = true)
     val encodedBody = formBody.toString()
     val originalBody = remember { encodedBody }
@@ -759,7 +786,7 @@ internal fun MagpieProviderForm(
                     }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { /* keep the last result */ }
             }
-            if (brand == null && iconData.isBlank() && oldHost.isNotBlank() && savedId !in serviceIcons) {
+            if (icon.isBlank() && brand == null && iconData.isBlank() && oldHost.isNotBlank() && savedId !in serviceIcons) {
                 try {
                     val result = fetchIcon(JSONObject().put("url", "https://$oldHost").put("name", initial.optString("name")))
                     savedMark = result.optString("iconData")
@@ -820,9 +847,17 @@ internal fun MagpieProviderForm(
     LaunchedEffect(scanning) {
         if (scanning) { scanning = false; fetch() }
     }
+    fun recordChecks(updated: Map<String, Boolean>) {
+        checks = checks + updated
+        testing = testing - updated.keys
+        if (unchanged) serviceFeedback[savedId] = (serviceFeedback[savedId] ?: ServiceFeedback()).copy(checks = checks)
+    }
     fun detect(ids: List<String>, codex: Boolean) = query(R.string.magpie_probe_running, {
         val detail = it.ifBlank { context.getString(R.string.magpie_probe_failed) }
-        if (ids.isEmpty()) probeError = detail else modelError = detail
+        if (ids.isEmpty()) probeError = detail else {
+            modelError = detail
+            recordChecks(testing.associateWith { false })
+        }
         feedback.show(context.getString(R.string.magpie_probe_failed), error = true)
         if (ids.isEmpty() && unchanged) serviceFeedback[savedId] = (serviceFeedback[savedId] ?: ServiceFeedback()).copy(connected = false)
     }) {
@@ -847,17 +882,20 @@ internal fun MagpieProviderForm(
                 error = !connected)
         } else {
             if (codex) body.put("testAs", "codex")
-            eachModel = emptyList()
+            testing = ids.toSet()
             for (chunk in ids.chunked(30)) {
                 val reply = probe(body.put("probeEach", true).put("models", JSONArray(chunk)).put("enabledModels", JSONArray(chunk)))
                 val rows = reply.rows("models")
-                if (rows.isEmpty()) { modelError = context.getString(R.string.magpie_probe_failed); break }
-                if (codex) rows.forEach { model -> model.rows("results").forEach { it.put("testAs", "codex") } }
-                eachModel = eachModel + rows
+                if (rows.isEmpty()) {
+                    modelError = context.getString(R.string.magpie_probe_failed)
+                    recordChecks(testing.associateWith { false })
+                    break
+                }
+                val byId = rows.associateBy { it.optString("model") }
+                recordChecks(chunk.associateWith { id -> byId[id]?.rows("results")?.any { it.optBoolean("ok") } == true })
             }
-            if (modelError != null || eachModel.any { model -> model.rows("results").none { it.optBoolean("ok") } }) {
-                feedback.show(context.getString(if (eachModel.isEmpty()) R.string.magpie_probe_failed else R.string.ms_issues), error = true)
-            }
+            val ok = ids.all { checks[it] == true }
+            feedback.show(context.getString(if (ok) R.string.conn_connected else R.string.ms_issues), error = !ok)
         }
     }
     val message = if (showProbing && pendingMessage != R.string.magpie_fetching_balance) {
@@ -868,10 +906,11 @@ internal fun MagpieProviderForm(
     }
     val providerScroll = rememberScrollState()
     if (choosingModels) {
-        ServiceModels(modelChoices, selectedModels, modelLimits, abilities, imageModels.lines().map(String::trim).toSet(),
-            missing, manual, message, listingError, canEdit,
-            applyChanges = { ids, change ->
-                modelLimits = modelLimits + ids.associateWith { id ->
+        ServiceModels(modelChoices, selectedModels, displayLimits, displayAbilities, imageModels.lines().map(String::trim).toSet(),
+            missing, manual, message, listingError ?: modelError, canEdit, checks, testing,
+            canQuery, refresh = ::fetch, test = { confirmProbe = it },
+            applyChanges = { ids, chats, change ->
+                modelLimits = modelLimits + chats.associateWith { id ->
                     val old = modelLimits[id] ?: ModelLimits()
                     val updated = change.context?.let { old.withRuntimeWindow(it) } ?: old
                     updated.copy(images = change.images ?: old.images)
@@ -882,6 +921,8 @@ internal fun MagpieProviderForm(
                 models = models - id; selectedModels = selectedModels - id; modelLimits = modelLimits - id
                 imageModels = imageModels.lines().filterNot { it.trim() == id }.joinToString("\n")
                 manual = manual - id; missing = missing - id
+                checks = checks - id
+                abilities = abilities - id
             },
             addModel = { id ->
                 models = (listOf(id) + models).distinct(); selectedModels = selectedModels + id
@@ -895,7 +936,7 @@ internal fun MagpieProviderForm(
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DButton(stringResource(R.string.cancel), { leave(back) }, variant = BtnVariant.Ghost, enabled = !working)
             DButton(stringResource(if (working) R.string.system_preset_saving else R.string.save),
-                { save(formBody) }, Modifier.weight(1f), enabled = dirty && canQuery &&
+                { save(formBody, checks) }, Modifier.weight(1f), enabled = dirty && canQuery &&
                 (savedId.isNotBlank() || initial.optString("icon") != "xhyapi" || apiKey.isNotBlank()))
         }
     }) {
@@ -903,8 +944,25 @@ internal fun MagpieProviderForm(
         status()
         val checkingBalance = pendingMessage == R.string.magpie_fetching_balance
         val canQueryBalance = (hasAddress || balanceUrl.isNotBlank()) && validHeaders && !needsKey
-        ServiceIdentity(name.ifBlank { host }, savedMark.takeIf { sameHost && brand == null && it.isNotBlank() } ?: mark,
-            amount, checkingBalance, enabled, canEdit) { enabled = it }
+        val connected = results.takeIf { it.isNotEmpty() }?.any { it.optBoolean("ok") } ?: serviceFeedback[savedId]?.connected?.takeIf { unchanged }
+        fun updateIcon(id: String, data: String, url: String) {
+            icon = id
+            iconData = data
+            iconURL = url
+            editingIcon = false
+            feedback.show(context.getString(R.string.svc_icon_ok))
+        }
+        fun refreshIcon() = query(R.string.svc_checking, {
+            feedback.show(context.getString(R.string.svc_icon_error), error = true)
+        }) {
+            val url = websiteIconAddress(iconURL.ifBlank { host })
+            val result = fetchIcon(JSONObject().put("name", name).put("iconURL", url))
+            updateIcon(result.getString("icon"), result.checkedIcon(context), url)
+        }
+        ServiceIdentity(name.ifBlank { host }, savedMark.takeIf { sameHost && icon.isBlank() && brand == null && it.isNotBlank() } ?: mark,
+            enabled, canEdit, connected = connected, editIcon = { editingIcon = true },
+            refreshIcon = if (iconURL.isNotBlank() || host.isNotBlank()) ::refreshIcon else null) { enabled = it }
+        if (editingIcon) ServiceIconSheet(iconURL, name, fetchIcon, close = { editingIcon = false }, applyIcon = ::updateIcon)
         if (savedId.isEmpty() && initial.optString("icon").isBlank() && original.isEmpty()) {
             DButton("扫码连接电脑模型", {
                 shareScan.launch(com.journeyapps.barcodescanner.ScanOptions().setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
@@ -915,7 +973,10 @@ internal fun MagpieProviderForm(
         if (base.trim().startsWith("http://", ignoreCase = true)) {
             Text(stringResource(R.string.prov_http_warning), style = DshType.xs13, color = Dsh.colors.warn)
         }
-        ServiceSection(stringResource(R.string.ms_connection))
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.ms_connection), Modifier.weight(1f), style = DshType.xs13m, color = serviceMuted)
+            ServiceChip(choices.firstOrNull { it.first == protocol }?.second.orEmpty(), R.drawable.dsw_chevron_right_outline, canEdit) { showProtocol = true }
+        }
         ServiceCard {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 ServiceLabeledInput(stringResource(R.string.magpie_name), name, serviceNameFromHost(host).ifBlank {
@@ -943,10 +1004,6 @@ internal fun MagpieProviderForm(
                     DIcon(R.drawable.dsw_database_outline, size = 18.dp, tint = serviceInk)
                     Text(stringResource(R.string.ms_manage), style = DshType.s14m, color = serviceInk)
                 }
-                if (pendingMessage == R.string.magpie_fetching_models) Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                    Spinner(18.dp)
-                } else IconBtn(R.drawable.dsw_refresh_outline, ::fetch, size = 46.dp, iconSize = 18.dp,
-                    contentDescription = stringResource(R.string.magpie_fetch_models), tint = serviceBlue, enabled = canQuery)
                 Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable({ choosingModels = true }),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                     Text(stringResource(R.string.magpie_models_selected, modelChoices.count { it in selectedModels }, modelChoices.size),
@@ -954,25 +1011,9 @@ internal fun MagpieProviderForm(
                     DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = serviceMuted)
                 }
             }
-        }
-        ServiceCard {
           SettingsDisclosure(R.string.magpie_advanced, stringResource(R.string.magpie_advanced), sheet = true) {
            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SettingsRow(stringResource(R.string.magpie_model_protocol), choices.firstOrNull { it.first == protocol }?.second,
-                divider = false, onClick = if (canEdit) ({ showProtocol = true }) else null, trailing = { Chevron(open = showProtocol) })
             if (configured.keys.any { it != main }) Text(stringResource(R.string.svc_endpoints), style = DshType.xxs12, color = serviceMuted)
-            SettingsRow(stringResource(R.string.svc_balance), onClick = { balanceExpanded = true }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline) })
-            SettingsRow(stringResource(R.string.ms_connect), onClick = if (canQuery && base.isNotBlank()) ({ confirmProbe = emptyList() }) else null)
-            val mediaIds = imageModels.lines().map(String::trim).toSet()
-            val activeChats = modelChoices.filter { it in selectedModels && ServiceAbility.Chat in serviceKinds(it, abilities, mediaIds, modelLimits[it]) }
-            if (activeChats.isNotEmpty()) SettingsRow(stringResource(R.string.settings_model_test), stringResource(R.string.svc_models, activeChats.size),
-                onClick = if (canQuery) ({ confirmProbe = activeChats }) else null)
-            modelError?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
-            eachModel.forEach { model ->
-                Text(model.optString("model"), style = DshType.xs13m, color = serviceMuted)
-                model.rows("results").forEachIndexed { i, row -> MagpieProbeResult(row, i > 0) }
-            }
-            if (results.isNotEmpty()) results.forEachIndexed { i, row -> MagpieProbeResult(row, i > 0) }
             Text(stringResource(R.string.svc_profile), style = DshType.s14m, color = Dsh.colors.labelPrimary)
             val canChoose = canEdit && validHeaders && !agentConflict
             fun selectProfile(next: Int) {
@@ -1010,6 +1051,13 @@ internal fun MagpieProviderForm(
            }
           }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically) {
+            ServiceChip(stringResource(R.string.ms_connect), R.drawable.dsw_light_outline, canQuery && base.isNotBlank()) { confirmProbe = emptyList() }
+            ServiceChip(if (checkingBalance) stringResource(R.string.svc_checking) else listOfNotNull(stringResource(R.string.svc_balance), amount).joinToString(" "),
+                enabled = canEdit) { balanceExpanded = true }
+        }
+        results.forEachIndexed { i, row -> MagpieProbeResult(row, i > 0) }
         if (balanceExpanded) ServiceSheet(stringResource(R.string.svc_balance), { balanceExpanded = false }) {
             Column(
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
@@ -1056,10 +1104,12 @@ internal fun MagpieProviderForm(
         }
     }
     editingModel?.let { id ->
-        val tags = serviceKinds(id, abilities, imageModels.lines().map(String::trim).toSet(), modelLimits[id])
+        val tags = serviceKinds(id, displayAbilities, imageModels.lines().map(String::trim).toSet(), modelLimits[id])
         val limit = modelLimits[id] ?: ModelLimits()
         val vision = ServiceAbility.Vision in tags
-        MagpieModelDialog(id, limit, vision, onClose = { editingModel = null }) {
+        MagpieModelDialog(id, limit, vision,
+            defaultWindow = displayLimits[id]?.detectedContextWindow ?: io.github.jackwener.dsh.core.provider.defaultContextWindow(id),
+            onClose = { editingModel = null }) {
             modelLimits = modelLimits + (id to it)
             editingModel = null
         }
@@ -1068,7 +1118,7 @@ internal fun MagpieProviderForm(
         var codex by remember(ids) { mutableStateOf(false) }
         val supportsCodex = listOf("chat", "responses").any { !activeAddresses[it].isNullOrBlank() } &&
             !initial.optBoolean("account") && !initial.optBoolean("plugin")
-        DDialog({ confirmProbe = null }, stringResource(if (ids.isEmpty()) R.string.ms_connect else R.string.settings_model_test), buttons = {
+        DDialog({ confirmProbe = null }, stringResource(if (ids.isEmpty()) R.string.ms_connect else R.string.svc_test), buttons = {
             DButton(stringResource(R.string.cancel), { confirmProbe = null }, variant = BtnVariant.Ghost)
             DButton(stringResource(R.string.ms_probe), { confirmProbe = null; detect(ids, codex) }, enabled = canQuery)
         }) {

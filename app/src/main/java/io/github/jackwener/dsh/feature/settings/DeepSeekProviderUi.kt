@@ -25,6 +25,11 @@ fun DeepSeekProviderPage(vm: SettingsViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val hasKey by vm.hasKeyFlow.collectAsStateWithLifecycle()
     val provider = vm.deepSeekProvider
+    val account by vm.account.state.collectAsStateWithLifecycle()
+    ServiceIdentity("DeepSeek", "builtin:deepseek-color", provider.enabled, true, signedIn = account.signedIn) {
+        vm.setProviderEnabled(provider, it)
+    }
+    ServiceSection(stringResource(R.string.provider_unified_account))
     val auth = settings.deepSeekAuth.takeUnless { it == "auto" } ?: if (hasKey) "key" else "account"
     var keyExpanded by rememberSaveable { mutableStateOf(false) }
     AccountSettingsSection(vm.account, usingApiKey = auth == "key" && hasKey) {
