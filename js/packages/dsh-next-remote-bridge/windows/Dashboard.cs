@@ -248,6 +248,12 @@ partial class Bridge {
         }
         return new PluginInfo{error="请先启动 DSH NEXT，再打开插件管理"};
     }
+    async void CheckDshVersion(){
+        string current=await DshRequest("version");
+        Version installed,bundled;
+        dshUpdate=current=="" || Version.TryParse(current.Replace("-lan.","."),out installed)
+            && Version.TryParse(PluginVersion.Replace("-lan.","."),out bundled) && installed<bundled;
+    }
     void DshOptions(){
         using(var f=Sheet("DSH NEXT · 插件管理",204)){
             var status=Hint(f,"正在检查插件…",22,70);
@@ -256,6 +262,7 @@ partial class Bridge {
                 if(!f.IsDisposed)OpenDir(Path.IsPathRooted(dir) && Directory.Exists(dir)?dir:Path.Combine(Runtime,"plugin"));
             });
             Button update=null;
+            string running="";
             Func<bool,Task> check=async install=>{
                 update.Enabled=false;
                 if(install){status.Text="正在安装配套插件…";f.ControlBox=false;}
@@ -263,16 +270,21 @@ partial class Bridge {
                     var info=await Task.Run(()=>PluginAction(install?"install":"check"));
                     if(f.IsDisposed)return;
                     if(info.error!=null){status.Text=info.error;update.Text="重新检查";update.Enabled=true;return;}
-                    if(install){await DshRequest("reload");await Task.Delay(1200);}
-                    var reply=info.current==""?"":await DshRequest("version");
+                    // Older versions await their own shutdown when asked to reload through the pipe.
+                    Version prior;
+                    if(install && Version.TryParse(running.Replace("-lan.","."),out prior) && prior>=new Version(1,13,0,19)){
+                        await DshRequest("reload");await Task.Delay(1200);
+                    }
+                    running=info.current==""?"":await DshRequest("version");
                     if(f.IsDisposed)return;
-                    var active=reply==info.current && reply!="";
-                    var state=active?await DshRequest("status"):reply;
+                    var active=running==info.current && running!="";
+                    var state=active?await DshRequest("status"):running;
                     if(f.IsDisposed)return;
-                    var message=info.current==""?"尚未安装":!active && !info.available ? "请在 DSH NEXT 中热重载" :
+                    var pending=!active && !info.available && info.current!="";
+                    var message=info.current==""?"尚未安装":pending ? (running==""?"请重启 DSH NEXT":"请在 DSH NEXT 中热重载") :
                         state=="active"?"已连接":state=="inactive"?"已加载，监听已关闭":"未连接";
                     status.Text=message+"    "+info.current+"\r\n配套版本    "+PluginVersion;
-                    update.Text=info.button;update.Enabled=info.available;
+                    update.Text=pending?"重新检查":info.button;update.Enabled=pending || info.available;
                 }catch(Exception){if(!f.IsDisposed){status.Text="无法检查插件，请确认 DSH NEXT 正常运行";update.Text="重新检查";update.Enabled=true;}}
                 finally{if(install)f.ControlBox=true;}
             };
@@ -280,6 +292,7 @@ partial class Bridge {
             update.Enabled=false;
             f.Shown+=async (s,e)=>await check(false);
             f.ShowDialog(panel);
+            dshChecked=false;
         }
     }
     bool DshActive(){return Listening(2222) && !File.Exists(Path.Combine(Home,"dsh-paused.flag"));}
@@ -379,13 +392,13 @@ partial class Bridge {
         if(scanUsed)return;
         bool available=RemoteAvailable();
         scanRemote.Enabled=available;
-        scanScope.Text=available?"仅新配对生效":"本机未配置远程";
+        scanScope.Text=available?"首次登记生效":"本机未配置远程";
         if(!available && scanRemote.Checked){scanRemote.Checked=false;ClearScan();}
         if(scanning)return;
         if(workStarting || (useCodex && child!=null && (status=="" || status=="starting"))){
             ClearScan();scanNote.Text="正在查找服务…";return;
         }
-        var state=(codexReady?"c":"")+(dshReady?"d":"")+(workReady?SharingName():"");
+        var state=(codexReady?"c":"")+(dshReady?(dshUpdate?"old":"d"):"")+(workReady?SharingName():"");
         if(state==scanState && DateTime.UtcNow<expires)return;
         ClearScan();scanState=state;
         if(!codexReady && !dshReady){
@@ -424,7 +437,7 @@ partial class Bridge {
                 "仅限本人扫码。新设备可续聊全部未归档对话。"+(fileSharing?"可浏览本机磁盘。":"")+
                 (SharingEnabled && codes.Count==names.Count?"共享未就绪。":"")+
                 (codexReady && !names.Contains("Codex")?"Codex 未就绪。":"")+
-                (dshReady && !names.Contains("DSH NEXT")?"DSH 未就绪，请更新插件。":"");
+                (dshReady && !names.Contains("DSH NEXT")?"DSH 未就绪，请更新插件。":dshReady && dshUpdate?"请先在「插件管理」更新 DSH NEXT 插件。":"");
         }catch{if(!exiting && scanState!=null)scanNote.Text="生成失败，请刷新二维码。";}
         finally{scanning=false;}
     }

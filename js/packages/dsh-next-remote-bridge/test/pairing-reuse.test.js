@@ -8,6 +8,29 @@ import {pairingManager} from '../pairing.js'
 import {loadPairing,pairingScope} from '../codex-host.js'
 const digest = value => createHash('sha256').update(value).digest('hex')
 const scan = m => JSON.parse(m.refresh().slice('SugarDot/1 '.length))
+test('first grouped scan upgrades legacy LAN pairing with the QR choice and keeps explicit pauses', async () => {
+  for (const opt of ['default', 'unchecked', 'paused']) {
+    const record = {devices: []}
+    const boot = () => pairingManager({record, root: process.cwd(), host:'192.168.1.2', user:'test',
+      save: async devices => { record.devices = devices }})
+    let m = boot(), phone
+    await m.issue(m.authenticate('test', scan(m).token).ticket,
+      { writableEnded:true, end(line) { phone = JSON.parse(line) } }, 'Redmi')
+    const {username} = phone
+    if (opt === 'paused') {
+      for (const enable of [true, false]) await m.change({username, permission:'remote', enable})
+    }
+    m = boot()
+    assert.equal(m.permissions()[0].remote, false)
+    const invite = m.refresh('chat', 'a'.repeat(32), opt === 'unchecked' ? false : undefined)
+    const token = JSON.parse(invite.slice('SugarDot/1 '.length)).token
+    const reply = await m.resume(username, digest(token), 'b'.repeat(32))
+    assert.equal(m.permissions().length, 1)
+    assert.equal(m.permissions()[0].remote, opt === 'default')
+    assert.equal(m.registration(username), reply.relay)
+    assert.ok(m.authenticate(username, phone.password))
+  }
+})
 test('one scan groups services, pause survives rescan and unpair clears registration', async () => {
   const group = 'a'.repeat(32), nonce = 'b'.repeat(32)
   for (const remote of [false, true]) {
