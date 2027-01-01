@@ -18,7 +18,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.state.ToggleableState
 import ui.feice.mochi.basic.MochiTriStateCheckbox
 import ui.feice.mochi.basic.MochiCheckboxDefaults
+import io.github.jackwener.dsh.core.data.Skin
+import io.github.jackwener.dsh.core.data.ThemeMode
 import io.github.jackwener.dsh.core.designsystem.*
+import io.github.jackwener.dsh.feature.conversation.rememberHomeMotion
 import io.github.jackwener.dsh.feature.settings.*
 
 /** Debug-only sandbox. Never reads user settings or dispatches a real action. */
@@ -34,31 +37,42 @@ class ComponentGalleryActivity : ComponentActivity() {
 private fun GalleryPreview() = ComponentGallery()
 
 @Composable
-internal fun ComponentGallery(startDark: Boolean = false, scroll: Boolean = true) {
-    var dark by rememberSaveable { mutableStateOf(startDark) }
-    val colors = if (dark) NightSugar else SettingsDsh
-    CompositionLocalProvider(LocalDshColors provides colors, LocalSugarSettings provides true,
-        LocalMotion provides true) {
+internal fun ComponentGallery(
+    startDark: Boolean = false,
+    scroll: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit = { GallerySamples() },
+) {
+    var mode by rememberSaveable { mutableStateOf(if (startDark) ThemeMode.Dark else ThemeMode.Light) }
+    val skin = remember(mode) { Skin(mode = mode) }
+    val colors = remember(skin) { skin.palette(if (skin.mode == ThemeMode.Dark) NightSugar else SettingsDsh) }
+    CompositionLocalProvider(LocalSkin provides skin, LocalDshColors provides colors,
+        LocalSugarSettings provides true, LocalMotion provides rememberHomeMotion()) {
         MaterialTheme(colorScheme = schemeOf(colors)) {
             FeedbackHost {
-                val feedback = LocalFeedback.current
-                var reset by remember { mutableIntStateOf(0) }
-                Column(Modifier.fillMaxSize().background(colors.bgBase).safeDrawingPadding().imePadding()
-                    .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                val feedback = rememberFeedback()
+                Column(Modifier.fillMaxSize().background(colors.bgBase).safeDrawingPadding().imePadding()) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("组件库", Modifier.weight(1f), style = DshType.xl24, color = colors.labelPrimary)
-                        Text("夜间", style = DshType.s14m, color = colors.labelSecondary)
-                        Spacer(Modifier.width(8.dp))
-                        NamedSwitch("夜间", dark) { dark = it }
+                        DayNightChoice(LocalMotion.current) { next, label ->
+                            mode = next
+                            feedback.show(label)
+                        }
                     }
-                    key(reset) { GalleryControls { reset++ } }
-                    CoreTiles { feedback?.show(it.name) }
-                    Spacer(Modifier.height(24.dp))
+                    Column(Modifier.fillMaxWidth()
+                        .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 24.dp), content = content)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun GallerySamples() {
+    val feedback = rememberFeedback()
+    var reset by remember { mutableIntStateOf(0) }
+    key(reset) { GalleryControls { reset++ } }
+    CoreTiles { feedback.show(it.name) }
 }
 
 @Composable

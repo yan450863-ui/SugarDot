@@ -284,38 +284,42 @@ private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, install
 
 private val MarketBlue = Color(0xFF245ADE)
 private val MarketInk = Color(0xFF172137)
-private data class Highlight(val name: String, val label: String, val image: Int, val start: Color, val end: Color)
+private data class Highlight(val name: String, val label: String, val image: Int, val start: Color, val end: Color, val night: Color)
 private val highlights = listOf(
-    Highlight("@yunmiao/studymate", "学习与成长", R.drawable.ext_cover_0, Color(0xFFDDE8FF), Color(0xFFC8D6FF)),
-    Highlight("last30days-skill-cn", "热点研究", R.drawable.ext_cover_1, Color(0xFFFFEBDC), Color(0xFFFFD7C2)),
-    Highlight("dsh-media-desk", "内容创作", R.drawable.ext_cover_2, Color(0xFFEAE2FF), Color(0xFFDCD3FF)),
+    Highlight("@yunmiao/studymate", "学习与成长", R.drawable.ext_cover_0, Color(0xFFDDE8FF), Color(0xFFC8D6FF), Color(0xFF263853)),
+    Highlight("last30days-skill-cn", "热点研究", R.drawable.ext_cover_1, Color(0xFFFFEBDC), Color(0xFFFFD7C2), Color(0xFF43302C)),
+    Highlight("dsh-media-desk", "内容创作", R.drawable.ext_cover_2, Color(0xFFEAE2FF), Color(0xFFDCD3FF), Color(0xFF352F50)),
 )
 
 @Composable
 private fun Highlights(covers: List<Pair<Highlight, MarketEntry>>, open: (MarketEntry) -> Unit) {
+    val c = Dsh.colors
+    val ink = if (c.isDark) c.labelPrimary else MarketInk
+    val blue = if (c.isDark) c.selectionAccent else MarketBlue
     val state = rememberPagerState { covers.size }
     Box(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(22.dp))) {
         HorizontalPager(state, key = { covers[it].first.name }) { index ->
             val (cover, entry) = covers[index]
-            Box(Modifier.fillMaxWidth().heightIn(min = 148.dp).background(Brush.linearGradient(listOf(cover.start, cover.end)))
+            val stops = if (c.isDark) listOf(cover.night, c.bgLayer1) else listOf(cover.start, cover.end)
+            Box(Modifier.fillMaxWidth().heightIn(min = 148.dp).background(Brush.linearGradient(stops))
                 .pressable({ open(entry) }, RoundedCornerShape(22.dp), onClickLabel = "查看${cover.label}")) {
-                Image(painterResource(cover.image), null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.45f).height(144.dp))
+                Image(painterResource(cover.image), null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.45f).height(144.dp), alpha = if (c.isDark) .78f else 1f)
                 Column(Modifier.fillMaxWidth(.62f).padding(start = 18.dp, top = 17.dp, bottom = 17.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        DIcon(R.drawable.dsw_sparkle, size = 14.dp, tint = MarketBlue)
-                        Text(cover.label, style = DshType.xxs12m, color = MarketBlue)
+                        DIcon(R.drawable.dsw_sparkle, size = 14.dp, tint = blue)
+                        Text(cover.label, style = DshType.xxs12m, color = blue)
                     }
                     Text(MarketDiscovery.title(entry), Modifier.padding(top = 5.dp), style = DshType.xl24, fontWeight = FontWeight.Bold,
-                        color = MarketInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(MarketDiscovery.description(entry), style = DshType.xs13, color = Color(0xFF394D74), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    DIcon(R.drawable.dsw_chevron_right_outline, Modifier.padding(top = 16.dp), size = 18.dp, tint = MarketBlue)
+                        color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(MarketDiscovery.description(entry), style = DshType.xs13, color = if (c.isDark) c.labelSecondary else Color(0xFF394D74), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    DIcon(R.drawable.dsw_chevron_right_outline, Modifier.padding(top = 16.dp), size = 18.dp, tint = blue)
                 }
             }
         }
         if (covers.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             repeat(covers.size) { i ->
                 val selected = state.currentPage == i
-                Box(Modifier.size(if (selected) 15.dp else 5.dp, 5.dp).clip(CircleShape).background(MarketInk.copy(alpha = if (selected) .65f else .2f)))
+                Box(Modifier.size(if (selected) 15.dp else 5.dp, 5.dp).clip(CircleShape).background(ink.copy(alpha = if (selected) .65f else .2f)))
             }
         }
     }

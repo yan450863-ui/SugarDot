@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.core.designsystem
 import androidx.compose.ui.graphics.compositeOver
 import io.github.jackwener.dsh.core.data.Skin
 import io.github.jackwener.dsh.feature.settings.categoryInk
+import io.github.jackwener.dsh.feature.update.UpdateColors
 import io.github.jackwener.dsh.core.data.ThemeMode
 import org.junit.Assert.*
 import org.junit.Test
@@ -75,6 +76,24 @@ class ThemeModeTest {
             checkPair(labelPrimary, bubble)
             checkPair(labelPrimary, inlineCode)
             checkPair(labelOnPrimary, brandPrimary)
+        }
+        val skin = Skin()
+        with(skin.palette(NightSugar)) {
+            val ink = skin.messageInk(true, skin.userFill(), this)
+            assertNotEquals(Color.White, ink)
+            checkPair(ink, bubble)
+            checkPair(selectionAccent, sidebarActive)
+            val selected = actionInk.copy(.14f).compositeOver(floating)
+            checkPair(selectionAccent, actionInk.copy(.12f).compositeOver(selected))
+            checkPair(labelSecondary, bgLayer3)
+            checkPair(selectedInk, selectedFill)
+            assertEquals(Color.Black, skin.messageInk(true, Color.White, this))
+            assertEquals(Color.White, skin.copy(userInk = "#ffffff").messageInk(true, bubble, this))
+        }
+        with(UpdateColors(true)) {
+            checkPair(buttonInk, primaryFill)
+            checkPair(buttonInk, dangerFill)
+            checkPair(warn, paper)
         }
     }
 }

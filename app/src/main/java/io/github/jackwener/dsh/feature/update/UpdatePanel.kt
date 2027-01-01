@@ -39,16 +39,22 @@ import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DDialogWindow
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.NightActionFill
+import io.github.jackwener.dsh.core.designsystem.NightActionInk
+import io.github.jackwener.dsh.core.designsystem.NightSugar
 
 // Colours and motion are shared by the offer, history, download and installation states.
 internal class UpdateColors(dark: Boolean) {
-    val ink = if (dark) Color(0xFFF1F5FF) else Color(0xFF172238)
+    val ink = if (dark) Color(0xFFD8DFE9) else Color(0xFF172238)
     val muted = if (dark) Color(0xFFACBAD3) else Color(0xFF61718B)
     val blue = if (dark) Color(0xFF3976F9) else Color(0xFF225CD9)
     val tint = if (dark) Color(0xFF253756) else Color(0xFFEAF1FF)
-    val paper = if (dark) Color(0xFF161F32) else Color.White
+    val paper = if (dark) NightSugar.bgLayer1 else Color.White
     val rule = if (dark) Color(0xFF2B374E) else Color(0xFFE6ECF5)
-    val warn = if (dark) Color(0xFFEF6677) else Color(0xFFBC3448)
+    val warn = if (dark) NightSugar.error else Color(0xFFBC3448)
+    val primaryFill = if (dark) NightActionFill else blue
+    val dangerFill = if (dark) Color(0xFFA43E54) else warn
+    val buttonInk = if (dark) NightActionInk else Color.White
     val sky = if (dark) Color(0xFF203D69) else Color(0xFFDCE9FF)
     val halo = if (dark) Color(0xFF332952) else Color(0xFFF1EFFF)
 }
@@ -122,9 +128,9 @@ internal fun UpdatePanel(
                             if (secondary != null) PanelButton(secondary, colors.tint, colors.ink, Modifier.weight(1f))
                             PanelButton(primary, when {
                                 quiet -> colors.tint
-                                danger -> colors.warn
-                                else -> colors.blue
-                            }, if (quiet) colors.ink else Color.White, Modifier.weight(1.65f))
+                                danger -> colors.dangerFill
+                                else -> colors.primaryFill
+                            }, if (quiet) colors.ink else colors.buttonInk, Modifier.weight(1.65f))
                         }
                         if (skip != null) PanelButton(UpdateAction(stringResource(R.string.upd_skip), skip),
                             Color.Transparent, colors.muted, Modifier.padding(top = if (compact) 0.dp else 7.dp), small = true)

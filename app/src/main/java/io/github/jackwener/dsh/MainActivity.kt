@@ -1,7 +1,9 @@
 package io.github.jackwener.dsh
 
 import android.animation.ValueAnimator
+import android.app.UiModeManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
@@ -172,6 +174,18 @@ class MainActivity : ComponentActivity() {
             val vm: MainViewModel = hiltViewModel()
             val boot by vm.boot.collectAsStateWithLifecycle()
             val theme by vm.theme.collectAsStateWithLifecycle()
+            // The system draws the next cold start before Compose can read the saved skin.
+            LaunchedEffect(theme) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val mode = when (theme) {
+                        ThemeMode.Light -> UiModeManager.MODE_NIGHT_NO
+                        ThemeMode.Dark -> UiModeManager.MODE_NIGHT_YES
+                        ThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
+                        null -> return@LaunchedEffect
+                    }
+                    getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
+                }
+            }
             DshTheme(theme ?: ThemeMode.System) {
                 val c = Dsh.colors
                 LaunchedEffect(c.isDark) { account.darkTheme = c.isDark }

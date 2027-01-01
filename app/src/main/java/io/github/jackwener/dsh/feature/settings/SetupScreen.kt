@@ -43,9 +43,10 @@ import kotlinx.coroutines.delay
 
 private val panel = RoundedCornerShape(19.dp)
 private val blue = Color(0xFF306CF5)
-private val ink = Color(0xFF15223B)
-private val hint = Color(0xFF536989)
-private val feature = Color(0xFF316CEA)
+private val ink: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFF15223B)
+private val hint: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF536989)
+private val feature: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.selectionAccent else Color(0xFF316CEA)
+private val setupError: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.error else Color(0xFFB24040)
 private val rowHeight = compositionLocalOf { 72.dp }
 
 @Composable
@@ -64,7 +65,7 @@ private fun SetupGem(width: Dp) {
     }
     val bob = rememberInfiniteTransition().animateFloat(0f, 1f, infiniteRepeatable(
         tween(2000, easing = CubicBezierEasing(.42f, 0f, .58f, 1f)), RepeatMode.Reverse))
-    Box(Modifier.width(width).aspectRatio(144f / 110)) {
+    Box(Modifier.width(width).aspectRatio(144f / 110).alpha(if (Dsh.colors.isDark) .8f else 1f)) {
         Image(orbit, null, Modifier.fillMaxSize())
         Image(gem, null, Modifier.fillMaxSize().graphicsLayer {
             transformOrigin = TransformOrigin(.6f, .5f)
@@ -86,7 +87,8 @@ private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> U
     }
     LaunchedEffect(vm.finished) { if (vm.finished) finish() }
     BackHandler(vm.canCancelFetch) { vm.cancelFetch() }
-    BoxWithConstraints(Modifier.fillMaxSize().drawBehindSetup()) {
+    val c = Dsh.colors
+    BoxWithConstraints(Modifier.fillMaxSize().drawBehindSetup(c)) {
         val w = maxWidth.coerceAtMost(560.dp)
         val h = maxHeight
         val pad = (w * .06f).coerceIn(18.dp, 26.dp)
@@ -97,11 +99,16 @@ private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> U
             Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 if (back != null) IconBtn(R.drawable.setup_back, back,
                     Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
-                    contentDescription = stringResource(R.string.back), size = 48.dp, iconSize = 24.dp, tint = Color(0xFF142542), enabled = !vm.busy)
+                    contentDescription = stringResource(R.string.back), size = 48.dp, iconSize = 24.dp,
+                    tint = if (c.isDark) c.labelPrimary else Color(0xFF142542), enabled = !vm.busy)
                 Row(Modifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo(step.toFloat(), 1f..4f, 2) },
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (i in 1..4) {
-                        fun color(n: Int) = when { i == n -> blue; i < n -> Color(0xFF73A2FF); else -> Color(0xFFB9CBE5) }
+                        fun color(n: Int) = when {
+                            i == n -> if (c.isDark) c.selectionAccent else blue
+                            i < n -> if (c.isDark) c.kindMessages else Color(0xFF73A2FF)
+                            else -> if (c.isDark) c.labelDimmed else Color(0xFFB9CBE5)
+                        }
                         val t = slide.value
                         val width = 7f + (if (i == from) 18f * (1 - t) else 0f) + (if (i == step) 18f * t else 0f)
                         Box(Modifier.size(width.dp, 7.dp).background(androidx.compose.ui.graphics.lerp(color(from), color(step), t), CircleShape))
@@ -109,7 +116,8 @@ private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> U
                 }
                 if (step == 1) Box(Modifier.align(Alignment.CenterEnd).size(64.dp, 48.dp)
                     .pressable(vm::skip, CircleShape, enabled = !vm.busy), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.setup_skip), color = Color(0xFF345278), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.setup_skip), color = if (c.isDark) c.labelSecondary else Color(0xFF345278),
+                        fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
             }
             Column(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
@@ -129,7 +137,7 @@ private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> U
             }
             Column(Modifier.padding(horizontal = pad).padding(top = if (compact) 3.dp else 10.dp, bottom = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                vm.error?.let { Text(stringResource(it), color = Color(0xFFB24040), fontSize = 13.sp) }
+                vm.error?.let { Text(stringResource(it), color = setupError, fontSize = 13.sp) }
                 if (later != null) SetupAction(R.string.setup_permissions_later, !vm.busy, true, later)
                 SetupAction(if (step == 4) R.string.setup_enhancements_start else R.string.setup_next,
                     enabled && !vm.busy, false, next)
@@ -138,39 +146,55 @@ private fun SetupPage(vm: SetupViewModel, step: Int, title: Int, finish: () -> U
     }
 }
 
-private fun Modifier.drawBehindSetup() = drawBehind {
+private fun Modifier.drawBehindSetup(c: DshColors) = drawBehind {
     val axis = Offset(.39073f, .9205f)
     val half = axis * ((axis.x * size.width + axis.y * size.height) / 2)
-    drawRect(Brush.linearGradient(listOf(Color(0xFFF5F9FF), Color(0xFFEDF3FF), Color(0xFFF8FAFF)), center - half, center + half))
+    val stops = if (c.isDark) listOf(c.bgLayer1, c.sidebar, c.bgBase)
+        else listOf(Color(0xFFF5F9FF), Color(0xFFEDF3FF), Color(0xFFF8FAFF))
+    drawRect(Brush.linearGradient(stops, center - half, center + half))
     val origin = Offset(size.width * .92f, size.height * .02f)
     val radius = size.width * .85f
     scale(1f, size.height * .44f / radius, origin) {
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFD5EAFF), Color(0x00D5EAFF)), origin, radius), radius, origin)
+        val glow = if (c.isDark) c.kindMessages.copy(alpha = .1f) else Color(0xFFD5EAFF)
+        drawCircle(Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), origin, radius), radius, origin)
     }
 }
 
 @Composable
 private fun SetupAction(label: Int, enabled: Boolean, later: Boolean, click: () -> Unit) {
-    val bg = when { later -> Color.White; enabled -> blue; else -> Color(0xFFDAE5F8) }
-    val color = when { later -> Color(0xFF244478); enabled -> Color.White; else -> Color(0xFF63789D) }
+    val c = Dsh.colors
+    val (bg, color) = when {
+        later -> if (c.isDark) c.floating to c.labelPrimary else Color.White to Color(0xFF244478)
+        enabled -> if (c.isDark) NightActionFill to NightActionInk else blue to Color.White
+        else -> if (c.isDark) c.buttonPrimaryDimmed to c.labelTertiary else Color(0xFFDAE5F8) to Color(0xFF63789D)
+    }
     Box(Modifier.fillMaxWidth().height(if (later) 46.dp else 52.dp)
-        .then(if (!enabled) Modifier else Modifier.dropShadow(CircleShape,
+        .then(if (!enabled || c.isDark) Modifier else Modifier.dropShadow(CircleShape,
             if (later) Shadow(12.dp, Color(0x12132D5C), offset = DpOffset(0.dp, 4.dp))
             else Shadow(13.dp, Color(0x33306CF5), offset = DpOffset(0.dp, 5.dp))))
-        .background(bg, CircleShape).then(if (later) Modifier.border(1.dp, Color(0xFFCFDCF0), CircleShape) else Modifier)
+        .background(bg, CircleShape).then(if (later) Modifier.border(1.dp, if (c.isDark) c.borderL3 else Color(0xFFCFDCF0), CircleShape) else Modifier)
         .pressable(click, CircleShape, enabled), contentAlignment = Alignment.Center) {
         Text(stringResource(label), color = color, fontSize = if (later) 15.sp else 17.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
-private fun Modifier.cardSurface(active: Boolean, field: Boolean = false) = fillMaxWidth()
-    .dropShadow(panel, Shadow(6.dp, Color(0x09315477), offset = DpOffset(0.dp, 2.dp)))
-    .background(if (active && !field) Color(0xFFF8FBFF) else Color(0xF5FFFFFF), panel)
-    .border(if (active) 1.5.dp else 1.dp, if (active) Color(0xFF558AF7) else Color(0x188AA9DE), panel)
+@Composable
+private fun Modifier.cardSurface(active: Boolean, field: Boolean = false): Modifier {
+    val c = Dsh.colors
+    val fill = if (active && !field) {
+        if (c.isDark) c.selectedFill else Color(0xFFF8FBFF)
+    } else if (c.isDark) c.floating else Color(0xF5FFFFFF)
+    val edge = if (active) {
+        if (c.isDark) c.selectionAccent else Color(0xFF558AF7)
+    } else if (c.isDark) c.borderL3 else Color(0x188AA9DE)
+    return fillMaxWidth().dropShadow(panel, Shadow(6.dp, Color(0x09315477), offset = DpOffset(0.dp, 2.dp)))
+        .background(fill, panel).border(if (active) 1.5.dp else 1.dp, edge, panel)
+}
 
 @Composable
 private fun SetupRow(label: String, icon: @Composable () -> Unit, detail: String? = null, checked: Boolean? = null,
                      access: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = Dsh.colors
     Row(Modifier.heightIn(min = rowHeight.current).cardSurface(checked == true)
         .semantics { if (checked != null) selected = checked }
         .pressable(onClick, panel, enabled).padding(horizontal = 18.dp, vertical = 8.dp),
@@ -178,14 +202,16 @@ private fun SetupRow(label: String, icon: @Composable () -> Unit, detail: String
         Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) { icon() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
-            detail?.let { Text(it, color = Color(0xFF627089), fontSize = 13.sp, lineHeight = 17.sp) }
+            detail?.let { Text(it, color = if (c.isDark) c.labelSecondary else Color(0xFF627089), fontSize = 13.sp, lineHeight = 17.sp) }
         }
         if (access) Text(stringResource(if (checked == true) R.string.setup_on else R.string.setup_enable),
-            fontSize = 14.sp, color = if (checked == true) Color(0xFF148364) else Color(0xFF1D61D4))
-        else if (checked == null) DIcon(R.drawable.setup_right, size = 19.dp, tint = Color(0xFF8292AC))
-        else Box(Modifier.size(22.dp).then(if (checked) Modifier.background(blue, CircleShape)
-            else Modifier.border(1.5.dp, Color(0xFFBECCDF), CircleShape)), contentAlignment = Alignment.Center) {
-            if (checked) DIcon(R.drawable.setup_check, size = 16.dp, tint = Color.White)
+            fontSize = 14.sp, color = if (checked == true) {
+                if (c.isDark) c.positiveInk else Color(0xFF148364)
+            } else if (c.isDark) c.selectionAccent else Color(0xFF1D61D4))
+        else if (checked == null) DIcon(R.drawable.setup_right, size = 19.dp, tint = if (c.isDark) c.labelTertiary else Color(0xFF8292AC))
+        else Box(Modifier.size(22.dp).then(if (checked) Modifier.background(if (c.isDark) c.selectionAccent else blue, CircleShape)
+            else Modifier.border(1.5.dp, if (c.isDark) c.labelTertiary else Color(0xFFBECCDF), CircleShape)), contentAlignment = Alignment.Center) {
+            if (checked) DIcon(R.drawable.setup_check, size = 16.dp, tint = if (c.isDark) c.onSelectionAccent else Color.White)
         }
     }
 }
@@ -195,11 +221,13 @@ private fun SetupField(value: String, edit: (String) -> Unit, placeholder: Int, 
     var reveal by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val tint = Color(0xFF576E94)
+    val c = Dsh.colors
+    val tint = if (c.isDark) c.labelSecondary else Color(0xFF576E94)
     val label = stringResource(placeholder)
     BasicTextField(value, edit, Modifier.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label }
         .height((rowHeight.current * .895f).coerceIn(53.dp, 65.dp)).cardSurface(focused, true),
         singleLine = true, textStyle = TextStyle(color = ink, fontSize = 16.sp),
+        cursorBrush = SolidColor(if (c.isDark) c.selectionAccent else Color.Black),
         visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done)
             else KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
@@ -209,7 +237,7 @@ private fun SetupField(value: String, edit: (String) -> Unit, placeholder: Int, 
             if (brand != null) ProviderMark("builtin:$brand", brand, 22.dp)
             else DIcon(if (secret) R.drawable.setup_key else R.drawable.setup_link, size = 22.dp, tint = tint)
             Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) Text(label, fontSize = 16.sp, color = Color(0xFF71819A))
+                if (value.isEmpty()) Text(label, fontSize = 16.sp, color = if (c.isDark) c.labelTertiary else Color(0xFF71819A))
                 inner()
             }
             if (secret) Box(Modifier.size(40.dp, 46.dp).pressable({ reveal = !reveal }, CircleShape),
@@ -244,12 +272,13 @@ internal fun SetupStart(vm: SetupViewModel, onChoose: (SetupService) -> Unit, fi
         }
         SetupRow(stringResource(R.string.setup_deep), { ProviderMark("builtin:deepseek-color", "DeepSeek", 29.dp) },
             enabled = !vm.busy) { onChoose(SetupService.DeepSeek) }
+        val c = Dsh.colors
         val h = rowHeight.current
         Row(Modifier.padding(top = h * .51f, bottom = h * .30f), horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            val line = Modifier.weight(1f).height(1.dp).background(Color(0xFFD6E0F2))
+            val line = Modifier.weight(1f).height(1.dp).background(if (c.isDark) c.borderL3 else Color(0xFFD6E0F2))
             Spacer(line)
-            Text(stringResource(R.string.setup_api_hint), color = Color(0xFF627089), fontSize = 14.sp)
+            Text(stringResource(R.string.setup_api_hint), color = if (c.isDark) c.labelSecondary else Color(0xFF627089), fontSize = 14.sp)
             Spacer(line)
         }
         SetupField(vm.address, vm::editAddress, R.string.setup_address, vm.brand, false, ::next)
@@ -258,7 +287,7 @@ internal fun SetupStart(vm: SetupViewModel, onChoose: (SetupService) -> Unit, fi
         if (vm.address.isNotBlank()) Row(Modifier.padding(start = 3.dp, top = 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val valid = vm.host.isNotEmpty()
-            val color = if (valid) Color(0xFF2462C7) else Color(0xFFB24040)
+            val color = if (!valid) setupError else if (c.isDark) c.selectionAccent else Color(0xFF2462C7)
             if (listed) DIcon(R.drawable.setup_check, size = 16.dp, tint = color)
             val name = serviceNameFromHost(vm.host)
             Text(when {
@@ -307,7 +336,7 @@ internal fun SetupModel(vm: SetupViewModel, service: SetupService, back: () -> U
             val state by chat.state.collectAsStateWithLifecycle()
             val uri = androidx.compose.ui.platform.LocalUriHandler.current
             LaunchedEffect(state.signIn?.id) { state.signIn?.let { runCatching { uri.openUri(it.url) } } }
-            state.error?.let { Text(stringResource(it), color = Color(0xFFB24040)) }
+            state.error?.let { Text(stringResource(it), color = setupError) }
         }
         if (service == vm.service) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             vm.choices.forEach { model ->

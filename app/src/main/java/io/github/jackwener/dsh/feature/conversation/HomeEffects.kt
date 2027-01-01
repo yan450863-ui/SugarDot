@@ -132,7 +132,7 @@ internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePer
         if (showNightSky(period, skin, dark)) {
             val sky = Brush.linearGradient(0f to Color(0xFF0F1937), .6f to Color(0xFF182A53),
                 1f to Color(0xFF111B3D), end = Offset(size.width * .86f, size.height))
-            val halo = Brush.radialGradient(listOf(Color(0xFF253F79), Color(0x00253F79)),
+            val halo = Brush.radialGradient(listOf(Color(0xFF203660), Color(0x00203660)),
                 Offset(size.width * .5f, size.height * .44f), size.minDimension * .7f)
             return@drawWithCache onDrawWithContent {
                 val alpha = progress
@@ -140,7 +140,7 @@ internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePer
                 if (alpha > 0f) {
                     drawRect(sky, alpha = alpha)
                     drawRect(halo, alpha = alpha)
-                    val glow = Color(0xFF819BFF).copy(alpha = .095f * alpha)
+                    val glow = Color(0xFF819BFF).copy(alpha = .06f * alpha)
                     drawOval(glow, Offset(size.width * .45f, -size.height * .36f), size * .61f)
                     drawOval(glow, Offset(size.width * .23f, size.height * .68f), size * 1.2f)
                 }
