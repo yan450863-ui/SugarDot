@@ -14,6 +14,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class ServiceV9Test {
+    @Test fun catalogBackfillsManualModelsWithoutOverridingTheProvider() {
+        val id = "relay/minimax/MiniMax-M4"
+        val facts = JSONObject().put("vision", true).put("tools", true).put("thinking", true)
+        val tags = modelDefaults(emptySet(), facts)
+        assertTrue(tags.containsAll(listOf("tools", "thinking", "vision")))
+        fun sees(limit: ModelLimits) = ServiceAbility.Vision in serviceKinds(id, mapOf(id to tags), emptySet(), limit)
+        assertTrue(sees(ModelLimits()))
+        assertFalse(sees(ModelLimits(detectedImages = false)))
+        assertTrue(sees(ModelLimits(images = true, detectedImages = false)))
+        assertFalse(sees(ModelLimits(images = false)))
+        val blocked = modelDefaults(setOf("noTools", "noThinking", "textOnly"), facts)
+        assertEquals(setOf("textOnly"), blocked)
+    }
+
+    @Test fun knownTextOnlyBeatsFamilyGuessButExplicitInputWins() {
+        val id = "kimi-test"
+        val tags = modelDefaults(emptySet(), JSONObject().put("vision", false))
+        fun kinds(limit: ModelLimits) = serviceKinds(id, mapOf(id to tags), emptySet(), limit)
+        assertEquals(listOf(ServiceAbility.Chat), kinds(ModelLimits()))
+        assertTrue(ServiceAbility.Vision in kinds(ModelLimits(detectedImages = true)))
+    }
+
     @Test fun headersPreserveCustomValuesAndRejectCaseDuplicates() {
         assertNull(parseServiceHeaders("""{"User-Agent":"a","user-agent":"b"}"""))
         assertNull(parseServiceHeaders("""{"key":123}"""))

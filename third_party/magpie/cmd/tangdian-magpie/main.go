@@ -201,6 +201,7 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 
 	manage("POST /android/probe", probeVendor)
 	manage("POST /android/models", fetchVendorModels)
+	manage("POST /android/model-facts", mobileModelFacts)
 	manage("POST /android/balance", vendorBalance)
 	manage("POST /android/icons", mobileProviderIcon)
 	manage("POST /android/provider/remove", removeVendor)

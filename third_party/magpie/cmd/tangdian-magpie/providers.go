@@ -257,6 +257,32 @@ func listingFailure(err error) string {
 	return "listing_unknown"
 }
 
+// Only look up IDs in the local catalog, including disabled models and unsaved drafts.
+func mobileModelFacts(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Models []string `json:"models"`
+	}
+	if !decodeInputSize(w, r, &in, 2<<20) {
+		return
+	}
+	type facts struct {
+		Vision   *bool `json:"vision,omitempty"`
+		Tools    bool  `json:"tools,omitempty"`
+		Thinking bool  `json:"thinking,omitempty"`
+		Context  int   `json:"context,omitempty"`
+	}
+	out := make(map[string]facts, len(in.Models))
+	for _, id := range in.Models {
+		f := facts{Tools: catalog.CallsTools(id), Thinking: catalog.Thinks(id), Context: provider.ListedWindow(catalog.Model{ID: id})}
+		if inputs := catalog.InputsOf(id); len(inputs) > 0 {
+			vision := slices.Contains(inputs, "image") || catalog.SeesImages(id)
+			f.Vision = &vision
+		}
+		out[id] = f
+	}
+	writeJSON(w, out)
+}
+
 func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 	var in vendorEdit
 	if !decodeInputSize(w, r, &in, 2<<20) {
@@ -300,10 +326,14 @@ func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 		if m.WebSearch != "" {
 			abilities[m.ID] = append(abilities[m.ID], "search")
 		}
-		if m.DynamicTools {
+		if m.ToolCall != nil && !*m.ToolCall {
+			abilities[m.ID] = append(abilities[m.ID], "noTools")
+		} else if m.ToolCall != nil || m.DynamicTools {
 			abilities[m.ID] = append(abilities[m.ID], "tools")
 		}
-		if m.Reasoning {
+		if m.ReasoningDeclared != nil && !*m.ReasoningDeclared {
+			abilities[m.ID] = append(abilities[m.ID], "noThinking")
+		} else if m.ReasoningDeclared != nil || m.Reasoning || m.AlwaysThinks || len(m.Efforts) > 0 {
 			abilities[m.ID] = append(abilities[m.ID], "thinking")
 		}
 		if prices.ListsFree(st, m) {

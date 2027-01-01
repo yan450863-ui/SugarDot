@@ -251,6 +251,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
     }
     fun removeProvider(id: String, failed: (String) -> Unit, done: () -> Unit) = run(done, failed = failed) { gateway.removeProvider(id).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }
     suspend fun probe(body: JSONObject) = gateway.probe(body)
+    suspend fun modelFacts(ids: List<String>) = gateway.modelFacts(ids)
     suspend fun listModels(body: JSONObject) = gateway.listModels(body)
     suspend fun balance(body: JSONObject) = gateway.balance(body)
 
@@ -468,7 +469,7 @@ internal fun MagpiePage(
                             feedback.show(saved)
                         }
                     },
-                    vm::probe, vm::listModels, vm::balance, state.working,
+                    vm::probe, vm::listModels, vm::modelFacts, vm::balance, state.working,
                     route.providerId?.let { { deleting = true } },
                     resetDraft = { draftVersion++ }, status = {
                         MagpieStatus(state, vm::refresh)
@@ -561,6 +562,7 @@ internal fun MagpieProviderForm(
     initial: JSONObject, title: String, back: () -> Unit, onTop: Boolean, save: (JSONObject, Map<String, Boolean>) -> Unit,
     probe: suspend (JSONObject) -> JSONObject,
     listModels: suspend (JSONObject) -> JSONObject,
+    modelFacts: suspend (List<String>) -> JSONObject,
     balance: suspend (JSONObject) -> JSONObject,
     working: Boolean,
     remove: (() -> Unit)?,
@@ -671,6 +673,24 @@ internal fun MagpieProviderForm(
     val scope = rememberCoroutineScope()
     val modelChoices = remember(models, imageModels) {
         (models + imageModels.lines().map(String::trim).filter(String::isNotBlank)).distinct()
+    }
+    var catalog by remember { mutableStateOf(JSONObject()) }
+    LaunchedEffect(choosingModels, modelChoices) {
+        if (choosingModels && modelChoices.isNotEmpty()) {
+            try {
+                catalog = modelFacts(modelChoices)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Keep provider facts. */ }
+        }
+    }
+    val displayAbilities = remember(modelChoices, abilities, catalog) {
+        modelChoices.associateWith { modelDefaults(abilities[it].orEmpty(), catalog.optJSONObject(it)) }
+    }
+    val displayLimits = remember(modelChoices, modelLimits, catalog) {
+        modelChoices.associateWith { id ->
+            val limit = modelLimits[id] ?: ModelLimits()
+            val window = catalog.optJSONObject(id)?.optLong("context")?.takeIf { it > 0 }
+            if (limit.detectedContextWindow == null && window != null) limit.copy(detectedContextWindow = window) else limit
+        }
     }
     LaunchedEffect(probing) {
         if (probing) { delay(300); showProbing = true }
@@ -886,7 +906,7 @@ internal fun MagpieProviderForm(
     }
     val providerScroll = rememberScrollState()
     if (choosingModels) {
-        ServiceModels(modelChoices, selectedModels, modelLimits, abilities, imageModels.lines().map(String::trim).toSet(),
+        ServiceModels(modelChoices, selectedModels, displayLimits, displayAbilities, imageModels.lines().map(String::trim).toSet(),
             missing, manual, message, listingError ?: modelError, canEdit, checks, testing,
             canQuery, refresh = ::fetch, test = { confirmProbe = it },
             applyChanges = { ids, chats, change ->
@@ -1084,10 +1104,12 @@ internal fun MagpieProviderForm(
         }
     }
     editingModel?.let { id ->
-        val tags = serviceKinds(id, abilities, imageModels.lines().map(String::trim).toSet(), modelLimits[id])
+        val tags = serviceKinds(id, displayAbilities, imageModels.lines().map(String::trim).toSet(), modelLimits[id])
         val limit = modelLimits[id] ?: ModelLimits()
         val vision = ServiceAbility.Vision in tags
-        MagpieModelDialog(id, limit, vision, onClose = { editingModel = null }) {
+        MagpieModelDialog(id, limit, vision,
+            defaultWindow = displayLimits[id]?.detectedContextWindow ?: io.github.jackwener.dsh.core.provider.defaultContextWindow(id),
+            onClose = { editingModel = null }) {
             modelLimits = modelLimits + (id to it)
             editingModel = null
         }

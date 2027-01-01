@@ -34,7 +34,7 @@ internal fun MagpieModelDialog(model: String, initial: ModelLimits, vision: Bool
                     }
                 }
             }
-            WindowInput(context, invalid, if (isGptFamilyModel(model)) defaultWindow.toString() else initial.detectedContextWindow?.toString() ?: defaultWindow.toString()) { context = it }
+            WindowInput(context, invalid, (initial.detectedContextWindow ?: defaultWindow).toString()) { context = it }
             if (!invalid && window != initial.contextWindow) Text(stringResource(R.string.svc_apply, 1),
                 style = DshType.xxs12, color = serviceMuted)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

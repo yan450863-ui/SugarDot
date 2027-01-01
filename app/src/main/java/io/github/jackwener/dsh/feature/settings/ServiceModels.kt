@@ -71,9 +71,23 @@ internal fun serviceAbilities(initial: JSONObject, snapshot: JSONObject): Map<St
     return result
 }
 
+// Keep catalog defaults outside the editable draft so a lookup never changes a saved override.
+internal fun modelDefaults(tags: Set<String>, facts: JSONObject?): Set<String> = buildSet {
+    addAll(tags)
+    if (remove("noTools")) remove("tools") else if (facts?.optBoolean("tools") == true) add("tools")
+    if (remove("noThinking")) remove("thinking") else if (facts?.optBoolean("thinking") == true) add("thinking")
+    if (none { it in listOf("vision", "inputImage", "textOnly") }) {
+        when (facts?.opt("vision")) {
+            true -> add("vision")
+            false -> add("catalogTextOnly")
+        }
+    }
+}
+
 internal fun serviceKinds(id: String, abilities: Map<String, Set<String>>, images: Set<String>, limit: ModelLimits?): List<ServiceAbility> {
     val tags = abilities[id].orEmpty().toMutableSet()
     tags.removeAll(setOf("free", "thinking"))
+    val catalogTextOnly = tags.remove("catalogTextOnly")
     val denied = tags.remove("textOnly")
     val declared = tags.remove("inputImage")
     if (id in images) tags.add("image")
@@ -83,6 +97,7 @@ internal fun serviceKinds(id: String, abilities: Map<String, Set<String>>, image
         denied -> false
         declared -> true
         limit?.detectedImages != null -> limit.detectedImages
+        catalogTextOnly -> false
         "vision" in tags -> true
         else -> null
     }
@@ -119,7 +134,7 @@ private fun ModelCapabilities(vision: Boolean, tools: Boolean, thinking: Boolean
         val description = stringResource(if (supported) R.string.svc_supported else R.string.svc_unsupported, stringResource(label))
         DIcon(icon, Modifier.drawWithContent {
             drawContent()
-            if (!supported) drawLine(muted, Offset(0f, size.height), Offset(size.width, 0f), 1.8.dp.toPx(), StrokeCap.Round)
+            if (!supported) drawLine(muted, Offset.Zero, Offset(size.width, size.height), 1.8.dp.toPx(), StrokeCap.Round)
         }, size = 16.dp, tint = if (supported) color else muted, contentDescription = description)
     }
     Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
