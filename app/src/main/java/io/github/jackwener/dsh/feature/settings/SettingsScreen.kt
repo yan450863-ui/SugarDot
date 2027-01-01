@@ -996,8 +996,10 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
 @Composable
 private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    var showNotes by remember { mutableStateOf(false) }
+    if (showNotes) io.github.jackwener.dsh.feature.update.InstalledReleaseDialog { showNotes = false }
     SettingsCard {
-        SettingsRow(stringResource(R.string.version, BuildConfig.VERSION_NAME), divider = false)
+        SettingsLink(stringResource(R.string.version, BuildConfig.VERSION_NAME), divider = false, onClick = { showNotes = true })
         io.github.jackwener.dsh.feature.update.UpdateSettingsRows(vm.updater, settings.autoUpdateCheck,
             settings.patchUpdateReminder, vm::setAutoUpdateCheck, vm::setPatchUpdateReminder)
         SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = openHistory)

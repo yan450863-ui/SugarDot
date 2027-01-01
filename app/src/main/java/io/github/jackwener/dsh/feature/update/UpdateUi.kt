@@ -1,16 +1,17 @@
 package io.github.jackwener.dsh.feature.update
 
 import android.content.Context
-import android.text.format.Formatter
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
@@ -21,33 +22,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.BtnSize
-import io.github.jackwener.dsh.core.designsystem.BtnVariant
-import io.github.jackwener.dsh.core.designsystem.DButton
-import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
-import io.github.jackwener.dsh.core.designsystem.DshMarkdown
-import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.findActivity
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.update.AppUpdater
 import io.github.jackwener.dsh.core.update.CheckResult
 import io.github.jackwener.dsh.core.update.UpdateFailure
-import io.github.jackwener.dsh.core.update.UpdateManifest
 import io.github.jackwener.dsh.core.update.UpdateState
 import io.github.jackwener.dsh.core.update.amount
-
-private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
 /**
  * The update prompt over whatever page is showing (MainActivity): a dialog, so Back / outside tap
@@ -64,137 +58,98 @@ fun UpdateHost(updater: AppUpdater) {
     if (!localPrompt && prompt && state != UpdateState.None) UpdateDialog(updater, state)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
     val context = LocalContext.current
-    val c = Dsh.colors
     val m = state.manifest ?: return
-    var confirmStop by remember { mutableStateOf(false) }
-    val install: () -> Unit = { if (updater.agentBusy()) confirmStop = true else context.findActivity()?.let { updater.install(it, stopRuns = false) } }
-    if (confirmStop) {
-        DDialog({ confirmStop = false }, stringResource(R.string.upd_busy_title), buttons = {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DButton(stringResource(R.string.cancel), { confirmStop = false }, variant = BtnVariant.Outline)
-                DButton(stringResource(R.string.upd_busy_confirm), { confirmStop = false; context.findActivity()?.let { updater.install(it, stopRuns = true) } }, variant = BtnVariant.Danger)
-            }
-        }) { Text(stringResource(R.string.upd_busy_body), style = DshType.s14, color = c.labelSecondary) }
-        return
+    val feedback = rememberFeedback()
+    var confirmStop by remember(state is UpdateState.Ready) { mutableStateOf(false) }
+    val busy = confirmStop && state is UpdateState.Ready
+    val offer = state is UpdateState.Available && state.signerOk
+    val hide = updater::hidePrompt
+    val close = UpdateAction(stringResource(R.string.close), hide)
+    val later: () -> Unit = {
+        updater.later()
+        feedback.show(context.getString(R.string.upd_snoozed))
     }
-    val title = when (state) {
-        is UpdateState.Downloading -> stringResource(R.string.upd_downloading, m.versionName)
-        is UpdateState.Verifying -> stringResource(R.string.upd_verifying)
-        is UpdateState.Ready, is UpdateState.Installing, is UpdateState.AwaitingUnknownSources -> stringResource(R.string.upd_ready_title, m.versionName)
-        is UpdateState.Failed -> stringResource(R.string.upd_failed_title)
-        is UpdateState.Available, is UpdateState.History -> stringResource(R.string.upd_latest_title, m.versionName)
-        else -> stringResource(
-            if (io.github.jackwener.dsh.core.update.UpdatePolicy.isPatchRelease(BuildConfig.VERSION_NAME, m.versionName))
-                R.string.upd_patch_title else R.string.upd_full_title, m.versionName,
-        )
+    val install: () -> Unit = {
+        if (!busy && updater.agentBusy()) confirmStop = true
+        else context.findActivity()?.let { updater.install(it, stopRuns = busy) }
     }
-    val dismiss: () -> Unit = if (state is UpdateState.Available) updater::later else updater::hidePrompt
-    DDialog(dismiss, title, titleOverline = stringResource(R.string.upd_current_version, BuildConfig.VERSION_NAME), buttons = {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (state) {
-                is UpdateState.Available -> {
-                    DButton(stringResource(R.string.upd_skip), updater::skip, variant = BtnVariant.Ghost, size = BtnSize.Sm)
-                    DButton(stringResource(R.string.upd_later), updater::later, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                    if (state.signerOk) DButton(stringResource(R.string.upd_update), updater::startDownload, size = BtnSize.Sm)
-                }
-                is UpdateState.History -> DButton(stringResource(R.string.close), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                is UpdateState.Downloading -> {
-                    DButton(stringResource(R.string.upd_cancel), updater::cancelDownload, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                    DButton(stringResource(R.string.upd_background), updater::hidePrompt, size = BtnSize.Sm)
-                }
-                is UpdateState.Ready -> {
-                    DButton(stringResource(R.string.upd_later), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                    DButton(stringResource(R.string.upd_install), install, size = BtnSize.Sm)
-                }
-                is UpdateState.Failed -> {
-                    DButton(stringResource(R.string.close), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                    DButton(stringResource(R.string.retry), updater::startDownload, size = BtnSize.Sm)
-                }
-                else -> DButton(stringResource(R.string.close), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
-            }
+    val primary = when {
+        busy -> UpdateAction(stringResource(R.string.upd_busy_confirm), install)
+        offer -> UpdateAction(stringResource(R.string.upd_update_now), updater::startDownload)
+        state is UpdateState.Downloading -> UpdateAction(stringResource(R.string.upd_background)) {
+            hide()
+            feedback.show(context.getString(R.string.upd_in_background))
         }
-    }) {
-        when (state) {
-            is UpdateState.Available -> {
-                Text(stringResource(R.string.upd_sizes, BuildConfig.VERSION_NAME, size(context, m.apk.size)),
-                    style = DshType.xs13m, color = c.labelSecondary)
-                if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.error)
-            }
-            is UpdateState.History -> Text(stringResource(R.string.upd_latest_installed), style = DshType.xs13, color = c.labelSecondary)
-            is UpdateState.Downloading -> UpdateProgress(state)
-            is UpdateState.Verifying -> Busy(size(context, m.apk.size))
-            is UpdateState.Ready -> Text(stringResource(if (state.cancelled) R.string.upd_install_cancelled else R.string.upd_ready_body), style = DshType.s14, color = c.labelSecondary)
-            is UpdateState.AwaitingUnknownSources -> Text(stringResource(R.string.upd_awaiting), style = DshType.s14, color = c.labelSecondary)
-            is UpdateState.Installing -> Busy(stringResource(R.string.upd_installing))
-            is UpdateState.Failed -> Text(failureText(context, state.failure), style = DshType.s14, color = c.error)
-            UpdateState.None -> {}
+        state is UpdateState.Ready -> UpdateAction(stringResource(R.string.upd_install), install)
+        state is UpdateState.Failed -> UpdateAction(stringResource(R.string.retry), updater::startDownload)
+        else -> close
+    }
+    val secondary = when {
+        busy -> UpdateAction(stringResource(R.string.cancel)) { confirmStop = false }
+        offer -> UpdateAction(stringResource(R.string.upd_later), later)
+        state is UpdateState.Downloading -> UpdateAction(stringResource(R.string.upd_cancel)) {
+            updater.cancelDownload()
+            feedback.show(context.getString(R.string.upd_download_cancelled))
         }
-        if (state is UpdateState.Available || state is UpdateState.History) {
-            Notes(m)
+        state is UpdateState.Ready -> UpdateAction(stringResource(R.string.upd_later), hide)
+        state is UpdateState.Failed -> close
+        else -> null
+    }
+    val dismiss: () -> Unit = when {
+        busy -> { { confirmStop = false } }
+        offer -> later
+        else -> hide
+    }
+    val skip: (() -> Unit)? = if (offer) ({
+        updater.skip()
+        feedback.show(context.getString(R.string.upd_skipped_message, m.versionName))
+    }) else null
+    val installed = state is UpdateState.History
+    UpdatePanel(dismiss, if (installed) BuildConfig.VERSION_NAME else m.versionName, primary, secondary, skip,
+        installed = installed, danger = busy, quiet = state is UpdateState.Verifying || state is UpdateState.Available && !offer,
+        bytes = if (installed) null else m.apk.size, phase = state::class to busy) { c ->
+        when {
+            busy -> UpdateMessage(stringResource(R.string.upd_stop_message), c)
+            offer || installed -> ReleaseNotes(m, c)
+            state is UpdateState.Available -> UpdateMessage(stringResource(R.string.upd_signature_message), c, error = true)
+            state is UpdateState.Downloading -> UpdateProgress(state, c)
+            state is UpdateState.Verifying -> UpdateMessage(stringResource(R.string.upd_verifying), c)
+            state is UpdateState.Ready -> UpdateMessage(stringResource(
+                if (state.cancelled) R.string.upd_install_cancelled else R.string.upd_verified_message), c)
+            state is UpdateState.AwaitingUnknownSources -> UpdateMessage(stringResource(R.string.upd_awaiting), c)
+            state is UpdateState.Installing -> UpdateMessage(stringResource(R.string.upd_installing), c)
+            state is UpdateState.Failed -> UpdateMessage(if (state.failure is UpdateFailure.Network)
+                stringResource(R.string.upd_disconnected) else failureText(context, state.failure), c, error = true)
         }
     }
 }
 
 @Composable
-private fun Notes(m: UpdateManifest) {
-    val language = LocalConfiguration.current.locales[0].language
-    val releases = (m.earlierChanges + UpdateManifest.ReleaseChange(m.versionCode, m.versionName, m.notes))
-        .sortedByDescending { it.versionCode }
-        .distinctBy { it.versionCode }
-    if (releases.isEmpty()) {
-        Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-        return
-    }
-    Column(Modifier.fillMaxWidth()) {
-        releases.forEachIndexed { index, release ->
-            if (index > 0) ReleaseBoundary(showOlderLabel = index == 1)
-            val notes = release.notes[language] ?: release.notes["en"] ?: release.notes.values.firstOrNull()
-            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(release.versionName, style = DshType.base16m, color = Dsh.colors.labelPrimary)
-                if (notes.isNullOrBlank()) Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                else DshMarkdown(notes, compact = true)
-            }
-        }
-    }
+internal fun UpdateMessage(text: String, colors: UpdateColors, error: Boolean = false) {
+    Text(text, Modifier.verticalScroll(rememberScrollState()).padding(bottom = 4.dp),
+        fontSize = 15.sp, lineHeight = 23.25.sp, color = if (error) colors.warn else colors.ink)
 }
 
 @Composable
-private fun ReleaseBoundary(showOlderLabel: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        HorizontalDivider(Modifier.weight(1f), color = Dsh.colors.borderL4)
-        if (showOlderLabel) Text(stringResource(R.string.upd_older_versions), style = DshType.xxs12, color = Dsh.colors.labelTertiary)
-        HorizontalDivider(Modifier.weight(1f), color = Dsh.colors.borderL4)
-    }
-}
-@Composable
-internal fun UpdateProgress(state: UpdateState.Downloading) {
+private fun UpdateProgress(state: UpdateState.Downloading, c: UpdateColors) {
     val context = LocalContext.current
-    val c = Dsh.colors
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(state.amount(context), style = DshType.base16m, color = c.labelPrimary)
-        val bar = Modifier.fillMaxWidth().height(6.dp)
-        if (state.total > 0 && (state.source != null || state.done > 0)) {
-            LinearProgressIndicator(progress = { (state.done.toFloat() / state.total).coerceIn(0f, 1f) },
-                modifier = bar, color = c.brandPrimary, trackColor = c.bgModule, gapSize = 0.dp, drawStopIndicator = {})
-        } else LinearProgressIndicator(modifier = bar, color = c.brandPrimary, trackColor = c.bgModule)
-        Text(when {
-            state.source == null -> stringResource(R.string.upd_preparing)
-            state.retry -> stringResource(R.string.upd_reconnecting, state.source)
-            else -> state.source
-        }, style = DshType.xs13, color = c.labelSecondary)
+    val progress = if (state.total > 0) (state.done.toFloat() / state.total).coerceIn(0f, 1f) else 0f
+    val fill by animateFloatAsState(progress, tween(200, easing = LinearEasing), label = "progress")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            Text("${(progress * 100).toInt()}%", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.ink)
+            val amount = if (state.total > 0) String.format(java.util.Locale.ROOT, "%.1f / %d MB",
+                state.done / 1_000_000.0, (state.total + 500_000) / 1_000_000) else state.amount(context)
+            Text(amount, fontSize = 13.sp, color = c.muted)
+        }
+        val bar = Modifier.fillMaxWidth().height(7.dp)
+        if (state.total > 0) LinearProgressIndicator(progress = { fill }, modifier = bar, color = c.blue,
+            trackColor = c.tint, gapSize = 0.dp, drawStopIndicator = {})
+        else LinearProgressIndicator(modifier = bar, color = c.blue, trackColor = c.tint)
     }
-}
-
-@Composable
-private fun Busy(text: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Spinner(); Text(text, style = DshType.s14, color = Dsh.colors.labelSecondary)
 }
 
 fun failureText(context: Context, f: UpdateFailure): String = when (f) {

@@ -124,6 +124,7 @@ class AppUpdater @Inject constructor(
         connectMs = 8_000, readMs = 20_000, releaseOnly = true), retries = 2) }
     private val dir get() = File(context.cacheDir, "update")
     private val localFile get() = File(context.cacheDir, "selected-update.apk")
+    internal val localApkSize get() = localFile.length()
     private var download: Job? = null
     private var host = WeakReference<Activity>(null)
     private var started = false
@@ -273,7 +274,11 @@ class AppUpdater @Inject constructor(
     /** 稍后: leave the update in settings and suppress the automatic prompt for a day. */
     fun later() { _prompt.value = false; prefs.edit().putLong(KEY_SNOOZED, System.currentTimeMillis()).apply() }
     /** Hides the dialog without snoozing (a download keeps going; 设置 → 关于 shows it). */
-    fun hidePrompt() { _prompt.value = false }
+    fun hidePrompt() {
+        _prompt.value = false
+        // Closing history must leave the next manual check free to fetch a new manifest.
+        if (_state.value is UpdateState.History) _state.value = UpdateState.None
+    }
     /** 跳过此版本: never offered automatically again (检查更新 still shows it). */
     fun skip() {
         val m = (_state.value as? UpdateState.Available)?.m ?: return

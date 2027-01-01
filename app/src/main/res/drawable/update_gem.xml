@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="170dp" android:height="133dp" android:viewportWidth="170" android:viewportHeight="133">
+    <group android:translateX="37" android:translateY="12" android:scaleX="0.38" android:scaleY="0.38">
+        <path android:pathData="M99 80L47 172Q17 222 76 222H180Q239 222 209 172L157 80Q128 30 99 80Z" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="36.9" android:startY="55" android:endX="82.45" android:endY="222" android:startColor="#42E1FF" android:endColor="#1764FD" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M99 80Q128 30 157 80L164 92Q128 105 92 92Z" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:fillColor="#b0efff" />
+        <path android:pathData="M47 172Q17 222 76 222H94Q84 185 53 162Z" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:fillColor="#43dedf" />
+        <path android:pathData="M209 172Q239 222 180 222H162Q172 185 203 162Z" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:fillColor="#ae99ff" />
+        <path android:pathData="M96 95Q48 198 118 99" android:fillColor="#38FFFFFF" />
+        <group android:rotation="40" android:pivotX="114" android:pivotY="67">
+            <path android:fillColor="#FFFFFF" android:pathData="M109,67a5,14 0,1 0,10 0a5,14 0,1 0,-10 0" />
+        </group>
+    </group>
+</vector>
