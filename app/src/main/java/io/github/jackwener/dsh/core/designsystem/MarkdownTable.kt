@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,14 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: 
     }
     val cols = rows.firstOrNull()?.size ?: 0
     if (cols == 0) return
+    val numeric = remember(rows, content, inline) {
+        if (!inline) emptySet() else {
+            val data = TableData(List(cols) { "" }, rows.drop(1).map { row ->
+                List(cols) { col -> row.getOrNull(col)?.let { cellText(content.substring(it.startOffset, it.endOffset)) }.orEmpty() }
+            })
+            (0 until cols).filterTo(mutableSetOf(), data::numeric)
+        }
+    }
     val header = style.copy(fontWeight = FontWeight(600), fontSize = 15.sp, lineHeight = 22.sp)
     val modifier = if (inline) Modifier else Modifier.clip(Radius.md).background(c.bgModule)
     // Ordinary Markdown is a document: all rows stay in the chat's scroll, with no row tap targets.
@@ -62,7 +71,8 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: 
         result
     }
     TableGrid(rows.size, cols, modifier, freeze = inline, identifiers = minimums) { r, col ->
-        Box(Modifier.padding(horizontal = if (inline) 4.dp else 10.dp, vertical = 8.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = if (inline) 6.dp else 10.dp, vertical = 8.dp),
+            contentAlignment = if (col in numeric) Alignment.CenterEnd else Alignment.CenterStart) {
             rows[r].getOrNull(col)?.let {
                 MarkdownTableBasicText(content, it, if (r == 0) header else style, maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
             }
@@ -85,7 +95,7 @@ internal fun TableGrid(
             Layout(content = {
                 repeat(count) { r -> repeat(cols) { col ->
                     Box(when {
-                        r == 0 -> Modifier.background(c.selectedFill)
+                        r == 0 -> Modifier.background(if (identifiers != null) c.bgLayer2 else c.selectedFill)
                         col == 0 && pin -> Modifier.background(c.bgBase)
                         else -> Modifier
                     }) { cell(r, col) }

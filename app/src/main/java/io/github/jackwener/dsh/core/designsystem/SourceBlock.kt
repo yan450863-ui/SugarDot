@@ -1,7 +1,10 @@
 package io.github.jackwener.dsh.core.designsystem
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.unit.sp
@@ -51,7 +54,7 @@ internal fun sourceLanguage(info: String?): SyntaxLanguage {
 }
 
 internal fun highlightedCode(text: String, language: String?, dark: Boolean): AnnotatedString {
-    if (text.isBlank() || text.length > 24_576) return AnnotatedString(text)
+    if (text.isBlank() || text.length > 24_576 || sourceLanguage(language) == SyntaxLanguage.SHELL) return AnnotatedString(text)
     val ranges = try {
         Highlights.Builder(text, sourceLanguage(language), SyntaxThemes.atom(dark)).build().getHighlights()
     } catch (_: RuntimeException) {
@@ -85,26 +88,41 @@ internal fun isChangeBlock(text: String, language: String?): Boolean {
 internal fun SourceBlock(text: String, language: String?) {
     val context = LocalContext.current
     val c = Dsh.colors
-    val name = language?.trim()?.substringBefore(' ')?.take(30)?.ifBlank { null } ?: "代码"
+    val name = language?.trim()?.substringBefore(' ')?.take(30)?.ifBlank { null } ?: stringResource(R.string.source_code_label)
     var wrap by rememberSaveable(name) { mutableStateOf(true) }
     val changes = remember(text, language) { isChangeBlock(text, language) }
     var folded by rememberSaveable(name, changes) { mutableStateOf(changes) }
     var full by rememberSaveable(name) { mutableStateOf(false) }
+    var copied by remember(text) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) { delay(1500); copied = false }
+    }
     @Composable fun toolbar(expanded: Boolean) {
         DisableSelection {
-            Row(Modifier.fillMaxWidth().background(c.codeBanner).padding(start = 14.dp, end = 4.dp),
+            Row(Modifier.fillMaxWidth().background(c.codeBanner).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(if (changes) "代码变更" else name, Modifier.weight(1f)
+                Row(Modifier.weight(1f).heightIn(min = 44.dp)
                     .then(if (expanded) Modifier else Modifier.pressable({ folded = !folded }))
-                    .padding(vertical = 10.dp), style = DshType.xs13m, color = c.labelPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (expanded || !folded) Text(if (wrap) "横滚" else "换行", Modifier.clickable { wrap = !wrap }.padding(8.dp),
-                    style = DshType.xs13m, color = c.labelSecondary)
-                if (!expanded) IconBtn(if (folded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_up_outline,
-                    { folded = !folded }, contentDescription = if (folded) "展开代码" else "折叠代码")
-                IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text) }, contentDescription = "复制代码")
+                    .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (changes) stringResource(R.string.source_diff) else name, Modifier.weight(1f, fill = false),
+                        style = DshType.xs13m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!expanded) Chevron(Modifier.padding(start = 4.dp), open = !folded)
+                }
+                if (expanded || !folded) Box(Modifier.heightIn(min = 44.dp).pressable({ wrap = !wrap }).padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(stringResource(if (wrap) R.string.source_horizontal else R.string.file_preview_wrap),
+                        style = DshType.xs13m, color = c.labelSecondary)
+                }
                 IconBtn(if (expanded) R.drawable.dsw_close_outline else R.drawable.dsw_fullscreen_outline,
-                    { full = !expanded }, contentDescription = if (expanded) "关闭全屏代码" else "全屏查看代码")
+                    { full = !expanded }, size = 44.dp, contentDescription = stringResource(if (expanded) R.string.close else R.string.source_full))
+                val ink by animateColorAsState(if (copied) c.positiveInk else c.actionInk, label = "copy")
+                val label = stringResource(if (copied) R.string.copied else R.string.source_copy)
+                Row(Modifier.heightIn(min = 44.dp).pressable({ copied = copyWithFeedback(context, text) })
+                    .semantics { contentDescription = label }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    DIcon(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, size = 16.dp, tint = ink)
+                    Text(stringResource(if (copied) R.string.copied else R.string.copy), style = DshType.xs13m, color = ink)
+                }
             }
         }
     }

@@ -77,8 +77,8 @@ internal fun PlanReplyCard(task: Mission, busy: Boolean, settling: Boolean, adju
             Text(stringResource(R.string.p_card), style = DshType.xs13m, color = c.labelSecondary)
             Text(stringResource(R.string.p_rev, task.revision), Modifier.weight(1f), color = c.labelSecondary, style = DshType.xxs12)
             Text(stringResource(if (ready) R.string.p_waiting else task.phase.label),
-                Modifier.clip(CircleShape).background(c.link.copy(alpha = .08f)).padding(horizontal = 10.dp, vertical = 3.dp),
-                style = DshType.xxs12m, color = c.link)
+                Modifier.clip(CircleShape).background(c.hover).padding(horizontal = 10.dp, vertical = 3.dp),
+                style = DshType.xxs12m, color = c.labelSecondary)
         }
         Text(task.objective, color = c.labelPrimary, style = DshType.body.copy(fontWeight = FontWeight.SemiBold),
             maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)

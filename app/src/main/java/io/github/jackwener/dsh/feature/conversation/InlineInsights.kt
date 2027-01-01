@@ -51,7 +51,7 @@ private fun ChangeLabel(delta: Change, relative: Boolean) {
     val ink = when (delta.improved) {
         true -> if (c.isDark) Color(0xFF76E7BD) else Color(0xFF006749)
         false -> if (c.isDark) Color(0xFFFFAB9D) else Color(0xFFAE3223)
-        null -> c.selectedInk
+        null -> c.labelSecondary
     }
     Text(if (relative) delta.relative ?: delta.absolute else delta.absolute,
         Modifier.clip(Radius.sm).background(ink.copy(alpha = .09f)).padding(horizontal = 6.dp, vertical = 2.dp),
@@ -60,7 +60,7 @@ private fun ChangeLabel(delta: Change, relative: Boolean) {
 
 @Composable
 private fun Sparkline(values: List<Double>, modifier: Modifier) {
-    val ink = Dsh.colors.selectionAccent
+    val ink = Dsh.colors.labelSecondary
     val low = values.min()
     val range = values.max() - low
     Canvas(modifier.height(24.dp).padding(3.dp).semantics {
@@ -144,7 +144,7 @@ internal fun InlineInsights(data: ReplyPart.Data) {
                 if (previous != null) Text("${item.label} · 上期 $previous${unitSuffix(item.unit ?: data.unit)}，变化 ${deltas[detail]?.absolute}",
                     style = DshType.xs13, color = c.labelPrimary)
                 if (item.history.isNotEmpty()) Text(item.history.joinToString(" → ") { it.toBigDecimal().stripTrailingZeros().toPlainString() },
-                    style = DshType.xs13, color = c.selectedInk)
+                    style = DshType.xs13, color = c.labelSecondary)
             }
         }
     }
@@ -188,7 +188,7 @@ internal fun InlineMatrix(matrix: ReplyPart.Matrix, showTitle: Boolean) {
             }
             val ink = when {
                 active && r == 0 -> c.onSelectionAccent
-                best || active || focused -> c.selectedInk
+                best || active || focused -> c.labelPrimary
                 col == 0 && r != 0 -> c.labelSecondary
                 else -> c.labelPrimary
             }
@@ -198,11 +198,11 @@ internal fun InlineMatrix(matrix: ReplyPart.Matrix, showTitle: Boolean) {
             }.padding(horizontal = 7.dp, vertical = 6.dp), contentAlignment = if (col == 0) Alignment.CenterStart else Alignment.CenterEnd) {
                 Text(value, style = DshType.s14.copy(fontWeight = if (best || r == 0) FontWeight.SemiBold else FontWeight.Normal),
                     color = ink, textAlign = if (col == 0) TextAlign.Start else TextAlign.End,
-                    modifier = if (best) Modifier.clip(Radius.sm).background(c.selectedFill).padding(horizontal = 5.dp)
+                    modifier = if (best) Modifier
                         .semantics { stateDescription = "较优" } else Modifier)
             }
         }
-        if (rows.any { it.best.isNotEmpty() }) Text("蓝色粗体表示该项较优", style = DshType.xxs12, color = c.labelSecondary,
+        if (rows.any { it.best.isNotEmpty() }) Text("粗体表示较优项", style = DshType.xxs12, color = c.labelSecondary,
             modifier = Modifier.padding(top = 5.dp))
     }
 }

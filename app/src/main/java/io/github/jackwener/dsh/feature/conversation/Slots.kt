@@ -5,6 +5,10 @@ import io.github.jackwener.dsh.core.ecosystem.JianSpace
 import io.github.jackwener.dsh.core.ecosystem.explicitJianSpace
 import io.github.jackwener.dsh.core.ecosystem.cancelJianSpace
 import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.DRadioButton
+import io.github.jackwener.dsh.core.designsystem.Chevron
+import io.github.jackwener.dsh.core.designsystem.choiceTile
+import androidx.compose.ui.semantics.Role
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -142,6 +146,60 @@ private fun AttentionCard(strip: String, answered: Boolean, requestKey: String, 
     }
 }
 
+@Composable
+private fun PromptFrame(icon: Int, category: String?, title: String, busy: Boolean,
+                        body: @Composable ColumnScope.() -> Unit, footer: @Composable ColumnScope.() -> Unit) {
+    val c = Dsh.colors
+    val settled = rememberSettled(400)
+    CardSurface(modifier = Modifier.fillMaxWidth().ignoreTapsUntil(settled)) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 340.dp)
+            .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val tint = if (icon == R.drawable.dsw_question_outline) c.selectionAccent else c.warnLabel
+                Box(Modifier.size(40.dp).background(tint.copy(alpha = .1f), Radius.md), contentAlignment = Alignment.Center) {
+                    if (busy) Spinner(16.dp, tint) else DIcon(icon, size = 20.dp, tint = tint)
+                }
+                Column(Modifier.weight(1f)) {
+                    if (!category.isNullOrBlank()) Text(category, style = DshType.xxs12, color = c.labelSecondary)
+                    Text(title, style = DshType.base16m, color = c.labelPrimary)
+                }
+            }
+            body()
+        }
+        footer()
+    }
+}
+
+/** Sending a comment skips the request. A draft must never double as consent. */
+@Composable
+private fun DecisionActions(requestKey: String, busy: Boolean, onMessage: ((String) -> Boolean)?,
+                            cancel: String, onCancel: () -> Unit, actions: @Composable (Boolean) -> Unit) {
+    val c = Dsh.colors
+    var draft by remember(requestKey) { mutableStateOf("") }
+    var expired by remember(requestKey) { mutableStateOf(false) }
+    var sent by remember(requestKey) { mutableStateOf(false) }
+    val enabled = !busy && !expired && !sent
+    val decide = enabled && draft.isBlank()
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.weight(1f).widthIn(min = 52.dp)) {
+            DButton(cancel, onCancel, Modifier.heightIn(min = 44.dp), variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = decide)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) { actions(decide) }
+    }
+    if (onMessage != null) {
+        if (expired || draft.isNotBlank()) Text(stringResource(if (expired) R.string.card_expired else R.string.card_message_skips),
+            style = DshType.xxs12, color = if (expired) c.error else c.labelSecondary)
+        DInput(draft, { draft = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.card_input),
+            singleLine = false, maxLines = 3, enabled = enabled, trailing = {
+                ComposerSendAction(enabled && draft.isNotBlank(), sendLabel = R.string.card_send_skip) {
+                    sent = onMessage(draft.trim())
+                    expired = !sent
+                }
+            })
+    }
+}
+
 /** A message skips the pending action. Only the two approval buttons can authorize it. */
 @Composable
 fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, onAnswer: (ApprovalOutcome) -> Unit) {
@@ -166,10 +224,8 @@ fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, o
         !shell && files == null && args != null -> ToolPresentation.summary(context, pseudo)
         else -> null
     }
-    var draft by remember(a.requestKey) { mutableStateOf("") }
-    var expired by remember(a.requestKey) { mutableStateOf(false) }
     val title = when {
-        files != null -> stringResource(files.action) + " · ${files.paths.size} 项"
+        files != null -> if (files.paths.size == 1) stringResource(files.action) else stringResource(R.string.prompt_file_count, stringResource(files.action), files.paths.size)
         extensionAction != null -> stringResource(extensionAction) + " · " +
             stringResource(if (args?.approvalString("kind") == "skill") R.string.ext_skills else R.string.sugar_plugins)
         shell -> stringResource(R.string.approval_run_command)
@@ -191,78 +247,70 @@ fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, o
     val description = if (a.toolName.startsWith("screen_") && args != null)
         stringResource(if (args.approvalString("screen") == "main") R.string.run_main_screen else R.string.run_agent_screen, action)
     else action
-    val enabled = !answered && !expired
-    val settled = rememberSettled(400)
-    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).clip(Radius.xl).background(c.inputMajor)
-        .border(1.dp, c.borderL2, Radius.xl).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        PromptHeader(stringResource(R.string.sugar_ask)) {
-            if (a.canAllowTurn) PromptButton(stringResource(R.string.approval_allow_turn), enabled && draft.isBlank()) {
+    val write = a.toolName in setOf("file_write", "write") && files != null
+    PromptFrame(info.icon, stringResource(R.string.sugar_ask),
+        if (files != null) title else stringResource(R.string.approval_action, description), answered, body = {
+        a.modelPurpose?.takeUnless { it == plainReason || it == description }?.let {
+            Text(stringResource(R.string.approval_purpose, it), style = DshType.s14, color = c.labelSecondary,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        if (files != null) SelectionContainer {
+            Column(Modifier.fillMaxWidth().background(c.hover, Radius.md).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                files.paths.take(if (details) files.paths.size else 3).forEach { (from, to) ->
+                    if (to == null) {
+                        val name = from.substringAfterLast('/').substringAfterLast('\\')
+                        Text(name.ifEmpty { from }, style = DshType.s14m, color = c.labelPrimary)
+                        if (name.isNotEmpty() && name != from) Text(from.dropLast(name.length), style = DshType.mono13, color = c.labelSecondary)
+                    } else {
+                        Text(stringResource(R.string.approval_from_path, from), style = DshType.mono13, color = c.labelSecondary)
+                        Text(stringResource(R.string.approval_to_path, to), style = DshType.mono13, color = c.labelPrimary)
+                    }
+                }
+                if (!details && files.paths.size > 3) Text(stringResource(R.string.prompt_more_files, files.paths.size - 3),
+                    style = DshType.xs13, color = c.warnLabel)
+            }
+        }
+        if (plainReason != null) Text(plainReason, style = DshType.xs13, color = c.labelSecondary)
+        if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
+        else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
+        if (write) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            DIcon(R.drawable.dsw_warning_triangle_outline, size = 16.dp, tint = c.warnLabel)
+            Text(stringResource(if (args?.get("append").toString() == "true") R.string.prompt_append else R.string.prompt_overwrite),
+                style = DshType.xs13m, color = c.warnLabel)
+        }
+        if (a.risk == Risk.dangerous) Text(stringResource(R.string.approval_dangerous_note), style = DshType.xs13, color = c.error)
+        if (shell && files == null && !details) args?.approvalString("command")?.let {
+            Text(it, style = DshType.mono13, color = c.labelPrimary, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        if (raw != null) {
+            Row(Modifier.heightIn(min = 40.dp).pressable({ details = !details }), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(if (details) R.string.approval_hide_details else R.string.approval_show_details),
+                    style = DshType.xs13m, color = c.labelSecondary)
+                Chevron(Modifier.padding(start = 4.dp), open = details)
+            }
+            androidx.compose.animation.AnimatedVisibility(details) {
+                SelectionContainer {
+                    Text(a.toolName + "\n\n" + (if (shell) args?.approvalString("command") ?: raw else prettyJson(raw)),
+                        style = DshType.mono13, color = c.labelSecondary)
+                }
+            }
+        }
+        if (a.screenGroup) Text(stringResource(R.string.approval_screen_scope), style = DshType.xxs12, color = c.labelSecondary)
+        if (write && a.canAllowTurn) Text(stringResource(R.string.prompt_write_turn), style = DshType.xxs12, color = c.labelSecondary)
+    }) {
+        DecisionActions(a.requestKey, answered, onMessage, stringResource(R.string.reject), {
+            answered = true
+            onAnswer(ApprovalOutcome.Reject)
+        }) { enabled ->
+            if (a.canAllowTurn) PromptButton(stringResource(R.string.approval_allow_turn), enabled) {
                 answered = true
                 onAnswer(ApprovalOutcome.AllowTurn)
             }
-            PromptButton(stringResource(R.string.approval_allow_once), enabled && draft.isBlank(), primary = true) {
+            PromptButton(stringResource(R.string.approval_allow_once), enabled, primary = true) {
                 answered = true
                 onAnswer(ApprovalOutcome.AllowOnce)
             }
-        }
-        Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            a.modelPurpose?.takeUnless { it == plainReason || it == description }?.let {
-                Text(stringResource(R.string.approval_purpose, it), style = DshType.xs13, color = c.labelSecondary,
-                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Text(stringResource(R.string.approval_action, description), style = DshType.s14m, color = c.labelPrimary)
-            if (a.screenGroup) Text(stringResource(R.string.approval_screen_scope), style = DshType.xxs12, color = c.labelSecondary)
-            if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
-            else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
-            if (a.toolName in setOf("file_write", "write") && files != null) {
-                Text(if (args?.get("append").toString() == "true") "在文件末尾追加" else "若文件已存在，将覆盖原内容",
-                    style = DshType.xs13m, color = c.warnLabel)
-            }
-            if (files != null) SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    files.paths.take(if (details) files.paths.size else 3).forEach { (from, to) ->
-                        if (to == null) Text(from, style = DshType.mono13, color = c.labelSecondary)
-                        else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.approval_from_path, from), style = DshType.mono13, color = c.labelSecondary)
-                            Text(stringResource(R.string.approval_to_path, to), style = DshType.mono13, color = c.labelPrimary)
-                        }
-                    }
-                    if (!details && files.paths.size > 3) Text("另有 ${files.paths.size - 3} 项，展开详情查看",
-                        style = DshType.xs13, color = c.warnLabel)
-                }
-            }
-            if (plainReason != null) Text(plainReason, style = DshType.xs13, color = c.labelSecondary)
-            if (a.risk == Risk.dangerous) Text(stringResource(R.string.approval_dangerous_note), style = DshType.xs13, color = c.labelSecondary)
-            if (shell && files == null && !details) args?.approvalString("command")?.let {
-                Text(it, style = DshType.mono13, color = c.labelPrimary, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (raw != null) DButton(stringResource(if (details) R.string.approval_hide_details else R.string.approval_show_details),
-                    { details = !details }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
-                Spacer(Modifier.weight(1f))
-                PromptButton(stringResource(R.string.reject), enabled) {
-                    answered = true
-                    onAnswer(ApprovalOutcome.Reject)
-                }
-            }
-            if (details && raw != null) SelectionContainer {
-                Text(a.toolName + "\n\n" + (if (shell) args?.approvalString("command") ?: raw else prettyJson(raw)),
-                    style = DshType.mono13, color = c.labelSecondary)
-            }
-        }
-        if (expired) Text(stringResource(R.string.card_expired), color = c.error, style = DshType.xs13)
-        if (onMessage != null) {
-            if (draft.isNotBlank()) Text(stringResource(R.string.card_message_skips), style = DshType.xxs12, color = c.labelSecondary)
-            DInput(draft, { draft = it }, Modifier.fillMaxWidth().padding(top = 6.dp),
-                placeholder = stringResource(R.string.card_input), singleLine = false, maxLines = 3, enabled = enabled,
-                trailing = {
-                    ComposerSendAction(enabled && draft.isNotBlank(), sendLabel = R.string.card_send_skip) {
-                        answered = onMessage(draft.trim())
-                        expired = !answered
-                    }
-                })
         }
     }
 }
@@ -332,31 +380,31 @@ private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> B
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    AttentionCard(stringResource(R.string.perm_card_strip), answered, p.requestKey, onMessage, body = {
-        Text(item?.title(zh) ?: p.what, style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
+    PromptFrame(R.drawable.dsw_shield_outline, stringResource(R.string.perm_card_strip), item?.title(zh) ?: p.what, answered, body = {
         Text(stringResource(R.string.perm_card_body, stringResource(ToolPresentation.info(p.toolName).title)), style = DshType.xs13, color = c.labelSecondary)
         (screen?.state?.hint?.let { stringResource(it) } ?: item?.why(zh))?.let { Text(it, style = DshType.xs13, color = c.labelTertiary) }
         if (restricted || blocked) Text(stringResource(if (restricted) R.string.permission_system_blocked else R.string.perm_denied_forever), style = DshType.xxs12, color = c.labelSecondary)
         if (item?.restrictedSetting == true && screen?.state?.hint == null) Text(stringResource(R.string.restricted_hint), style = DshType.xxs12, color = c.labelSecondary)
         if (item == null) Text(stringResource(R.string.perm_card_manual), style = DshType.xxs12, color = c.labelSecondary)
     }) {
-        DButton(stringResource(R.string.skip), { answered = true; onAnswer(false) }, variant = BtnVariant.Outline, enabled = !answered)
-        if (screen != null) {
-            if (screen.connected) DButton(stringResource(R.string.continue_), { answered = true; onAnswer(true) }, enabled = !answered)
-            else if (screen.canOpen) DButton(stringResource(R.string.screen_settings), {
-                launched = true
-                screen.open()
-            }, enabled = !answered)
-        } else if (item != null) DButton(stringResource(if (restricted || blocked) R.string.open_system_settings else R.string.go_grant), {
-            val rt = item.runtime
-            if (rt != null && !blocked && !restricted) runtime.launch(rt.toTypedArray())
-            else (item.intent(context) ?: PermissionCatalog.appDetails(context)).let { i ->
-                runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                launched = true
+        DecisionActions(p.requestKey, answered, onMessage, stringResource(R.string.skip), { answered = true; onAnswer(false) }) { enabled ->
+            if (screen != null) {
+                if (screen.connected) PromptButton(stringResource(R.string.continue_), enabled, primary = true) { answered = true; onAnswer(true) }
+                else if (screen.canOpen) PromptButton(stringResource(R.string.screen_settings), enabled, primary = true) {
+                    launched = true
+                    screen.open()
+                }
+            } else if (item != null) PromptButton(stringResource(if (restricted || blocked) R.string.open_system_settings else R.string.go_grant), enabled, primary = !launched) {
+                val rt = item.runtime
+                if (rt != null && !blocked && !restricted) runtime.launch(rt.toTypedArray())
+                else (item.intent(context) ?: PermissionCatalog.appDetails(context)).let { i ->
+                    runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    launched = true
+                }
             }
-        }, variant = if (launched) BtnVariant.Outline else BtnVariant.Primary, enabled = !answered)
-        if (screen == null && (launched || item == null)) DButton(stringResource(R.string.continue_), { answered = true; onAnswer(true) }, enabled = !answered)
+            if (screen == null && (launched || item == null)) PromptButton(stringResource(R.string.continue_), enabled, primary = true) { answered = true; onAnswer(true) }
+        }
     }
 }
 
@@ -484,18 +532,8 @@ internal fun PromptReceipt(text: String) {
 
 @Composable
 internal fun PromptButton(label: String, enabled: Boolean, primary: Boolean = false, onClick: () -> Unit) {
-    val c = Dsh.colors
-    val fill = if (primary && enabled) c.labelPrimary else c.hover
-    val ink = when {
-        !enabled -> c.labelTertiary
-        primary -> c.inputMajor
-        else -> c.labelPrimary
-    }
-    Box(Modifier.heightIn(min = 44.dp).pressable(onClick, CircleShape, enabled),
-        contentAlignment = Alignment.Center) {
-        Text(label, Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
-            style = DshType.xs13m, color = ink)
-    }
+    DButton(label, onClick, Modifier.heightIn(min = 44.dp), variant = if (primary) BtnVariant.Info else BtnVariant.Outline,
+        size = BtnSize.Sm, enabled = enabled)
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -530,47 +568,44 @@ fun QuestionCard(q: PendingQuestion, onSubmit: (Map<String, Pair<List<String>, S
             onSubmit(it)
         }
     }
-    val settled = rememberSettled(400)
-    LaunchedEffect(submitting) { if (submitting) { delay(15_000); submitting = false } }
-    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).clip(Radius.xl).background(c.inputMajor).border(1.dp, c.borderL2, Radius.xl)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            PromptHeader(question.text, "${answers.page + 1} / ${q.questions.size}") {
-                if (answers.page > 0) PromptButton(stringResource(R.string.card_previous), !submitting) { answers.back() }
-                PromptButton(stringResource(R.string.skip), !submitting) { advance(true) }
-                PromptButton(stringResource(if (answers.last) R.string.submit else R.string.next),
-                    !submitting && answers.answered, primary = true) { advance(false) }
+    ReenableAfter(submitting) { submitting = false }
+    val page = if (q.questions.size > 1) "${answers.page + 1} / ${q.questions.size}" else null
+    key(question.id) {
+        PromptFrame(R.drawable.dsw_question_outline, listOfNotNull(question.header, page).joinToString(" · "),
+            question.text, submitting, body = {
+            q.localPreview?.let { image ->
+                var open by remember(q.requestKey) { mutableStateOf(false) }
+                if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(image.asImageBitmap()) { open=false }
+                androidx.compose.foundation.Image(image.asImageBitmap(), "A / B 网页选项", Modifier.fillMaxWidth().heightIn(max=170.dp).clickable { open=true })
+                q.showPage?.let { DButton("查看原网页",it,variant=BtnVariant.Outline) }
             }
-        }
-        key(question.id) {
-            Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-                q.localPreview?.let { image ->
-                    var open by remember(q.requestKey) { mutableStateOf(false) }
-                    if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(image.asImageBitmap()) { open=false }
-                    androidx.compose.foundation.Image(image.asImageBitmap(), "A / B 网页选项", Modifier.fillMaxWidth().heightIn(max=170.dp).clickable { open=true })
-                    q.showPage?.let { DButton("查看原网页",it,variant=BtnVariant.Outline) }
-                }
-                question.header?.let { Text(it, style = DshType.xxxs11, color = c.labelTertiary) }
-                question.detail?.let { Text(it, Modifier.padding(top = 4.dp), style = DshType.xs13, color = c.labelSecondary) }
-                Spacer(Modifier.size(8.dp))
-                question.options.forEachIndexed { i, opt ->
-                    val on = opt.label in answers.selected
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md)
-                        .then(if (on) Modifier.background(c.hover) else Modifier)
-                        .pressable({ if (!submitting) answers.choose(opt.label) }, Radius.md)
-                        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (question.multi) DCheckbox(on, null)
-                        else Text("${i + 1}.", style = DshType.xs13m, color = c.labelSecondary)
-                        Column(Modifier.weight(1f)) {
-                            Text(opt.label, style = DshType.s14m.copy(lineHeight = DshType.body.lineHeight), color = c.labelPrimary)
-                            opt.description?.let { Text(it, style = DshType.xs13, color = c.labelTertiary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                        }
-                        if (on && !question.multi) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.brandPrimary)
+            question.detail?.let { Text(it, Modifier.padding(top = 4.dp), style = DshType.xs13, color = c.labelSecondary) }
+            question.options.forEach { opt ->
+                val on = opt.label in answers.selected
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).border(1.dp, c.borderL2, Radius.md)
+                    .choiceTile(on, Radius.md, enabled = !submitting, role = if (question.multi) Role.Checkbox else Role.RadioButton) {
+                        answers.choose(opt.label)
+                    }.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (question.multi) DCheckbox(on, null) else DRadioButton(on, null)
+                    Column(Modifier.weight(1f)) {
+                        Text(opt.label, style = DshType.s14m.copy(lineHeight = DshType.body.lineHeight), color = c.labelPrimary)
+                        opt.description?.let { Text(it, style = DshType.xs13, color = c.labelTertiary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                     }
                 }
             }
-            if (question.allowCustom) DInput(answers.custom, answers::type, Modifier.fillMaxWidth().padding(12.dp),
+            if (question.allowCustom) DInput(answers.custom, answers::type, Modifier.fillMaxWidth(),
                 placeholder = stringResource(R.string.q_custom), singleLine = false, maxLines = 3, enabled = !submitting)
+        }) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+                if (answers.page > 0) PromptButton(stringResource(R.string.card_previous), !submitting) { answers.back() }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                    DButton(stringResource(R.string.skip), { advance(true) }, Modifier.heightIn(min = 44.dp),
+                        variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !submitting)
+                    PromptButton(stringResource(if (answers.last) R.string.submit else R.string.next),
+                        !submitting && answers.answered, primary = true) { advance(false) }
+                }
+            }
         }
     }
 }

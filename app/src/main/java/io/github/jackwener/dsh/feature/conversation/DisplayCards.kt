@@ -36,10 +36,11 @@ import io.github.jackwener.dsh.core.designsystem.cardShape
 import io.github.jackwener.dsh.feature.sessiondetails.createStaticHtmlWebView
 
 @Composable
-internal fun CardSurface(accent: Color, modifier: Modifier = Modifier, compact: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun CardSurface(accent: Color? = null, modifier: Modifier = Modifier, compact: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val outline = LocalSkin.current.cardShape
-    Column(modifier.background(Brush.linearGradient(listOf(accent.copy(alpha = .105f), accent.copy(alpha = .025f))), outline)
-        .border(1.dp, accent.copy(alpha = .2f), outline).padding(if (compact) 11.dp else 15.dp),
+    val background = if (accent == null) modifier.background(Dsh.colors.inputMajor, outline)
+        else modifier.background(Brush.linearGradient(listOf(accent.copy(alpha = .105f), accent.copy(alpha = .025f))), outline)
+    Column(background.border(1.dp, accent?.copy(alpha = .2f) ?: Dsh.colors.borderL2, outline).padding(if (compact) 11.dp else 15.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp), content = content)
 }
 
@@ -78,22 +79,23 @@ private fun CardTile(d: DisplayCard, modifier: Modifier, compact: Boolean) {
         "orange" -> c.warnLabel
         "red" -> c.error
         "purple" -> if (c.isDark) Color(0xFFC0ABFF) else Color(0xFF6844BE)
-        else -> c.link
+        else -> c.labelSecondary
     }
-    CardSurface(accent, modifier, compact) {
+    CardSurface(modifier = modifier, compact = compact) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (d.kind == "status") Box(Modifier.size(8.dp).background(accent, RoundedCornerShape(50)))
             d.icon?.let { Text(it, style = DshType.s14) }
             Text(d.title, Modifier.weight(1f), style = DshType.s14, color = c.labelPrimary, fontWeight = FontWeight.SemiBold)
             if (d.preview) Text("示例", color = c.labelSecondary, style = DshType.xxs12)
         }
-        d.badge?.let { Text(it, Modifier.background(accent.copy(alpha = .1f), RoundedCornerShape(8.dp)).padding(6.dp, 2.dp), style = DshType.xxs12, color = accent) }
+        d.badge?.let { Text(it, Modifier.background(accent.copy(alpha = .1f), RoundedCornerShape(8.dp)).padding(6.dp, 2.dp), style = DshType.xxs12, color = c.labelPrimary) }
         val number = d.value ?: d.progress?.let { "${it.toString().removeSuffix(".0")}%" }
         if (number != null) Text(number + (if (d.value != null && d.unit != null) " ${d.unit}" else ""),
             fontSize = if (compact) 21.sp else 27.sp, lineHeight = if (compact) 26.sp else 33.sp, fontWeight = FontWeight.Bold, color = c.labelPrimary)
         d.progress?.let { pct ->
+            val fraction by androidx.compose.animation.core.animateFloatAsState(pct / 100f, label = "progress")
             Box(Modifier.fillMaxWidth().height(6.dp).background(accent.copy(alpha = .15f), RoundedCornerShape(50))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(pct / 100f).background(accent, RoundedCornerShape(50)))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(accent, RoundedCornerShape(50)))
             }
         }
         if (d.history.size > 1) Canvas(Modifier.fillMaxWidth().height(40.dp)) {

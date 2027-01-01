@@ -142,17 +142,17 @@ internal val LocalReadingNight = androidx.compose.runtime.compositionLocalOf { f
 internal val LocalReading = androidx.compose.runtime.compositionLocalOf { 1 }
 internal val replyGap @Composable get() = LocalSkin.current.paragraph.dp
 internal fun headingExtra(level: Int) = when (level) {
-    1 -> 5.dp
-    2 -> 4.dp
-    3 -> 3.dp
-    4 -> 2.dp
+    1 -> 13.dp
+    2 -> 11.dp
+    3 -> 9.dp
+    4 -> 6.dp
     else -> 0.dp
 }
 
 internal fun readingStyle(index: Int) = when (index) {
-    0 -> DshType.body.copy(fontSize = 15.sp, lineHeight = 22.sp)
+    0 -> DshType.body.copy(fontSize = 15.sp, lineHeight = 24.sp)
     2 -> DshType.body.copy(fontSize = 17.sp, lineHeight = 28.sp)
-    else -> DshType.body.copy(lineHeight = 24.sp)
+    else -> DshType.body.copy(lineHeight = 26.sp)
 }
 
 object Dsh {
