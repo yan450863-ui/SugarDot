@@ -118,6 +118,8 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     private val editing = MutableStateFlow<String?>(null)
     private var focused: String? = null
     private var label by mutableStateOf(R.string.float_idle)
+    private var pillLabel by mutableStateOf(R.string.float_idle)
+    private var atCamera by mutableStateOf(false)
     private var action by mutableStateOf<FloatAction?>(null)
     private var canSend by mutableStateOf(false)
     private var topOffset by mutableStateOf(0)
@@ -241,6 +243,8 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
                     bubble?.cancel()
                     capsule?.animate()?.cancel()
                     capsule?.alpha = 1f
+                    capsule?.scaleX = 1f
+                    capsule?.scaleY = 1f
                     bubbleVisible = false
                 }
                 configured = true
@@ -263,7 +267,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         val offset = if (DshAccessibilityService.instance?.controlOccupiesTop == true || AppTeaching.state.value.active) 72 else 0
         if (topOffset != offset) { topOffset = offset; placeCapsule() }
         val visible = configured && !screenHidden && !inFront && !shooting
-        val entry = floatingEntry(visible, bar != null, island)
+        val entry = floatingEntry(visible, bar != null, island, label)
         bar?.visibility = if (visible) View.VISIBLE else View.GONE
         view?.visibility = if (entry == FloatingEntry.Ball) View.VISIBLE else View.GONE
         if (entry != FloatingEntry.Ball || dragging || touching) {
@@ -387,7 +391,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     }
 
     private fun addCapsule() {
-        val c = overlayView().apply { setContent { FloatingPill(island, label, ::open) } }
+        val c = overlayView().apply { setContent { FloatingPill(island, pillLabel, atCamera, ::open) } }
         val lp = overlayLayout(WindowManager.LayoutParams.WRAP_CONTENT, dp(44), dockRight)
         if (!attachOverlay(c, lp)) { stopSelf(); return }
         capsule = c
@@ -404,6 +408,26 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         lp.gravity = if (island) Gravity.TOP or Gravity.CENTER_HORIZONTAL else edgeGravity(dockRight)
         lp.x = if (island) 0 else ball.x + ball.width + dp(5)
         lp.y = if (island) dp(topOffset) else ball.y + (ball.height - lp.height) / 2
+        if (Build.VERSION.SDK_INT >= 30) {
+            val camera = if (island && topOffset == 0) {
+                val metrics = wm.currentWindowMetrics
+                metrics.windowInsets.displayCutout?.boundingRectTop?.takeIf {
+                    !it.isEmpty && it.width() <= dp(36) && it.height() <= dp(36) &&
+                        abs(it.centerX() - metrics.bounds.centerX()) <= dp(4)
+                }
+            } else null
+            atCamera = camera != null
+            if (camera != null) {
+                lp.fitInsetsTypes = 0
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                lp.x = camera.centerX() - wm.currentWindowMetrics.bounds.centerX()
+                lp.y = (camera.centerY() - dp(17)).coerceAtLeast(0)
+            } else {
+                lp.fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
+        }
         runCatching { wm.updateViewLayout(c, lp) }
     }
 
@@ -455,10 +479,29 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         action = control
         canSend = local
         if (label == text) return
+        val wasIdle = label == R.string.float_idle
         label = text
+        if (text != R.string.float_idle) pillLabel = text
         bubble?.cancel()
         capsule?.animate()?.cancel()
         capsule?.alpha = 1f
+        capsule?.scaleX = 1f
+        capsule?.scaleY = 1f
+        if (island && text == R.string.float_idle && capsule?.visibility == View.VISIBLE) {
+            capsule?.animate()?.scaleX(.25f)?.scaleY(.65f)?.alpha(0f)?.setDuration(180)?.withEndAction {
+                render()
+                capsule?.scaleX = 1f
+                capsule?.scaleY = 1f
+                capsule?.alpha = 1f
+            }?.start()
+            return
+        }
+        if (island && wasIdle) capsule?.apply {
+            alpha = 0f
+            scaleX = .25f
+            scaleY = .65f
+            animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200).start()
+        }
         bubbleVisible = !island && statusOn && text != R.string.float_idle
         if (bubbleVisible) bubble = scope.launch {
             delay(2400)

@@ -74,18 +74,20 @@ private fun BarArrow(open: Boolean) {
 }
 
 @Composable
-internal fun FloatingPill(island: Boolean, label: Int, onOpen: () -> Unit) {
+internal fun FloatingPill(island: Boolean, label: Int, atCamera: Boolean, onOpen: () -> Unit) {
     if (!island) {
         Text(stringResource(label), Modifier.background(Color(0x880E1219), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
             color = Color.White, style = DshType.xxs12, maxLines = 1)
         return
     }
-    Box(Modifier.heightIn(min = 44.dp).pressable(onOpen, CircleShape), contentAlignment = Alignment.Center) {
-        Row(Modifier.background(Color.Black, CircleShape).animateContentSize().padding(horizontal = 14.dp, vertical = 6.dp),
+    Box(Modifier.heightIn(min = 44.dp).pressable(onOpen, CircleShape),
+        contentAlignment = if (atCamera) Alignment.TopCenter else Alignment.Center) {
+        Row(Modifier.background(Color.Black, CircleShape).animateContentSize().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            StatusMark(label)
-            Spacer(Modifier.width(36.dp))
-            StatusLabel(label)
+            val side = if (atCamera) Modifier.width(60.dp) else Modifier
+            Box(side, contentAlignment = Alignment.Center) { StatusMark(label) }
+            Spacer(Modifier.width(if (atCamera) 40.dp else 12.dp))
+            Box(side, contentAlignment = Alignment.Center) { StatusLabel(label) }
         }
     }
 }
