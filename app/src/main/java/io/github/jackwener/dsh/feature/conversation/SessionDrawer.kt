@@ -63,6 +63,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -640,8 +643,13 @@ private fun DrawerUpdateButton(onClick: () -> Unit) {
     Box(Modifier.height(44.dp).pressable(onClick, CircleShape), contentAlignment = Alignment.Center) {
         Row(Modifier.background(Color.Black, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            DIcon(R.drawable.sugar_send_arrow, size = 15.dp, tint = Color.White)
-            Text(stringResource(R.string.upd_update), style = DshType.xxs12m, color = Color.White, maxLines = 1)
+            DIcon(R.drawable.sugar_send_arrow, Modifier.drawWithContent {
+                val offset = .35.dp.toPx()
+                translate(left = -offset) { this@drawWithContent.drawContent() }
+                translate(left = offset) { this@drawWithContent.drawContent() }
+            }, size = 15.dp, tint = Color.White)
+            Text(stringResource(R.string.upd_update), style = DshType.xxs12m, fontWeight = FontWeight.Bold,
+                color = Color.White, maxLines = 1)
         }
     }
 }
