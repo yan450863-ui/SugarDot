@@ -6,6 +6,7 @@
     <string name="svc_test">测试连接</string>
     <string name="svc_free">免费</string>
     <string name="svc_thinking">思考</string>
+    <string name="svc_search_models">搜索模型</string>
     <string name="svc_filter">筛选</string>
     <string name="svc_supported">支持%1$s</string>
     <string name="svc_unsupported">不支持%1$s</string>

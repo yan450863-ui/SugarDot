@@ -6,6 +6,7 @@
     <string name="svc_test">Test connection</string>
     <string name="svc_free">Free</string>
     <string name="svc_thinking">Reasoning</string>
+    <string name="svc_search_models">Search models</string>
     <string name="svc_filter">Filter</string>
     <string name="svc_supported">Supports %1$s</string>
     <string name="svc_unsupported">No %1$s</string>

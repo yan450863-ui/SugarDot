@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -55,8 +56,11 @@ internal fun ServiceChip(label: String, icon: Int? = null, enabled: Boolean = tr
 }
 
 @Composable
-internal fun ServiceDot(tone: Color) {
-    Box(Modifier.size(10.dp).background(tone.copy(.15f), CircleShape),contentAlignment = Alignment.Center) {
+internal fun ServiceDot(tone: Color, testing: Boolean = false) {
+    val pulse = if (testing) rememberInfiniteTransition(label = "testing").animateFloat(
+        .3f, 1f, infiniteRepeatable(tween(550), RepeatMode.Reverse), label = "light") else null
+    Box(Modifier.size(10.dp).graphicsLayer { alpha = pulse?.value ?: 1f }
+        .background(tone.copy(.15f), CircleShape), contentAlignment = Alignment.Center) {
         Box(Modifier.size(6.dp).background(tone, CircleShape))
     }
 }
@@ -114,7 +118,8 @@ internal fun ServiceIdentity(name: String, icon: String, enabled: Boolean, canEd
                 enabled = canEdit, onClickLabel = stringResource(R.string.svc_icon))), contentAlignment = Alignment.Center) {
                 ProviderMark(icon, label, 43.dp)
                 if (editIcon != null) DIcon(R.drawable.dsw_edit_outline, Modifier.align(Alignment.BottomEnd)
-                    .background(c.bgLayer1, CircleShape).padding(3.dp), size = 13.dp, tint = serviceBlue,
+                    .background(c.selectionAccent, CircleShape).border(1.5.dp, c.bgLayer1, CircleShape).padding(5.dp),
+                    size = 12.dp, tint = c.onSelectionAccent,
                     contentDescription = stringResource(R.string.svc_icon))
                 if (editIcon != null) DMenu(menu, { menu = false }) {
                     MenuItem(stringResource(R.string.svc_icon_change), { menu = false; editIcon() }, R.drawable.dsw_edit_outline)

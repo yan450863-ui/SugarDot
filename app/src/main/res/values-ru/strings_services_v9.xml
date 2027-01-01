@@ -6,6 +6,7 @@
     <string name="svc_test">Проверить связь</string>
     <string name="svc_free">Бесплатно</string>
     <string name="svc_thinking">Рассуждения</string>
+    <string name="svc_search_models">Поиск моделей</string>
     <string name="svc_filter">Фильтр</string>
     <string name="svc_supported">Поддерживает %1$s</string>
     <string name="svc_unsupported">Не поддерживает %1$s</string>

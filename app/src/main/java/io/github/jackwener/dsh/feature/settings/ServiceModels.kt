@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
@@ -31,7 +32,7 @@ import org.json.JSONObject
 
 internal enum class ServiceAbility(val wire: String, val label: Int, val icon: Int) {
     Chat("chat", R.string.ms_chat, R.drawable.dsw_data_outline),
-    Vision("vision", R.string.ms_vision, R.drawable.dsw_browse_outline),
+    Vision("vision", R.string.ms_vision, R.drawable.sugar_gallery),
     Image("image", R.string.ms_image, R.drawable.dsw_apps_add_outline),
     Video("video", R.string.ms_video, R.drawable.dsw_play_outline),
     Search("search", R.string.ms_search, R.drawable.dsw_search_outline),
@@ -113,21 +114,18 @@ private val freeName = Regex("(?i)(?:[:-]free$|^openrouter/free$)")
 
 @Composable
 private fun ModelCapabilities(vision: Boolean, tools: Boolean, thinking: Boolean) {
-    val feedback = rememberFeedback()
     val muted = serviceMuted.copy(alpha = .65f)
-    @Composable fun capability(icon: Int, label: Int, supported: Boolean) {
+    @Composable fun capability(icon: Int, label: Int, supported: Boolean, color: Color) {
         val description = stringResource(if (supported) R.string.svc_supported else R.string.svc_unsupported, stringResource(label))
-        Box(Modifier.size(28.dp, 44.dp).pressable({ feedback.show(description) }), contentAlignment = Alignment.Center) {
-            DIcon(icon, Modifier.drawWithContent {
-                drawContent()
-                if (!supported) drawLine(muted, Offset(0f, 0f), Offset(size.width, size.height), 1.8.dp.toPx(), StrokeCap.Round)
-            }, size = 16.dp, tint = if (supported) serviceBlue else muted, contentDescription = description)
-        }
+        DIcon(icon, Modifier.drawWithContent {
+            drawContent()
+            if (!supported) drawLine(muted, Offset(0f, size.height), Offset(size.width, 0f), 1.8.dp.toPx(), StrokeCap.Round)
+        }, size = 16.dp, tint = if (supported) color else muted, contentDescription = description)
     }
-    Row {
-        capability(ServiceAbility.Vision.icon, R.string.ms_vision, vision)
-        capability(ServiceAbility.Tools.icon, R.string.ms_tools, tools)
-        capability(R.drawable.dsw_think_outline, R.string.svc_thinking, thinking)
+    Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        capability(ServiceAbility.Vision.icon, R.string.ms_vision, vision, serviceGreen)
+        capability(ServiceAbility.Tools.icon, R.string.ms_tools, tools, serviceBlue)
+        capability(R.drawable.dsw_think_outline, R.string.svc_thinking, thinking, Dsh.colors.amber)
     }
 }
 
@@ -183,7 +181,7 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
         }
     }) {
         if (models.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSearch(query, Modifier.weight(1f), hintId = R.string.search_models) { query = it }
+            SettingsSearch(query, Modifier.weight(1f), hintId = R.string.svc_search_models) { query = it }
             Box {
                 ServiceChip(stringResource(filterLabels[filter]), R.drawable.dsw_sliders_two_outline) { filterOpen = true }
                 DMenu(filterOpen, { filterOpen = false }) {
@@ -198,11 +196,15 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
             .selectableGroup().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (item in listOf(null) + filters) {
                 val active = item == company
-                Box(Modifier.heightIn(min = 48.dp)
+                val tint = if (active) Dsh.colors.selectedInk else serviceMuted
+                Row(Modifier.heightIn(min = 44.dp)
                     .choiceTile(active, RoundedCornerShape(22.dp), idle = Dsh.colors.bgLayer1) { company = item }
-                    .padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                    .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (item.isNullOrEmpty()) DIcon(if (item == null) R.drawable.phone_apps else R.drawable.dsw_ellipsis_outline,
+                        size = 15.dp, tint = tint)
                     Text(when (item) { null -> stringResource(R.string.ms_all); "" -> stringResource(R.string.svc_other); else -> item },
-                        style = DshType.xs13m, color = if (active) Dsh.colors.selectedInk else serviceMuted)
+                        style = DshType.xs13m, color = tint)
                 }
             }
         }
@@ -251,7 +253,7 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Text(id, Modifier.weight(1f, fill = false), style = DshType.s14m, color = serviceInk,
                                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        if (id in testing) Spinner(12.dp) else ServiceDot(when (result) {
+                                        if (id in testing) ServiceDot(serviceBlue, testing = true) else ServiceDot(when (result) {
                                             true -> Dsh.colors.success
                                             false -> Dsh.colors.error
                                             null -> serviceMuted.copy(.5f)
@@ -268,9 +270,9 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
                                         if (id in missing) add(stringResource(R.string.ms_missing))
                                     }
                                     if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = DshType.xxs12, color = serviceMuted)
+                                    ModelCapabilities(ServiceAbility.Vision in tags, ServiceAbility.Tools in tags, "thinking" in abilities[id].orEmpty())
                                 }
                                 if (!selecting) {
-                                    ModelCapabilities(ServiceAbility.Vision in tags, ServiceAbility.Tools in tags, "thinking" in abilities[id].orEmpty())
                                     if (id in manual || id in missing) IconBtn(R.drawable.dsw_trash_outline, { deleting = id }, enabled = enabled,
                                         contentDescription = stringResource(R.string.delete) + " · " + id, size = 40.dp, iconSize = 17.dp)
                                     ServiceToggle(id, id in selected, enabled) { select(if (it) selected + id else selected - id) }
