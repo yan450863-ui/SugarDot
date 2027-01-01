@@ -230,37 +230,34 @@ internal fun ChatStream(
     val lastTurn = conv.turns.lastOrNull()
     val motion = rememberHomeMotion()
     var clicked by remember(live.sessionId) { mutableStateOf<String?>(null) }
-    var folded by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     val savedExpansion = expanded.toMap()
     // Keep the children mounted while a manual close is in progress.
     val manual = clicked
     val mounted = if (manual != null) savedExpansion + (manual to true) else savedExpansion
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
-    val projected = remember(conv.turns, mounted, folded, rowCache) { rowCache.project(conv, mounted, folded) }
+    val projected = remember(conv.turns, mounted, rowCache) { rowCache.project(conv, mounted) }
     val header = projected.lastOrNull { it is ConversationRow.Header && it.turn === lastTurn } as? ConversationRow.Header
     val drawer = manual ?: header?.expansionKey
     val open = if (manual != null) savedExpansion[manual] == true else header?.hasProcess != true || header.expanded
     val state = remember(live.sessionId, drawer, motion) { MutableTransitionState(if (manual == null) open else !open) }
-    // A short preview may still be followed by a tool. Don't move the arrow or rows until it settles.
+    // Only a settled reply can close the process. Let the last tool batch finish first.
     val automatic = manual == null && !open && drawer != null && drawer !in savedExpansion
-    val pendingClose = automatic && folded != drawer
-    state.targetState = open || (pendingClose && state.currentState)
+    var closeReady by remember(live.sessionId, drawer, automatic) { mutableStateOf(false) }
+    val pendingClose = automatic && state.currentState && !closeReady
+    state.targetState = open || pendingClose
     val transition = rememberTransition(state, label = "process")
     val reveal = transition.animateFloat(transitionSpec = { tween(280) }, label = "height") { if (it) 1f else 0f }
     val moving = motion && !state.isIdle
     LaunchedEffect(manual, moving) { if (!moving) clicked = null }
-    // Keep the same process through a preview and let any in-flight group settle first.
+    // Keep the outgoing process mounted throughout the drawer animation.
     var visibleProcess by remember(live.sessionId, lastTurn?.key) { mutableStateOf<List<ConversationRow>?>(null) }
     val holding = automatic && (state.targetState || moving)
     val staged = if (holding) visibleProcess ?: projected else projected
     if (!holding) SideEffect { visibleProcess = projected.takeIf { header?.hasProcess == true && header.expanded } }
     val (joining, progress) = key(live.sessionId, lastTurn?.key) { rememberToolBatch(staged, motion && follow) }
     val rows = remember(staged, joining) { staged.stageToolBatch(joining) }
-    LaunchedEffect(drawer, pendingClose, joining.isEmpty(), motion) {
-        if (pendingClose && joining.isEmpty()) {
-            if (motion && state.currentState) delay(180)
-            folded = drawer
-        }
+    LaunchedEffect(drawer, pendingClose, joining.isEmpty()) {
+        if (pendingClose && joining.isEmpty()) closeReady = true
     }
     val animating = moving || manual != null
     val children = remember(rows, animating, drawer) {

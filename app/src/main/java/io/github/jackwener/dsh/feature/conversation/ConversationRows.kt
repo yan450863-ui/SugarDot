@@ -74,9 +74,11 @@ internal sealed interface ConversationRow {
 // Keep the disclosure choice when a running reply finishes.
 internal fun processExpansionKey(turn: Turn) = "${turn.key}/process"
 
+private const val TOOL_GROUP_GAP_MS = 5_000L
+
 // Never fold active calls, failures, progress messages or system notices.
-private fun Block.foldKey(): String? {
-    if (this !is Block.Tool || state != ToolState.Done) return null
+private fun Block.Tool.foldKey(): String? {
+    if (state != ToolState.Done) return null
     if (integrationCall() != null || fileActivity(name) != null) return "work"
     if (name == "file_list" || name == "file_stat") return name
     if (name == "desktop_tool") return "desktop/${args?.get("title")}"
@@ -132,11 +134,8 @@ internal class ConversationRowCache {
     private var expansion = emptyMap<String, Boolean>()
     private var rows = emptyList<ConversationRow>()
 
-    fun project(conversation: Conversation, choices: Map<String, Boolean>, folded: String? = null): List<ConversationRow> {
+    fun project(conversation: Conversation, expanded: Map<String, Boolean>): List<ConversationRow> {
         val turns = conversation.turns
-        // A later tool can turn the reply into commentary. Only a tap can reopen this turn.
-        val expanded = if (folded != null && folded !in choices && turns.lastOrNull()?.let(::processExpansionKey) == folded)
-            choices + (folded to false) else choices
         var prefix = 0
         if (expanded == expansion) {
             val limit = minOf(turns.size, previous.size)
@@ -191,11 +190,13 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
 ): Int {
     val running = turn.status == TurnStatus.Running
     val processKey = processExpansionKey(turn)
-    val open = expanded[processKey] ?: if (hasReply) {
-        running && process.any { it is Block.Tool && it.state == ToolState.Running }
-    } else running || process.any { it is Block.Text }
+    // Local previews can still become progress messages, even after the last tool finishes.
+    val finalReply = hasReply && if (localStream) {
+        turn.status == TurnStatus.Completed && turn.endReason?.continuable != true
+    } else process.none { it is Block.Tool && it.state == ToolState.Running }
+    val open = expanded[processKey] ?: !finalReply
     val hasHeader = if (turn.status == TurnStatus.Steered) process.isNotEmpty()
-        else process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
+        else running || process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
     if (hasHeader) {
         add(ConversationRow.Header(turn, open, process))
     }
@@ -210,9 +211,16 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
             continue
         }
-        val activity = block.foldKey()
+        val activity = (block as? Block.Tool)?.foldKey()
         if (activity != null) {
-            while (position < process.size && process[position].foldKey() == activity) position++
+            // Parallel calls can finish out of order. Split only after the whole batch was idle.
+            var lastEnd = block.endTime ?: block.startTime
+            while (position < process.size) {
+                val next = process[position] as? Block.Tool ?: break
+                if (next.startTime - lastEnd > TOOL_GROUP_GAP_MS || next.foldKey() != activity) break
+                lastEnd = maxOf(lastEnd, next.endTime ?: next.startTime)
+                position++
+            }
         }
         if (position - start > 1) {
             val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
@@ -271,7 +279,7 @@ internal fun List<ConversationRow>.disclosureRows(key: String): Set<String> = bu
     }
 }
 
-// Hold the count and subsequent text together. Existing detail rows keep their lazy keys.
+// Only animate the joining tools. Progress and later calls keep their lazy keys.
 internal fun List<ConversationRow>.joiningTools(): Set<String> = buildSet {
     for (i in this@joiningTools.indices.reversed()) {
         val row = this@joiningTools[i]
@@ -298,8 +306,6 @@ internal fun List<ConversationRow>.stageToolBatch(joining: Set<String>): List<Co
                         add(ConversationRow.Step(row.turn, it, live = false, grouped = false))
                     }
                 }
-                is ConversationRow.Text, is ConversationRow.ReplyDivider,
-                is ConversationRow.Outcome, is ConversationRow.Footer -> break
                 else -> add(row)
             }
         }

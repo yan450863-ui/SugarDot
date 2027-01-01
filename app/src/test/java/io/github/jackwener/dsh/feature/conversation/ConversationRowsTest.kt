@@ -161,16 +161,53 @@ class ConversationRowsTest {
         assertEquals(tools, rows(tools.size, mapOf(group.key to true)).filterIsInstance<ConversationRow.Step>().map { it.block })
     }
 
-    @Test fun aSettledFoldSurvivesLaterToolsButATapAndANewTurnCanOpen() {
-        val turn = conversation(true).turns.single()
-        val key = processExpansionKey(turn)
-        val later = turn.copy(blocks = turn.blocks + tool(3).copy(state = ToolState.Running))
+    @Test fun aNewTurnStaysOpenAcrossSummariesAndOnlyClosesWithTheFinalReply() {
+        val turn = conversation(true).turns.single().copy(blocks = emptyList())
         val cache = ConversationRowCache()
-        fun rows(t: Turn, choices: Map<String, Boolean> = emptyMap()) = cache.project(Conversation(listOf(t)), choices, key)
-        assertFalse(header(rows(turn)).expanded)
-        assertFalse(header(rows(later)).expanded)
-        assertTrue(header(rows(later, mapOf(key to true))).expanded)
-        assertTrue(header(rows(later.copy(key = "next"))).expanded)
+        fun rows(t: Turn) = cache.project(Conversation(listOf(t)), emptyMap())
+        assertTrue(header(rows(turn)).expanded)
+        val summary = Block.Text("s", "已检查文件", false)
+        val next = tool(3).copy(state = ToolState.Running, endTime = null)
+        val first = turn.copy(blocks = listOf(tool(1), tool(2), summary))
+        val original = rows(first)
+        val working = rows(first.copy(blocks = first.blocks + next))
+        assertTrue(header(original).expanded)
+        assertTrue(header(working).expanded)
+        assertEquals(reply(original).key, working.filterIsInstance<ConversationRow.Text>().single().key)
+        assertEquals(next, working.filterIsInstance<ConversationRow.Step>().single { it.live }.block)
+        val last = first.copy(blocks = first.blocks + tool(3) + tool(4) + Block.Text("a", "已完成", false))
+        val live = rows(last)
+        assertTrue(header(live).expanded)
+        assertEquals(2, live.filterIsInstance<ConversationRow.Group>().size)
+        val done = rows(last.copy(status = TurnStatus.Completed))
+        assertFalse(header(done).expanded)
+        assertEquals(reply(live).key, reply(done).key)
+        assertEquals(listOf("已完成"), done.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+    }
+
+    @Test fun onlyIdleGapsOverFiveSecondsStartAnotherGroup() {
+        val turn = conversation(true).turns.single()
+        val tools = listOf(
+            tool(1).copy(startTime = 1, endTime = 20_000),
+            tool(2).copy(startTime = 2, endTime = 30),
+            tool(3).copy(startTime = 25_000, endTime = 25_100),
+            tool(4).copy(startTime = 30_101, endTime = 30_200),
+            tool(5).copy(startTime = 30_201, endTime = 30_300),
+        )
+        fun groups(count: Int) = conversationRows(Conversation(listOf(turn.copy(blocks = tools.take(count)))),
+            emptyMap()).filterIsInstance<ConversationRow.Group>()
+        val first = groups(3).single()
+        assertEquals(first.tools, groups(4).single().tools)
+        assertEquals(listOf(tools.take(3), tools.drop(3)), groups(5).map { it.tools })
+        assertEquals(first.key, groups(5).first().key)
+    }
+
+    @Test fun interruptedOrUnfinishedWorkDoesNotAutoClose() {
+        val turn = conversation(false).turns.single()
+        val waiting = turn.copy(outcome = io.github.jackwener.dsh.core.session.TurnOutcome("pending_work", 1))
+        for (t in listOf(waiting, turn.copy(blocks = turn.blocks.dropLast(1)), turn.copy(status = TurnStatus.Stopped))) {
+            assertTrue(header(conversationRows(Conversation(listOf(t)), emptyMap())).expanded)
+        }
     }
 
     @Test fun editsAndWritesFoldUntilNarrationFailureOrAnActiveCall() {
@@ -186,7 +223,7 @@ class ConversationRowsTest {
         assertEquals(listOf(failure, active), rows.filterIsInstance<ConversationRow.Step>().filterNot { it.grouped }.map { it.block })
     }
 
-    @Test fun firstReplyFoldsTheProcessAndHonorsManualChoiceThroughSettlement() {
+    @Test fun previewStaysOpenAndHonorsManualChoiceThroughSettlement() {
         val turn = conversation(true).turns.single().copy(blocks = listOf(Block.Text("note", "进度", false), tool(1)))
         val preview = AssistantReplyPreview("a", 1, 2, publicSummary = "摘要")
         val base = Conversation(listOf(turn))
@@ -199,8 +236,9 @@ class ConversationRowsTest {
             Block.Reasoning("summary", "摘要") + Block.Text("final", "正文", false))))
         for (conv in listOf(live, done)) {
             val automatic = cache.project(conv, emptyMap())
-            assertFalse(header(automatic).expanded)
-            assertEquals(listOf("正文"), automatic.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+            assertEquals(conv == live, header(automatic).expanded)
+            assertEquals(if (conv == live) listOf("进度", "正文") else listOf("正文"),
+                automatic.filterIsInstance<ConversationRow.Text>().map { it.block.text })
             val folded = cache.project(conv, mapOf(processExpansionKey(turn) to false))
             assertFalse(header(folded).expanded)
             assertEquals(listOf("正文"), folded.filterIsInstance<ConversationRow.Text>().map { it.block.text })
@@ -401,7 +439,7 @@ class ConversationRowsTest {
             assertEquals(before.key, message.key)
             assertFalse(message.isReply)
             val withAnswer = rows(working + Block.Text("answer", "Done", false), open)
-            assertEquals(if (open) listOf("Checking files", "Done") else listOf("Done"),
+            assertEquals(listOf("Checking files", "Done"),
                 withAnswer.filterIsInstance<ConversationRow.Text>().map { it.block.text })
             assertFalse(withAnswer.any { it is ConversationRow.ReplyDivider })
             assertEquals("Done", reply(withAnswer).block.text)
@@ -447,7 +485,7 @@ class ConversationRowsTest {
         assertEquals(tools, calls.filterIsInstance<ConversationRow.Step>().map { it.block })
     }
 
-    @Test fun rapidCompletionsKeepTheSameRowsAndReleaseOneCountWithTheReply() {
+    @Test fun rapidCompletionsKeepProgressAndRunningToolsVisible() {
         val turn = conversation(true).turns.single()
         fun rows(blocks: List<Block>, expansion: Map<String, Boolean> = emptyMap()) =
             conversationRows(Conversation(listOf(turn.copy(blocks = blocks))), expansion)
@@ -462,13 +500,13 @@ class ConversationRowsTest {
         val reply = Block.Text("body", "正文", false, streaming = true)
         val show = mapOf(processExpansionKey(turn) to true)
         assertTrue(header(rows(tools.take(3) + tools.last().copy(state = ToolState.Running) + reply)).expanded)
-        assertFalse(header(rows(tools + reply)).expanded)
+        assertTrue(header(rows(tools + reply)).expanded)
         for (count in 3..4) {
             val projected = rows(tools.take(count) + tools.drop(count).map { it.copy(state = ToolState.Running) } + reply, show)
             val staged = projected.stageToolBatch(projected.joiningTools() - settled)
             assertEquals(2, staged.filterIsInstance<ConversationRow.Group>().single().tools.size)
             assertEquals(before.filterIsInstance<ConversationRow.Step>().map { it.key }, staged.filterIsInstance<ConversationRow.Step>().map { it.key })
-            assertFalse(staged.any { it is ConversationRow.Text })
+            assertEquals(reply, staged.filterIsInstance<ConversationRow.Text>().single().block)
         }
         val after = rows(tools + reply, show).stageToolBatch(emptySet())
         assertEquals(tools, after.filterIsInstance<ConversationRow.Group>().single().tools)
@@ -629,7 +667,7 @@ class ConversationRowsTest {
         val step = before.filterIsInstance<ConversationRow.Step>().single()
         assertTrue(step.live)
         val answer = Block.Text("answer", "reply", false)
-        assertFalse(header(rows(thought, answer)).expanded)
+        assertTrue(header(rows(thought, answer)).expanded)
         val during = conversationRows(Conversation(listOf(turn.copy(blocks = listOf(thought, answer)))),
             mapOf(processExpansionKey(turn) to true))
         assertTrue(header(during).expanded)
