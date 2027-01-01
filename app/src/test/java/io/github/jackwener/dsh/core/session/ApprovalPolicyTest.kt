@@ -3,24 +3,24 @@ package io.github.jackwener.dsh.core.session
 import io.github.jackwener.dsh.core.model.PermissionPreset.*
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.PUBLIC_FEEDBACK_TOOL
-import io.github.jackwener.dsh.core.engine.RpcJson
-import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class ApprovalPolicyTest {
+    private fun message(seq: Long, text: String, kind: String = "user") = LoggedEvent(seq, "user/message", seq,
+        requireNotNull(parseArgs("""{"source":{"kind":"$kind"},"content":[{"type":"text","text":"$text"}]}""")))
+
     @Test fun notebookPromptSkipsAnInternalContinuationAfterTheUserMessage() {
-        fun event(seq: Long, text: String) = LoggedEvent(seq, "user/message", seq, RpcJson.parseToJsonElement(
-            "{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"$text\"}]}"
-        ) as JsonObject)
-        assertEquals("打开微信", listOf(event(1, "打开微信"), event(2, "[DSH] 继续任务")).notebookPromptText())
+        val history = listOf(message(1, "打开微信"), message(2, "查看表情"))
+        assertEquals("查看表情", history.notebookPromptText())
+        val resumed = history + message(3, "[DSH] 继续任务") + message(4, "[DSH] 恢复任务")
+        assertEquals("查看表情", resumed.notebookPromptText())
+        assertEquals("停止", (resumed + message(5, "停止")).notebookPromptText())
     }
 
     @Test fun notebookPromptDoesNotTreatAnInternalOnlyHistoryAsUserWork() {
-        val event = LoggedEvent(1, "user/message", 1, RpcJson.parseToJsonElement(
-            "{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"[DSH] 继续任务\"}]}"
-        ) as JsonObject)
-        assertNull(listOf(event).notebookPromptText())
+        val events = listOf(message(1, "自动任务", "system"), message(2, "[DSH] 继续任务"))
+        assertNull(events.notebookPromptText())
     }
 
     @Test fun extensionChangesArePerActionAndRemovalAlwaysAsks() {

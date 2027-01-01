@@ -41,10 +41,10 @@ internal fun SessionLive.approvalTurn(): Long? = if (!running) null else
     events.lastOrNull { it.type == "turn/start" || it.type == "turn/end" }?.takeIf { it.type == "turn/start" }?.seq
 
 /** The app may append an internal continuation prompt after the user's last message. */
-internal fun List<LoggedEvent>.notebookPromptText(): String? = lastOrNull {
-    it.type == "user/message" && it.data.o("source")?.s("kind") == "user" &&
-        !textOf(it.data["content"]).startsWith(APP_PROMPT_PREFIX)
-}?.let { textOf(it.data["content"]) }
+internal fun List<LoggedEvent>.notebookPromptText(): String? = asReversed().firstNotNullOfOrNull { event ->
+    if (event.type != "user/message" || event.data.o("source")?.s("kind") != "user") return@firstNotNullOfOrNull null
+    textOf(event.data["content"]).takeUnless { it.startsWith(APP_PROMPT_PREFIX) }
+}
 
 // Only the actual call arguments can group ordinary gestures on the same display.
 internal fun turnApprovalScope(tool: String, arguments: String?): String? {
