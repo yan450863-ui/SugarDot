@@ -43,6 +43,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.feature.conversation.DraftImageThumbnail
 import io.github.jackwener.dsh.feature.conversation.modelLabel
 
