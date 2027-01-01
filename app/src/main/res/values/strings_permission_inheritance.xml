@@ -21,6 +21,7 @@
     <string name="tool_view_image">查看图像</string>
     <string name="process_image_count">图像</string>
     <string name="searches_run">已搜索 %1$d 次</string>
+    <string name="web_searches_run">已搜索网页 %1$d 次</string>
     <string name="commands_ran">已运行 %1$d 条命令</string>
     <string name="commands_running">正在执行 %1$d 条命令</string>
     <string name="process_command_count">命令</string>
