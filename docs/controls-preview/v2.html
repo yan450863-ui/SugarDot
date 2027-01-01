@@ -9,7 +9,7 @@
 :root {
   color-scheme:light;
   --bg:#eff3f9; --panel:#fff; --ink:#192333; --icon:#56647c; --dim:#68768c;
-  --line:#e9edf3; --track:#edf1f6; --tile:#fff; --edge:#adb9c9; --off:#8392a7;
+  --line:#e9edf3; --track:#edf1f6; --tile:#fff; --edge:#adb9c9; --off:#ccd5e2;
   --primary:#2865dd; --blue:#2d6bea; --sun:#d78206; --moon:#7a87ff;
   --bubble:#1a2437; --label:#fff; --shadow:#2b416f12; --speed:1;
   --sky:#91c9fb; --haze:#ffeed3; --distant:#accdf1; --ridge:#76aae3;
@@ -19,7 +19,7 @@
 :root.dark {
   color-scheme:dark;
   --bg:#10151f; --panel:#1c2431; --ink:#edf3ff; --icon:#b2bfd6; --dim:#a1afc7;
-  --line:#2c3546; --track:#111925; --tile:#344156; --edge:#708198; --off:#92a2ba;
+  --line:#2c3546; --track:#111925; --tile:#344156; --edge:#708198; --off:#49576e;
   --primary:#9abcff; --blue:#5287f8; --moon:#c9c8ff;
   --bubble:#edf2ff; --label:#121c31; --shadow:#0003;
   --sky:#17295c; --haze:#a39bdb; --distant:#6b79b7; --ridge:#45579a;
@@ -91,14 +91,13 @@ nav button:active { transform:scale(.86) }
 .sun line, .moon .star { transform-box:fill-box; transform-origin:center; transition:opacity .2s }
 [aria-checked=false] .sun line { opacity:.66 }
 [aria-checked=false] .moon .star { opacity:0 }
-.level rect { fill:currentColor; stroke:none; transform-box:fill-box; transform-origin:center bottom }
-.level .empty { opacity:.23 }
-.switch { width:52px; height:32px; flex:none; border-radius:24px;
-  background:color-mix(in srgb,var(--blue) calc(var(--p)*100%),var(--track));
-  box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--blue) calc(var(--p)*100%),var(--edge)) }
+.switch { --travel:20px; width:calc(32px + var(--travel)); height:32px; flex:none; border-radius:24px;
+  background:color-mix(in srgb,var(--blue) calc(var(--p)*100%),var(--off));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) calc(var(--p)*100%),var(--edge)) }
 .switch:after { content:""; position:absolute; inset:-9px -5px }
-.knob { top:50%; display:grid; place-items:center; border-radius:50%;
-  background:color-mix(in srgb,white calc(var(--p)*100%),var(--off)) }
+.knob { top:4px; left:4px; width:24px; height:24px; display:grid; place-items:center;
+  border-radius:50%; background:white; box-shadow:0 1px 3px #142d522b;
+  transform:translateX(calc(var(--p) * var(--travel))) }
 .knob svg { width:17px; height:17px; color:#2461d6; stroke-width:3.1; opacity:0;
   stroke-dasharray:1; stroke-dashoffset:1; transition:opacity .1s,stroke-dashoffset .15s }
 [aria-checked=true] .knob svg { opacity:1; stroke-dashoffset:0;
@@ -216,7 +215,6 @@ let speed = 1, dismiss;
 const icons = {
   palette:'<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1.3 1.3-2.3l-.7-1.2c-.7-1.3.1-2.8 1.6-2.8H17c2.7 0 4-1.6 4-4C21 6.6 17 3 12 3Z"/><path stroke-width="2.8" d="M7.1 12h.1m1.5-3.9h.1m4-1.1h.1m3.6 2.7h.1"/>',
   send:'<path d="m4 4 16.4 7.2a.9.9 0 0 1 0 1.6L4 20q-1 .3-.7-.8L5 12 3.3 4.8Q3 3.7 4 4ZM5 12h8"/>',
-  bulb:'<path d="M9 17c0-3-4-3.9-4-8a7 7 0 0 1 14 0c0 4.1-4 5-4 8ZM10 21h4M12 17v-6m-2.5-2L12 11l2.5-2"/>',
   bell:'<path d="M6 9a6 6 0 0 1 12 0c0 5 2 5 2 7q0 1-1.5 1h-13Q4 17 4 16c0-2 2-2 2-7ZM10 20q2 2 4 0"/>',
   phone:'<rect x="7" y="3" width="10" height="18" rx="2.7"/><path d="M3 8v8m18-8v8m-10 1.5h2"/>',
   check:'<path pathLength="1" d="m5 12 4.5 4.5L19 7"/>',
@@ -228,11 +226,7 @@ const icons = {
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>'
 };
 function icon(name) {
-  const level = typeof name === 'number';
-  const shape = level ? [0,1,2].map(i =>
-    '<rect class="'+(i < name ? 'bar':'empty')+'" x="'+(3+i*7)+'" y="'+(14-i*5)+
-    '" width="4" height="'+(6+i*5)+'" rx="2"/>').join('') : icons[name];
-  return '<svg class="'+(level?'level':name)+'" viewBox="0 0 24 24" aria-hidden="true">'+shape+'</svg>';
+  return '<svg class="'+name+'" viewBox="0 0 24 24" aria-hidden="true">'+icons[name]+'</svg>';
 }
 function animate(el, frames, duration, delay=0) {
   if (reduced.matches) return;
@@ -241,14 +235,16 @@ function animate(el, frames, duration, delay=0) {
 }
 function highlight(svg) {
   const pop = { transform:['scale(.62)','scale(1.13)','scale(1)'] };
-  if (svg.matches('.bell,.phone')) {
+  if (svg.matches('.phone')) {
+    animate(svg,{transform:['translateX(0)','translateX(-1px)','translateX(1px)','translateX(0)']},210);
+  } else if (svg.matches('.bell')) {
     animate(svg,{transform:['rotate(0)','rotate(-14deg)','rotate(12deg)','rotate(-7deg)','rotate(0)']},350);
   } else {
     if (svg.matches('.sun,.moon')) {
       animate(svg,{transform:['scale(.76)','scale(1.12)','scale(1)'],
         filter:['drop-shadow(0 0 0 transparent)','drop-shadow(0 0 4px currentColor)','drop-shadow(0 0 0 transparent)']},490);
     } else animate(svg,pop,310);
-    svg.querySelectorAll('line,.star,.bar').forEach((part,i) => {
+    svg.querySelectorAll('line,.star').forEach((part,i) => {
       animate(part,{opacity:[.1,1,1],transform:['scale(.1)','scale(1.4)','scale(1)']},280,65+i*33);
     });
     svg.querySelectorAll('.queue path,.interrupt path:last-child').forEach((part,i) => {
@@ -267,7 +263,6 @@ function toast(symbol, message) {
 const controls = [
   {id:'theme', label:'外观', symbol:'palette', initial:0, choices:[['sun','浅色模式'],['moon','深色模式']]},
   {id:'reply', label:'回复方式', symbol:'send', initial:0, text:true, choices:[['queue','排队'],['interrupt','插话']]},
-  {id:'depth', label:'思考深度', symbol:'bulb', initial:1, choices:[[1,'低'],[2,'中'],[3,'高']]},
   {id:'notify', label:'完成提醒', symbol:'bell', initial:1},
   {id:'haptic', label:'触感反馈', symbol:'phone', initial:0}
 ];
@@ -290,15 +285,11 @@ function createControl({id,label,symbol,initial,choices,text}) {
   const step = () => (el.clientWidth - 2*pad) / count;
   let value = initial, position = value, frame, down;
 
-  // D 的白块沿轨道拉伸，C 的圆钮从 16px 放大到 24px。
+  // 分段保留轻弹拉伸，开关圆钮只平移。
   function paint(x, pulse=0) {
     position = x;
     if (isSwitch) {
-      const p = clamp(x), size = down && !reduced.matches ? 28 : 16 + 8*p;
-      const edge = (el.clientHeight-size)/2;
-      el.style.setProperty('--p',p);
-      marker.style.width = marker.style.height = size+'px';
-      marker.style.transform = 'translate('+(edge+p*(el.clientWidth-el.clientHeight))+'px,-50%)';
+      el.style.setProperty('--p',clamp(x));
     } else {
       const scale = down && !reduced.matches ? .975 : 1;
       const width = step()*scale + pulse*9;
@@ -315,7 +306,7 @@ function createControl({id,label,symbol,initial,choices,text}) {
     function tick(now) {
       const t = clamp((now-t0)/ms);
       if (t===1) return paint(value);
-      const ease = isSwitch ? 1-(1-t)**3 : 1-Math.exp(-7*t)*(Math.cos(7*t)+Math.sin(7*t));
+      const ease = isSwitch ? t*t*(3-2*t) : 1-Math.exp(-7*t)*(Math.cos(7*t)+Math.sin(7*t));
       paint(start+delta*ease, Math.sin(Math.PI*clamp(ease))*clamp(Math.abs(delta)));
       frame = requestAnimationFrame(tick);
     }
@@ -349,7 +340,7 @@ function createControl({id,label,symbol,initial,choices,text}) {
     } else {
       const [key,name] = choices[value];
       highlight(options[value].querySelector('svg'));
-      toast(key,id==='depth' ? label+' · '+name : name);
+      toast(key,name);
     }
   }
   function point(e) {
