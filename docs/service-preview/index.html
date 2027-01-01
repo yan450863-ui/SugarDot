@@ -101,7 +101,8 @@ input::placeholder{color:var(--dim)}
 .cap{width:32px;height:42px;color:var(--primary);border-radius:10px}
 .cap:first-child{color:var(--good)}
 .cap:last-child{color:var(--sun)}
-.cap.no{color:var(--edge)}
+.cap.no{position:relative;color:var(--edge)}
+.cap.no::after{content:"";position:absolute;width:21px;height:2px;border-radius:2px;background:var(--dim);box-shadow:0 0 0 1px var(--panel);transform:rotate(-45deg)}
 .cap .ico{width:18px;height:18px}
 .subhead{margin-bottom:22px}
 .subhead h2{font-size:20px}
@@ -156,7 +157,6 @@ label.field{display:block;text-align:left;font-size:14px;margin-top:18px;color:v
 .group .count{margin-left:6px;font-weight:400;color:var(--dim)}
 .hero .back{margin-left:-10px}
 .line .flat{margin-right:-7px}
-.model .cap.no{opacity:.8}
 .hero .logo,.vendor .logo{overflow:hidden}
 #theme [aria-pressed=true] .sun circle,#theme [aria-pressed=true] .moon path:first-child{fill:currentColor}
 @keyframes enter{from{opacity:.5;transform:translateX(7px)}}
@@ -210,7 +210,9 @@ dialog .notice{margin:12px 0}dialog h2{margin-bottom:14px}dialog .bodyText{font-
 .m-firms button:focus-visible{outline-offset:-3px;outline-color:currentColor}
 @media(max-width:375px){.m-firms{gap:4px}.m-firms .flat{padding:0 8px;gap:3px}}
 #m-list .modelname{justify-content:center;overflow-wrap:anywhere;padding-block:11px}
-#m-list .modelname b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.m-title{max-width:100%;gap:6px}
+.m-free{flex:none;color:var(--good);border:1px solid currentColor;border-radius:4px;font-size:10.5px;font-weight:500;line-height:15px;padding:0 4px}
+#m-list .modelname b{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #m-list .modelname small{font-size:12px}
 #m-list{container-type:inline-size}
 #m-list .model .icon{margin:0;min-width:40px;flex:none}
@@ -374,7 +376,7 @@ function updateSwitch(button,on){button.setAttribute('aria-checked',on);toast(on
 const marks=['deepseek-color','xhyapi','openai','claude-color','gemini-color','grok','openrouter','kimi','zhipu-color','qwen-color','doubao-color','minimax-color','siliconcloud-color','stepfun-color','opencode'];
 const esc=escapeHTML, copy=structuredClone, $all=q=>[...document.querySelectorAll(q)];
 const model=(name,abilities='010',on=true,context='128K')=>({name,abilities,on,context});
-const catalog={deepseek:[model('deepseek-chat'),model('deepseek-reasoner','011'),model('deepseek-v4-flash','111',false,'1M'),model('deepseek-v4-pro','111',false,'1M')],qwen:[model('qwen3.8-max','111',true,'1M'),model('qwen-plus','011'),model('qwen-vl-max','110',true),model('qwen-turbo','010',false),{...model('qwen-image','000',false),image:true},{...model('wan2.1-t2v','000',false),video:true},model('deepseek-v3','010',false),model('qwen-long','010',false,'1M')]};
+const catalog={deepseek:[model('deepseek-chat'),model('deepseek-reasoner','011'),model('deepseek-v4-flash','111',false,'1M'),model('deepseek-v4-pro','111',false,'1M')],qwen:[model('qwen3.8-max','111',true,'1M'),{...model('qwen3-8b','011'),pricing:{prompt:'0',completion:'0'}},model('qwen-plus','011'),model('qwen-vl-max','110',true),model('qwen-turbo','010',false),{...model('qwen-image','000',false),image:true},{...model('wan2.1-t2v','000',false),video:true},model('deepseek-v3','010',false),model('qwen-long','010',false,'1M')]};
 const host=url=>URL.canParse(url)?new URL(url).hostname:'';
 const origin=url=>URL.canParse(url)?new URL(url).origin:'';
 function provider(i){
@@ -384,7 +386,7 @@ function provider(i){
 }
 const list=[2,0,9].map((presetIndex,id)=>{
  const v=provider(presetIndex); v.id=id; v.protocol=v.auto=1; v.addresses={1:v.url};
- v.models=copy(catalog[v.brand]?.slice(0,id===2?7:3)||v.models);v.ms=id===0?182:0;
+ v.models=copy(catalog[v.brand]?.slice(0,id===2?8:3)||v.models);v.ms=id===0?182:0;
  if(id===0){v.name='ChatGPT';v.official=true;v.users=['lin@example.com'];v.models[0].on=true;}
  if(id===1){v.official=true;v.users=[];}
  if(id===2)v.key='demo-qwen-3912';
@@ -747,6 +749,14 @@ function mVisible(){
   return p.models.map((m,i)=>({m,i})).filter(({m})=>m.name.toLowerCase().includes(q) &&
     (mCompany===null || mCompanyOf(m.name)===mCompany)).map(row=>({...row,kinds:mKinds(row.m)})).filter(({m,kinds})=>!mFilter||[true,m.on,!m.on,m.missing||p.results?.some(r=>r.msg&&r.name.endsWith(m.name)),...['vision','tools','image','video','search'].map(k=>kinds.has(k))][mFilter]);
 }
+function mIsFree({name,free,pricing}){
+  if (typeof free==='boolean') return free;
+  if (pricing) {
+    const {prompt=pricing.input,completion=pricing.output,request=0}=pricing;
+    return [prompt,completion,request].every(price=>/^0(?:\.0+)?$/.test(price));
+  }
+  return /[:-]free$|^openrouter\/free$/i.test(name);
+}
 function mRow({m,i,kinds}){
   const chat = kinds.has('chat'), details = [];
   if (chat) details.push(mTokens(mWindow(m) ?? m.detectedContextWindow ?? mDefault(m.name)));
@@ -754,10 +764,11 @@ function mRow({m,i,kinds}){
   if (p.results?.some(r=>r.msg&&r.name.endsWith(m.name))) details.push('异常');
   if (m.manual) details.push('手动添加');
   if (m.missing) details.push('未列出');
-  const text = '<span class="modelname grow"><b>'+escapeHTML(m.name)+'</b><small>'+details.join(' · ')+'</small></span>';
+  const badge = mIsFree(m) ? '<span class="m-free">免费</span>' : '';
+  const text = '<span class="modelname grow"><span class="m-title flex"><b>'+escapeHTML(m.name)+'</b>'+badge+'</span><small>'+details.join(' · ')+'</small></span>';
   const bar = abilities({...m,abilities:(kinds.has('vision')?'1':'0')+m.abilities.slice(1)},i);
   return '<div class="line model"><div class="m-info flex grow">'+
-    (chat ? '<button class="grow flex m-edit" data-act="m-edit:'+i+'">'+text+icon('right')+'</button>' : text)+bar+'</div>'+
+    (chat ? '<button class="grow flex m-edit" data-act="m-edit:'+i+'">'+text+'</button>' : text)+bar+'</div>'+
     (m.manual || m.missing ? btn('m-delete:'+i,'删除 · '+m.name,'trash','icon danger') : '')+toggle('m-toggle:'+i,m.name,m.on)+'</div>';
 }
 function mList(rows){
@@ -977,7 +988,11 @@ function fetchModels(){
   const fetched=catalog[p.brand]||(ids.length?ids.map(name=>model(name,mGuessVision(name)?'111':'011')):demos);
   const enableAll=!!(p.scanned&&!p.models.length);
   for(const m of p.models)if(!m.manual&&!m.imageOnly)m.missing=!fetched.some(n=>n.name===m.name);
-  for(const m of fetched)if(!p.models.some(n=>n.name===m.name))p.models.push({...m,on:enableAll});
+  for(const m of fetched){
+   const existing=p.models.find(n=>n.name===m.name);
+   if(existing){existing.free=m.free;existing.pricing=m.pricing}
+   else p.models.push({...m,on:enableAll});
+  }
   render();toast('已获取 '+fetched.length+' 个模型');
  },600);
 }
