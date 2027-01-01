@@ -24,7 +24,7 @@
   #sky{width:100%;height:100%}
   .candy{position:absolute;z-index:2;left:50%;top:var(--hub-y);width:clamp(76px,22%,98px);transform:translate(-50%,-50%);border-radius:26px}
   .candy svg{display:block;width:100%;overflow:visible;filter:drop-shadow(0 9px 12px #4d80d93d)}
-  .greeting h1{margin:0;font-size:clamp(24px,7vw,30px);line-height:1.29;letter-spacing:-.035em;font-weight:730}
+  .greeting h1{margin:0 auto;width:90%;height:1.32em;display:flex;align-items:flex-end;justify-content:center;line-height:1.32;letter-spacing:-.035em;font-weight:730;text-wrap:balance;line-break:strict}
   .composer{left:13px;right:13px;bottom:max(18px,calc(env(safe-area-inset-bottom) + 9px));display:flex;align-items:center;padding:5px 6px;gap:2px;box-shadow:0 5px 16px #2a477319}
   .composer:focus-within{border-color:#86b3f2}
   .composer input{min-width:0;flex:1;border:0;outline:0;background:none;padding:0 4px;font-size:16px}
@@ -46,7 +46,7 @@
   .dusk{background:radial-gradient(ellipse at 24% 58%,#ffe6ce,transparent 70%),linear-gradient(175deg,#ccceff,#fad6e3 54%,#fcebe8);color:#b95fad}
   .night{background:radial-gradient(ellipse at 50% 44%,#253f79,transparent 53%),linear-gradient(156deg,#0f1937,#182a53 60%,#111b3d);color:#819bff}
   #launch{background:radial-gradient(circle at 50% 49%,#255dc7,#102964 69%,#0a1e52);opacity:0}
-  .surface{touch-action:none;overflow:hidden}
+  .surface{touch-action:none;overflow:hidden;container-type:inline-size}
   #sky{pointer-events:none}
   .top>*,.composer>span{display:grid;place-items:center;width:44px;height:44px}
   .top .pill{display:flex;width:65%;height:42px;gap:17px;padding:0 14px}
@@ -56,7 +56,7 @@
   #send:disabled{background:#e3eaf5;color:#536581;cursor:default}
   .handle{position:absolute;bottom:8px;left:36%;height:4px;width:28%;border-radius:5px;background:currentColor;opacity:.68}
   .greeting{top:66%;left:0;width:100%;text-align:center;pointer-events:none}
-  .greeting h1{font-size:clamp(24px,3.65dvh,31px)}
+  .greeting h1{font-size:clamp(21px,min(3.65dvh,calc(90cqi / var(--chars,10))),31px)}
   #recent{display:inline-flex;max-width:88%;align-items:center;gap:10px;pointer-events:auto;border-radius:17px;min-height:46px;margin-top:clamp(12px,2.1dvh,20px);font-size:14px;padding:0 14px;transition:opacity .26s,transform .3s,background .45s}
   #recent span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
   #recent svg{width:16px;height:16px;flex:none}
@@ -95,7 +95,8 @@
   .actions svg{width:19px}
   .actions #simulate{color:white;background:var(--blue);border-color:transparent;box-shadow:0 5px 14px #306cf52b}
   @media(hover:hover){.actions button:hover,.modes button:hover{transform:translateY(-2px)}#recent:hover{transform:translateY(-2px)}}
-  button:active{scale:.97}
+  button:not(.candy):active{scale:.97}
+  .candy{will-change:transform}
   @media(max-width:825px){
     .layout{flex-direction:column;padding:10px 0 14px;gap:14px}
     .device{border-radius:36px;padding:4px}
@@ -146,7 +147,7 @@
         <g fill="#fff"><ellipse cx="120" cy="64" rx="12" ry="5" transform="rotate(-50 120 64)" opacity=".9"/><ellipse cx="44" cy="190" rx="9" ry="4" transform="rotate(-60 44 190)" opacity=".75"/><ellipse cx="214" cy="188" rx="8" ry="3.5" transform="rotate(60 214 188)" opacity=".6"/></g>
       </svg>
     </button>
-      <div class="greeting"><h1 id="hello">下午好呀</h1>
+      <div class="greeting"><h1 id="hello"></h1>
         <button id="recent"><svg aria-hidden="true"><use href="#task"/></svg><span>继续上次 · 整理旅行照片</span><svg class="control-icon" aria-hidden="true"><path d="m9 5 7 7-7 7" transform="scale(.66)"/></svg></button>
       </div>
     </div>
@@ -222,15 +223,27 @@ const smooth = v => (v = clamp(v), v*v*(3-2*v));
 const tau = Math.PI*2, random = Math.random;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const periods = [
-  ['07:26', ['早安','早上好','早呀','早上好呀'], ['#ea9b4b','#e88b78','#b493ca']],
-  ['14:36', ['下午好呀','午安','下午好','嗨，下午好'], ['#4799ed','#8f72e8','#27abb6']],
-  ['18:42', ['傍晚好','晚上好','今天辛苦啦','晚上好呀'], ['#c97489','#9371da','#ed9563']],
-  ['23:08', ['晚上好','夜深了','嗨，还醒着呀','晚安'], ['#84c9ff','#c2b4ff','#75ecf9']]
+  {time:'07:26', colors:['#ea9b4b','#e88b78','#b493ca'],
+    fresh:['早安呀，我是糖点','早上好，认识你真开心','早呀，今天想做点什么？'],
+    resume:['早安，昨晚睡得好吗？','早呀，又见到你啦','早安，咱们接着聊吗？','早上好，今天也一起吧'],
+    back:['回来啦，早饭吃了吗？','早呀，还有什么想聊的？','又见面啦，早上好呀']},
+  {time:'14:36', colors:['#4799ed','#8f72e8','#27abb6'],
+    fresh:['下午好呀，我是糖点','嗨，今天想聊点什么？','下午好，很高兴见到你'],
+    resume:['下午好，又见到你啦','嗨，要接着上次聊吗？','下午好，今天过得怎么样？','下午好呀，忙得怎么样？'],
+    back:['回来啦，还想聊点什么？','嗨，有什么新点子吗？','又见面啦，聊点别的？']},
+  {time:'18:42', colors:['#c97489','#9371da','#ed9563'],
+    fresh:['晚上好呀，我是糖点','嗨，今晚想聊些什么？','晚上好，很高兴认识你'],
+    resume:['晚上好，今天辛苦啦','嗨，今晚还想接着聊吗？','晚上好，欢迎回来呀','晚上好，晚饭吃了吗？'],
+    back:['回来啦，今晚过得怎样？','嗨，还有什么想聊的？','又见面啦，今晚聊点啥？']},
+  {time:'23:08', colors:['#84c9ff','#c2b4ff','#75ecf9'],
+    fresh:['嗨，今晚我陪你聊聊','晚上好，我是糖点呀','嗨，睡前想聊点什么？'],
+    resume:['夜深了，又见到你啦','嗨，今晚咱们接着聊？','夜深了，陪你聊一会儿？','晚上好，今天还顺利吗？'],
+    back:['回来啦，我还在这儿呢','嗨，还想再聊一会儿？','又见面啦，睡前聊聊？']}
 ];
 let period = 1, chat = false, started = 0, motion = 'start';
 let previous = {title:'整理旅行照片', hasReply:true, lines:['帮我把这次旅行的照片整理一下。','可以按拍摄日期分组，每天再按地点整理。']};
 let width, height, cx, cy, radius, lastFrame = 0;
-const hand = {x:0,y:0,dx:0,dy:0,vx:0,vy:0,active:false};
+const hand = {x:0,y:0,focusX:0,focusY:0,weight:0,dx:0,dy:0,vx:0,vy:0,active:false};
 const dots = Array.from({length:86},(_,i)=>({
   x:(random()-.5)*.96, y:(random()-.5)*.76, phase:random()*tau,
   size:.55 + random()*1.35, speed:.45+random(), color:i%3, gleam:i%7===0
@@ -249,10 +262,13 @@ function animate(el,frames,ms,delay=0){
   el.getAnimations().forEach(a=>a.cancel());
   if(!reduced.matches) el.animate(frames,{duration:ms,delay,fill:'backwards',easing:'cubic-bezier(.22,.76,.28,1)'});
 }
-function greet(initial=false){
-  const pool = periods[period][1];
-  const options = pool.filter(x=>x!==hello.textContent);
-  hello.textContent = initial ? pool[0] : options[Math.floor(random()*options.length)];
+function greet(){
+  const state = !historyToggle.checked ? 'fresh' : motion==='return' ? 'back' : 'resume';
+  const options = periods[period][state].filter(line=>line!==hello.textContent);
+  const line = options[Math.floor(random()*options.length)];
+  hello.textContent = line;
+  hello.style.setProperty('--chars',line.length);
+  if(lastFrame) animate(hello,[{opacity:.15,transform:'translateY(4px)'},{opacity:1,transform:'none'}],320);
 }
 const modes = document.querySelectorAll('.modes button');
 function selectPeriod(index){
@@ -260,9 +276,8 @@ function selectPeriod(index){
   modes.forEach((button,i)=>button.setAttribute('aria-pressed',i===index));
   document.querySelectorAll('.land').forEach((layer,i)=>layer.classList.toggle('active',i===index));
   phone.classList.toggle('dark',index===3);
-  $('#clock').textContent = periods[index][0];
-  greet(true);
-  if(!chat) animate(hello,[{opacity:.1,transform:'translateY(6px)'},{opacity:1,transform:'none'}],380);
+  $('#clock').textContent = periods[index].time;
+  if(!chat && lastFrame) greet();
 }
 modes.forEach((button,i)=>button.onclick=()=>selectPeriod(i));
 function updateRecent(){
@@ -273,10 +288,14 @@ function updateRecent(){
   $('#last span').textContent = previous.title;
   $('#recent span').textContent = '继续上次 · '+previous.title;
 }
-historyToggle.onchange=updateRecent;
+historyToggle.onchange=()=>{
+  updateRecent();
+  if(!chat) greet();
+};
 function changeView(next){
   motion=next; started=performance.now(); chat=next==='exit';
-  hand.active=false; bursts.length=0; sheet.hidden=true;
+  hand.active=false; sheet.hidden=true;
+  if(!chat) bursts.length=0;
   stage.inert=chat; messages.hidden=!chat;
   $('#nav use').setAttribute('href',chat?'#back':'#menu');
   $('#nav').setAttribute('aria-label',chat?'返回首页':'最近对话');
@@ -294,7 +313,7 @@ function changeView(next){
   if(chat){
     animate(group,[{opacity:1},{opacity:0,transform:'translateY(-18px)'}],240);
   }else{
-    if(lastFrame) greet();
+    greet();
     updateRecent();
     animate(group,show,490,launch?690:235);
     if(historyToggle.checked) animate(recent,show,460,launch?850:345);
@@ -331,29 +350,44 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('.sheet,#nav'))
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!sheet.hidden) sheet.hidden=true;else if(chat) changeView('return')}});
 
 const bursts=[];
-let touchStart, tapTime=-999, combo=0;
+let downX, downY, dragged=false, tapTime=-999, combo=0;
 function track(e){
+  if(!e.isPrimary) return;
   const box=stage.getBoundingClientRect();
-  hand.x=e.clientX-box.left; hand.y=e.clientY-box.top; hand.active=true;
+  hand.x=e.clientX-box.left; hand.y=e.clientY-box.top;
+  if(!hand.weight){hand.focusX=hand.x;hand.focusY=hand.y}
+  hand.active=true;
+  if(e.buttons && Math.hypot(e.clientX-downX,e.clientY-downY)>10) dragged=true;
 }
+stage.onpointerdown=e=>{
+  if(!e.isPrimary) return;
+  downX=e.clientX;downY=e.clientY;dragged=false;
+  if(e.pointerType!=='mouse') e.target.setPointerCapture(e.pointerId);
+  track(e);
+};
 stage.onpointermove=track;
-stage.onpointerdown=e=>{touchStart=[e.clientX,e.clientY];track(e)};
-stage.onpointerup=stage.onpointerleave=stage.onpointercancel=()=>hand.active=false;
-candy.onclick=e=>{
-  if(e.detail && touchStart && Math.hypot(e.clientX-touchStart[0],e.clientY-touchStart[1])>10) return;
+stage.onpointerup=stage.onpointerleave=stage.onpointercancel=e=>{if(e.isPrimary) hand.active=false};
+stage.addEventListener('click',e=>{if(e.detail && dragged) e.stopPropagation()},true);
+candy.onclick=()=>{
+  if(reduced.matches) return;
   const now=performance.now(); combo=now-tapTime<490?combo+1:1; tapTime=now;
-  const big=combo>=3; if(big) combo=0;
+  const big=combo===3; if(big) combo=0;
   bursts.push({start:now,big,x:cx+hand.dx,y:cy+hand.dy});
-  animate(candy.firstElementChild,big?[{transform:'rotate(0deg)'},{transform:'rotate(360deg)'}]:[
-    {transform:'scale(1)'},{transform:'translateY(-14px) scale(1.09) rotate(-7deg)'},
-    {transform:'translateY(2px) scale(.98) rotate(3deg)'},{transform:'none'}],big?660:520);
 };
 function spring(dt){
-  for(const [axis,center] of [['x',cx],['y',cy]]){
-    const target=hand.active&&!reduced.matches?Math.tanh((hand[axis]-center)/130)*17:0;
-    const d='d'+axis, v='v'+axis;
-    hand[v] += ((target-hand[d])*156-hand[v]*19)*dt;
-    hand[d] += hand[v]*dt;
+  const follow=1-Math.exp(-dt*18);
+  hand.focusX+=(hand.x-hand.focusX)*follow;
+  hand.focusY+=(hand.y-hand.focusY)*follow;
+  hand.weight+=((hand.active?1:0)-hand.weight)*follow;
+  const tx=hand.active?Math.tanh((hand.x-cx)/130)*17:0;
+  const ty=hand.active?Math.tanh((hand.y-cy)/130)*17:0;
+  // Substeps keep the spring consistent across variable refresh rates.
+  while(dt>0){
+    const step=Math.min(dt,1/120);
+    hand.vx+=((tx-hand.dx)*225-hand.vx*24)*step;
+    hand.vy+=((ty-hand.dy)*225-hand.vy*24)*step;
+    hand.dx+=hand.vx*step; hand.dy+=hand.vy*step;
+    dt-=step;
   }
 }
 function point(x,y,r,color,alpha,gleam=false){
@@ -384,7 +418,8 @@ function draw(now){
   frameId=0;
   const elapsed=reduced.matches?2000:now-started;
   const t=reduced.matches?0:now/1000;
-  spring(Math.min(.036,(now-lastFrame)/1000)); lastFrame=now;
+  if(!reduced.matches) spring(Math.min(.05,(now-lastFrame)/1000));
+  lastFrame=now;
   const launch=motion==='start', progress=ease(elapsed/(launch?1150:720));
   const exit=chat?smooth(elapsed/525):0;
   const veil=launch?1-smooth((elapsed-65)/785):0;
@@ -392,12 +427,20 @@ function draw(now){
   ctx.clearRect(0,0,width,height);
   if(exit===1){ candy.style.opacity=0;return }
   const spread=chat?1-exit:ease((elapsed-(launch?215:0))/(launch?1260:850));
-  const x=cx+hand.dx, y=cy+hand.dy+(launch?(height/2-cy)*(1-progress):0)-exit*height*.24;
-  const float=Math.sin(t*1.95)*4.5*spread;
-  const scale=(launch?.57+.43*progress:progress)*(1-.9*exit);
-  candy.style.opacity=(1-exit)*(launch?1:progress);
-  candy.style.transform='translate(-50%,-50%) translate('+hand.dx+'px,'+(y-cy+float)+'px) perspective(380px) rotateX('+(-hand.dy*.72)+'deg) rotateY('+(hand.dx*.78)+'deg) rotateZ('+(hand.dx*.34+Math.sin(t*1.6)*1.8*spread)+'deg) scale('+scale+')';
-  const colors=periods[period][2];
+  const y=cy+hand.dy+(launch?(height/2-cy)*(1-progress):0)-exit*height*.24;
+  let lift=0, spin=0;
+  for(const b of bursts){
+    const phase=clamp((now-b.start)/540);
+    lift+=Math.sin(phase*tau)*Math.sin(phase*Math.PI)*(1-phase);
+    if(b.big) spin+=360*smooth((now-b.start)/760);
+  }
+  lift=Math.tanh(lift*1.8);
+  const float=Math.sin(t*1.95)*4.5*spread-15*lift;
+  const tilt=hand.dx*.34+Math.sin(t*1.6)*1.8*spread-6*lift+spin;
+  const scale=(chat?1-exit*.9:launch?.57+.43*progress:progress)*(1+lift*.07);
+  candy.style.opacity=chat?1-exit:launch?1:progress;
+  candy.style.transform='translate(-50%,-50%) translate3d('+hand.dx+'px,'+(y-cy+float)+'px,0) perspective(380px) rotateX('+(-hand.dy*.72)+'deg) rotateY('+(hand.dx*.78)+'deg) rotateZ('+tilt+'deg) scale('+scale+')';
+  const colors=periods[period].colors;
   const ox=cx+hand.dx*.4, oy=y-hand.dy*.6;
   orbits(ox,oy,radius*spread,spread,t,colors);
   for(const s of dots){
@@ -406,7 +449,7 @@ function draw(now){
     const wave=chat?spread:ease((elapsed-(launch?200:0)-dist*165)/(660+dist*600));
     let px=ox+(s.x*width+Math.sin(phase)*7)*wave;
     let py=oy+(s.y*height*.8+Math.cos(phase)*9)*wave;
-    const near=Math.exp(-Math.hypot(hand.x-px,hand.y-py)/88);
+    const near=hand.weight*Math.exp(-Math.hypot(hand.focusX-px,hand.focusY-py)/88);
     px+=hand.dx*near;py+=hand.dy*near;
     const glow=(.52+.31*Math.sin(phase*1.67))*wave*(1-smooth((Math.abs(s.y)-.22)/.17));
     const size=s.size*(1+near*.75);
@@ -414,14 +457,14 @@ function draw(now){
     point(px,py,s.gleam?size*3.6:size,colors[s.color],glow,s.gleam);
   }
   for(let i=bursts.length-1;i>=0;i--){
-    const b=bursts[i], q=(now-b.start)/950;
+    const b=bursts[i], q=Math.max(0,now-b.start)/950;
     if(q>=1||reduced.matches){bursts.splice(i,1);continue}
     const r=36+ease(q)*(b.big?175:97);
-    ellipse(b.x,b.y,r,r,0,colors[0],.46*(1-q)**2);
+    ellipse(b.x,b.y,r,r,0,colors[0],.46*(1-q)**2*(1-exit));
     const count=b.big?42:15;
     for(let k=0;k<count;k++){
       const angle=tau*k/count+q*.39, distance=r*(.6+.38*Math.abs(Math.sin(19*k)));
-      point(b.x+Math.cos(angle)*distance,b.y+Math.sin(angle)*distance+q*q*22,k%3?2:6,colors[k%3],1-q,k%3===0);
+      point(b.x+Math.cos(angle)*distance,b.y+Math.sin(angle)*distance+q*q*22,k%3?2:6,colors[k%3],(1-q)*(1-exit),k%3===0);
     }
   }
   if(!reduced.matches) frameId=requestAnimationFrame(draw);
