@@ -59,30 +59,62 @@ test('temporary cancellation only aborts the named call', async () => {
   await assert.rejects(second, {name:'AbortError'})
 })
 
-test('browser click rejects old references and changed target meaning before dispatch', () => {
+function browserClickFixture() {
   class Element {
     nodeType = 1
     get ownerDocument() { return document }
     isConnected = true; tagName = 'BUTTON'; innerText = 'Next'; clicks = 0
-    getBoundingClientRect() { return {width:20, height:10} }
+    getBoundingClientRect() { return {width:20, height:10, left:0, top:0, right:20, bottom:10} }
     getClientRects() { return [1] }
     getAttribute() { return null } hasAttribute() { return false } matches() { return false }
     getRootNode() { return document } closest() { return null }
-    scrollIntoView() {}
+    scrollIntoView() { this.scrolled = true }
     addEventListener(_type, listener) { this.listener = listener }
     removeEventListener() { this.listener = null }
     click() { this.clicks++; this.listener?.({defaultPrevented:false}) }
   }
   const element = new Element(), document = {createTreeWalker() { return {nextNode: () => null} }, documentElement:{scrollWidth:400,clientWidth:400,scrollHeight:1600,clientHeight:600},querySelectorAll: selector => selector === 'iframe' ? [] : [element]}
-  const window = {getComputedStyle: () => ({})}
+  const window = {innerWidth:400, innerHeight:600, getComputedStyle: () => ({})}
   runInNewContext(readFileSync(new URL('../../app/src/main/assets/browser/bridge.js', import.meta.url), 'utf8'), {
     window, document, location:{href:'https://test.invalid'}, Element, ShadowRoot:class {}, MutationObserver:class { observe() {} takeRecords() { return [] } },
   })
-  const bridge = window.__dshBrowser, first = bridge.snapshot(), second = bridge.snapshot(), id = first.elements[0].id
+  return {bridge:window.__dshBrowser, element, document}
+}
+
+test('browser click rejects old references and changed target meaning before dispatch', () => {
+  const {bridge, element} = browserClickFixture()
+  const first = bridge.snapshot(), second = bridge.snapshot(), id = first.elements[0].id
   assert.equal(bridge.click(id, first.snapshotId).code, 'stale_snapshot')
   element.innerText = 'Delete'
   assert.equal(bridge.click(id, second.snapshotId).code, 'stale_element')
   assert.equal(element.clicks, 0)
+  assert.equal(bridge.click(id, bridge.snapshot().snapshotId).dispatched, true)
+  assert.equal(element.clicks, 1)
+})
+
+test('browser uses the visible part of a menu item without scrolling or selecting its neighbour', () => {
+  const {bridge, element, document} = browserClickFixture()
+  element.innerText = 'Private'
+  const other = {innerText:'Public', matches: selector => selector.includes('button'), getRootNode: () => document}
+  const click = () => {
+    const snap = bridge.snapshot()
+    return bridge.click(snap.elements[0].id, snap.snapshotId)
+  }
+  document.elementFromPoint = x => x < 7 ? element : other
+  assert.equal(click().dispatched, true)
+  assert.equal(element.scrolled, undefined)
+  document.elementFromPoint = () => other
+  assert.equal(click().code, 'occluded_element')
+  assert.equal(element.clicks, 1)
+})
+
+test('browser accepts only the label associated with the requested control', () => {
+  const {bridge, element, document} = browserClickFixture()
+  const label = {control:null, matches: selector => selector === 'label', getRootNode: () => document}
+  document.elementFromPoint = () => label
+  const snap = bridge.snapshot(), id = snap.elements[0].id
+  assert.equal(bridge.click(id, snap.snapshotId).code, 'occluded_element')
+  label.control = element
   assert.equal(bridge.click(id, bridge.snapshot().snapshotId).dispatched, true)
   assert.equal(element.clicks, 1)
 })

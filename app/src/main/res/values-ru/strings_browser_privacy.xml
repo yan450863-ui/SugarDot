@@ -1,4 +1,5 @@
 <resources>
+    <string name="browser_control_returned">Управление возвращено ИИ</string>
     <string name="privacy_browser_sharing">Встроенный браузер</string>
     <string name="privacy_browser_shared">Общий вход на сайты для всех чатов</string>
     <string name="privacy_browser_separate">Отдельный вход для каждого чата</string>
