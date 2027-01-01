@@ -347,7 +347,7 @@ private class StarlightScene(private val period: HomePeriod) {
                 val strength = smooth(elapsed, 0f, 80f) * (1f - smooth(radius, maxOf(55f, wave.hit - 34f), end)) *
                     if (i == 0) 1f else .43f
                 if (strength <= 0f) continue
-                drawRipple(wave.origin, radius, if (night) strength * .32f else strength)
+                drawRipple(wave.origin, radius, if (night) strength * .21f else strength)
                 crests += Crest(wave.origin, radius, strength)
             }
             if (age > 170f && radius(age - 170f) >= end) iterator.remove()
@@ -360,7 +360,7 @@ private class StarlightScene(private val period: HomePeriod) {
             val twinkle = .59f + .41f * (.5f + .5f * sin(phase * 2.35f))
             val glow = if (app != null) smooth(appAge, 0f, 68f) * (1f - smooth(appAge, 110f, 400f)) else 0f
             val covered = if (app != null) smooth(appAge, 120f, 425f) * (1f - smooth(appAge, 1810f, 2240f)) else 0f
-            val alpha = (star.alpha * fade(star, app?.start ?: t) * twinkle + glow * .73f).coerceIn(0f, 1f) * (1f - covered) * (if (night) .58f else 1f)
+            val alpha = (star.alpha * fade(star, app?.start ?: t) * twinkle + glow * .73f).coerceIn(0f, 1f) * (1f - covered) * (if (night) .48f else 1f)
             if (alpha <= 0f) continue
             val point = app?.position ?: displace(star.position(t, width, height, hub, candyWidth))
             val radius = star.radius * (.86f + .14f * twinkle + glow * .83f)

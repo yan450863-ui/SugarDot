@@ -84,7 +84,11 @@ internal fun Skin.userFill() = if (showUserBox) bubble.skinColor().copy(alpha = 
 internal fun Skin.messageInk(user: Boolean, fill: Color, colors: DshColors): Color {
     val hex = if (user) userInk else replyInk
     val background = fill.compositeOver(wallColor(colors.isDark))
-    val normal = if (user && showUserBox) background.contrastInk() else colors.labelPrimary
+    val normal = when {
+        !user || !showUserBox -> colors.labelPrimary
+        colors.isDark -> Color(0xFFDDE3ED)
+        else -> background.contrastInk()
+    }
     return (if (hex.isEmpty()) normal else hex.skinColor()).readableOn(background)
 }
 

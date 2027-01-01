@@ -32,6 +32,8 @@ import java.time.Duration
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -101,6 +103,40 @@ class GalleryTest {
             }
             assertEquals(listOf(SettingsSection.Model, SettingsSection.Usage, SettingsSection.Extensions,
                 SettingsSection.Phone), opened)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun gallerySwitchesBothWaysWithoutResettingSamples() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val view = ComposeView(activity)
+            activity.setContentView(view)
+            var count = 0
+            var dark = false
+            view.setContent {
+                ComponentGallery {
+                    androidx.compose.runtime.remember { ++count }
+                    dark = Dsh.colors.isDark
+                    assertEquals(dark, LocalSkin.current.mode == io.github.jackwener.dsh.core.data.ThemeMode.Dark)
+                    assertEquals(Dsh.colors.bgBase, androidx.compose.material3.MaterialTheme.colorScheme.background)
+                }
+            }
+            settle()
+            val root = view.getChildAt(0) as RootForTest
+            fun choose(label: Int) {
+                val item = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).single {
+                    it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(label)) == true
+                }
+                val center = item.boundsInWindow.center
+                tap(view, center.x, center.y)
+            }
+            assertFalse(dark)
+            choose(R.string.theme_dark_mode)
+            assertTrue(dark)
+            choose(R.string.theme_light_mode)
+            assertFalse(dark)
+            assertEquals(1, count)
         } finally { controller.pause().stop().destroy() }
     }
 

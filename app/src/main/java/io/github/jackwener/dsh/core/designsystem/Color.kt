@@ -162,16 +162,20 @@ val DarkDsh = DshColors(
     kindSystem = Color(0xFFADB2B8), kindTools = Color(0xFFA78BFA), kindMessages = Color(0xFF4D93F8),
 )
 
+internal val NightActionFill = Color(0xFF285DBB)
+internal val NightActionInk = Color(0xFFDDE6EE)
+
 /** Low-glare reading surfaces, with a separate accent range for controls and code. */
 internal val NightSugar = DarkDsh.copy(
+    switchThumbOff = Color(0xFFDDE3ED),
     bgBase = Color(0xFF13161B), sidebar = Color(0xFF161C26), sidebarActive = Color(0xFF303C51),
     bgLayer1 = Color(0xFF1D2430), bgLayer2 = Color(0xFF222A37), bgLayer3 = Color(0xFF2A3343),
     bgModule = Color(0xFF1C2330), floating = Color(0xFF222B39), inputMajor = Color(0xFF19212D),
     menuFill = Color(0xFF232C3B), selector = Color(0xFF303D51), bubble = Color(0xFF29384C),
-    labelPrimary = Color(0xFFDADBDD), labelSecondary = Color(0xFFB6BCC6), labelTertiary = Color(0xFFA2ACBA),
+    labelPrimary = Color(0xFFCCD2DB), labelSecondary = Color(0xFFB6BCC6), labelTertiary = Color(0xFFA2ACBA),
     labelCaption = Color(0xFF93A3BD), labelDimmed = Color(0xFF7888A2),
     brandPrimary = Color(0xFF93B1DD), info = Color(0xFF98B7E4), business = Color(0xFF98B7E4),
-    link = Color(0xFFA5C4E5), codeBlock = Color(0xFF151C26), codeBanner = Color(0xFF202A39),
+    link = Color(0xFFA5C4E5), codeBlock = Color(0xFF202B3B), codeBanner = Color(0xFF29364A),
     menuIcon = Color(0xFFC1C9D6), labelShimmer = Color(0x35D6DFED),
     hover = Color(0x1196AFD0), pressed = Color(0x2196AFD0), hoverSolid = Color(0xFF2C3645),
     buttonPrimaryDimmed = Color(0xFF313B4B), toastBg = Color(0xFF303B4C),

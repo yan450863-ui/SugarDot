@@ -135,11 +135,14 @@ private fun AttentionCard(strip: String, answered: Boolean, requestKey: String, 
     val settled = rememberSettled(400)
     // 对照稿 v1: whatever waits on the user reads in the coral 待确认 candy.
     val candy = io.github.jackwener.dsh.core.designsystem.SugarCandy.Confirm
-    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).elevated(Radius.xl, candy.edge, 6.dp).border(1.5.dp, candy.edge, Radius.xl).clip(Radius.xl).background(c.inputMajor)) {
-        Row(Modifier.fillMaxWidth().background(candy.softBrush).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (answered) Spinner(10.dp, candy.ink) else io.github.jackwener.dsh.core.designsystem.SugarCandyMark(candy, 14.dp)
+    val edge = if (c.isDark) candy.end.copy(alpha = .4f) else candy.edge
+    val ink = if (c.isDark) candy.start else candy.ink
+    val stripFill = if (c.isDark) Modifier.background(candy.end.copy(alpha = .13f)) else Modifier.background(candy.softBrush)
+    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).elevated(Radius.xl, edge, 6.dp).border(1.5.dp, edge, Radius.xl).clip(Radius.xl).background(c.inputMajor)) {
+        Row(Modifier.fillMaxWidth().then(stripFill).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (answered) Spinner(10.dp, ink) else io.github.jackwener.dsh.core.designsystem.SugarCandyMark(candy, 14.dp)
             Spacer(Modifier.width(8.dp))
-            Text(strip, style = DshType.xs13.copy(lineHeight = DshType.xxs12.lineHeight, fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = candy.ink)
+            Text(strip, style = DshType.xs13.copy(lineHeight = DshType.xxs12.lineHeight, fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = ink)
         }
         Column(Modifier.weight(1f, fill = false).heightIn(max = 336.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = body)
         CardActions(requestKey, answered, onMessage, actions)

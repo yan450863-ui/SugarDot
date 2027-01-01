@@ -872,7 +872,7 @@ internal fun ComposerSendAction(
         if (ready && motion) readyScale.buttonPulse(.8f) else readyScale.snapTo(1f)
     }
     val targetFill = when {
-        stop -> colors.labelPrimary
+        stop -> if (colors.isDark) Color(0xFF94A9C7) else colors.labelPrimary
         ready -> colors.brandPrimary
         else -> colors.buttonPrimaryDimmed
     }

@@ -244,7 +244,7 @@ internal fun SwitchControl(checked: Boolean, change: ((Boolean) -> Unit)?, enabl
     Canvas(modifier.size(52.dp, 48.dp).then(input).graphicsLayer { alpha = if (enabled) 1f else .48f }) {
         val p = drag.value ?: progress
         val off = if (c.isDark) Color(0xFF505D72) else Color(0xFFC9D2E0)
-        val blue = if (c.isDark && c.controlTint == Color.Unspecified) Color(0xFF5287F8) else c.selectionAccent
+        val blue = if (c.isDark && c.controlTint == Color.Unspecified) Color(0xFF4072D3) else c.selectionAccent
         val top = Offset(0f, center.y - 16.dp.toPx())
         val bounds = androidx.compose.ui.geometry.Size(size.width, 32.dp.toPx())
         val radius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx())
@@ -253,8 +253,9 @@ internal fun SwitchControl(checked: Boolean, change: ((Boolean) -> Unit)?, enabl
         val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f-p else p
         val mid = Offset(16.dp.toPx() + (size.width - 32.dp.toPx()) * x, center.y)
         drawCircle(Color(0x15152540), 12.dp.toPx(), mid + Offset(0f, 1.dp.toPx()))
-        if (c.controlTint == Color.Unspecified) drawCircle(Color.White, 12.dp.toPx(), mid)
-        else drawCircle(androidx.compose.ui.graphics.lerp(Color.White, c.controlThumb, p), 12.dp.toPx(), mid)
+        val thumb = if (c.controlTint == Color.Unspecified) c.switchThumbOff
+            else androidx.compose.ui.graphics.lerp(c.switchThumbOff, c.controlThumb, p)
+        drawCircle(thumb, 12.dp.toPx(), mid)
         if (tick > 0f) {
             val a = mid + Offset(-5.dp.toPx(), 0f)
             val b = mid + Offset(-1.5.dp.toPx(), 3.4.dp.toPx())

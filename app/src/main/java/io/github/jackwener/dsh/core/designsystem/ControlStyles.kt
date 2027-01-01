@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.data.ThemeMode
 
 // Keep touch, long press, scrolling and cancellation with the original input node.
 internal val SugarEase = CubicBezierEasing(.22f, .72f, .18f, 1f)
@@ -239,6 +241,16 @@ internal fun ChoiceStrip(
 }
 
 internal val CompactChoiceWidth = 110.dp
+
+@Composable
+internal fun DayNightChoice(motion: Boolean, enabled: Boolean = true, onChange: (ThemeMode, String) -> Unit) {
+    val selected = if (Dsh.colors.isDark) 1 else 0
+    val labels = listOf(stringResource(R.string.theme_light_mode), stringResource(R.string.theme_dark_mode))
+    ChoiceStrip(labels, selected, Modifier.width(CompactChoiceWidth), compact = true, motion = motion,
+        enabled = { enabled }, artwork = ChoiceArtwork.DayNight) { index ->
+        if (index != selected) onChange(if (index == 0) ThemeMode.Light else ThemeMode.Dark, labels[index])
+    }
+}
 
 private val StripEase = Easing { t ->
     t*t*(3f - 2f*t) + 1.6f*t*t*(1f-t)*(1f-t)

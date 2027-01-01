@@ -167,6 +167,20 @@ internal data class ModelRoute(
 )
 internal data class ModelDraft(val provider: String, val model: String, val level: String?, val effortChanged: Boolean = false)
 
+@Composable
+internal fun ModelConfirmIcon(enabled: Boolean = true, contentDescription: String? = null) {
+    val c = Dsh.colors
+    val fill = when {
+        !enabled -> Modifier.background(c.buttonPrimaryDimmed)
+        c.isDark -> Modifier.background(c.selectedFill)
+        else -> Modifier.background(SugarMainBrush)
+    }
+    Box(Modifier.size(36.dp).clip(CircleShape).then(fill), contentAlignment = Alignment.Center) {
+        DIcon(R.drawable.dsw_check_outline, size = 18.dp, contentDescription = contentDescription,
+            tint = if (!c.isDark) Color.White else if (enabled) c.selectedInk else c.labelTertiary)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SugarModelPicker(
@@ -269,12 +283,7 @@ internal fun SugarPickerContent(
                 IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged, showFast && fast) },
                     enabled = validDraft != null, modifier = Modifier.size(48.dp).pressMotion(confirmSource, CircleShape)
                         .clip(CircleShape).semantics { contentDescription = confirm }, interactionSource = confirmSource) {
-                    Box(Modifier.size(36.dp).clip(CircleShape)
-                        .then(if (validDraft != null) Modifier.background(SugarMainBrush)
-                            else Modifier.background(colors.buttonPrimaryDimmed)),
-                        contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = Color.White)
-                    }
+                    ModelConfirmIcon(enabled = validDraft != null)
                 }
             }
             if (route == null) {
@@ -290,7 +299,7 @@ internal fun SugarPickerContent(
                 rememberLazyListState(if (draft.provider == route.id) route.models.indexOf(draft.model).coerceAtLeast(0) else 0)
             }
             fun label(id: String) = route.label(id)
-            val selectedInk = if (colors.isDark) workBlue else Color(0xFF456BA6)
+            val selectedInk = if (colors.isDark) colors.selectionAccent else Color(0xFF456BA6)
             val left = rememberLazyListState((routes.indexOfFirst { it.id == route.id } - 1).coerceAtLeast(0))
             val mutedInk = if (colors.isDark) workMuted else Color(0xFF586F90)
             val rail = if (colors.isDark) colors.bgLayer3 else Color(0xFFF0F4FA)

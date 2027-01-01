@@ -536,7 +536,11 @@ internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: B
         }
         val title = name.ifBlank { stringResource(R.string.untitled) }
         val stacked = LocalDensity.current.fontScale > 1.18f
-        val ink = if (st == RowStatus.Approval) c.warnLabel else if (st == RowStatus.Question) c.business else c.labelSecondary
+        val ink = when (st) {
+            RowStatus.Approval -> c.warnLabel
+            RowStatus.Question -> if (selected && c.isDark) c.selectionAccent else c.business
+            else -> c.labelSecondary
+        }
         Column(Modifier.weight(1f).padding(end = 6.dp, top = 3.dp, bottom = 3.dp)) {
             Text(title, style = if (selected) DshType.s14m else DshType.s14,
                 color = if (archived && !selected) c.labelSecondary else c.labelPrimary,

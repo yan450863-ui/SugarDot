@@ -468,11 +468,7 @@ private fun StrengthMenu(levels: List<Pair<String, String>>, level: String?, con
                     if (draft != level) confirm(draft)
                     open = false
                 }) {
-                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(50)).background(SugarMainBrush),
-                        contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = androidx.compose.ui.graphics.Color.White,
-                            contentDescription = stringResource(R.string.sugar_model_confirm))
-                    }
+                    ModelConfirmIcon(contentDescription = stringResource(R.string.sugar_model_confirm))
                 }
             }
         }
