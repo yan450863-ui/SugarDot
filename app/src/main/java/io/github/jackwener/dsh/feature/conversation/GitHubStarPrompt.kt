@@ -77,23 +77,23 @@ internal fun GitHubStarPrompt(updater: AppUpdater, idle: Boolean) {
 }
 
 @Composable
-internal fun StarInviteDialog(onDismiss: () -> Unit) {
+internal fun StarInviteDialog(onDismiss: () -> Unit) = ReplyLinkPreview {
     val openProject = projectLink()
     val colors = Dsh.colors
-    DDialogFrame(onDismiss) {
+    DDialogFrame(onDismiss, maxWidth = 284.dp) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally) {
             InvitationSky()
-            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.star_invite_title), style = DshType.xl24,
+                Text(stringResource(R.string.star_invite_title), style = DshType.l20,
                     color = colors.labelPrimary, textAlign = TextAlign.Center)
-                Text(stringResource(R.string.star_invite_body), Modifier.padding(top = 8.dp, bottom = 22.dp),
+                Text(stringResource(R.string.star_invite_body), Modifier.padding(top = 6.dp, bottom = 16.dp),
                     style = DshType.s14, color = colors.labelSecondary, textAlign = TextAlign.Center)
                 DButton(stringResource(R.string.star_invite_open), { onDismiss(); openProject() },
                     Modifier.fillMaxWidth(), size = BtnSize.Lg)
                 DButton(stringResource(R.string.star_invite_skip), onDismiss,
-                    Modifier.fillMaxWidth().padding(top = 4.dp), variant = BtnVariant.Ghost)
+                    Modifier.fillMaxWidth().padding(top = 2.dp), variant = BtnVariant.Ghost)
             }
         }
     }
@@ -108,7 +108,7 @@ private fun InvitationSky() {
     val glint = remember {
         PathParser().parsePathString("M0 -11 Q1 -1 9 0 Q1 1 0 11 Q-1 1 -9 0 Q-1 -1 0 -11").toPath()
     }
-    Canvas(Modifier.fillMaxWidth().height(166.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(136.dp)) {
         val blue = Color(0xFF4D65D9)
         drawRect(Brush.verticalGradient(0f to blue, .52f to Color(0xFFABBAFF), 1f to base))
         fun glow(x: Float, tint: Color) {
@@ -119,7 +119,7 @@ private fun InvitationSky() {
         glow(.92f, Color(0xCCB090FF))
         glow(.5f, Color(0xABFFF4DB))
         translate(center.x, center.y) {
-            scale(1.dp.toPx(), pivot = Offset.Zero) {
+            scale(size.height / 166f, pivot = Offset.Zero) {
                 val random = kotlin.random.Random(42)
                 repeat(64) {
                     drawCircle(Color.White, .4f + random.nextFloat(), Offset(random.nextFloat() * 400 - 200,

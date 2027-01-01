@@ -10,8 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.*
 import androidx.core.view.descendants
 import io.github.jackwener.dsh.core.designsystem.DshTheme
@@ -46,20 +44,17 @@ class GitHubStarPromptTest {
         assertFalse(prefs.starInviteDue(first.plusDays(7)))
     }
 
-    @Test fun onlyTheGitHubButtonOpensTheProject() {
+    @Test fun onlyTheGitHubButtonOpensTheProjectInTheBrowser() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val opened = mutableListOf<String>()
-            val handler = object : UriHandler {
-                override fun openUri(uri: String) { opened.add(uri) }
-            }
             for (label in listOf("不用了", "去 GitHub")) {
                 var dismissed = false
                 val host = ComposeView(controller.get())
                 controller.get().setContentView(host)
                 host.setContent {
                     DshTheme {
-                        CompositionLocalProvider(LocalUriHandler provides handler) {
+                        CompositionLocalProvider(LocalReplyLinkOpener provides { url -> opened.add(url) }) {
                             StarInviteDialog { dismissed = true }
                         }
                     }
