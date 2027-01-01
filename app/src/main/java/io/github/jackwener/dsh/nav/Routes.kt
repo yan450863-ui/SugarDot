@@ -28,6 +28,7 @@ sealed interface Route
 @Serializable data object OnboardingRoute : Route
 @Serializable data class OnboardingModelRoute(val service: SetupService) : Route
 @Serializable data object OnboardingAccessRoute : Route
+@Serializable data object OnboardingEnhancementsRoute : Route
 
 /** Platform pages (sign-in, 充值, 用量) in the in-app WebView, over the current page while AccountRepository.page is set. */
 @Serializable data object PlatformWebRoute : Route

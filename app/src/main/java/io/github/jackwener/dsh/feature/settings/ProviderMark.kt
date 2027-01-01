@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.util.Base64
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.SVG
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.hairline
 import io.github.jackwener.dsh.core.provider.ProviderPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,7 +73,10 @@ internal fun ProviderMark(icon: String, name: String, size: Dp = 40.dp) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(size * .9f),
             colorFilter = if (monochrome) ColorFilter.tint(Dsh.colors.labelPrimary) else null) }
-            ?: Text(name.take(1).uppercase(), style = DshType.base16m, color = Dsh.colors.business)
+            ?: Box(Modifier.size(size * .9f).background(Dsh.colors.selector, Radius.tile)
+                .hairline(Radius.tile, Dsh.colors.borderL2), contentAlignment = Alignment.Center) {
+                Text(name.take(1).uppercase(), style = DshType.base16m, color = Dsh.colors.business)
+            }
     }
 }
 

@@ -47,11 +47,13 @@ internal fun ServiceEntry(name: String, icon: String, detail: String?, divider: 
                     color = if (enabled == false) serviceMuted else serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ServiceDot(when { enabled && connected == true -> c.success; enabled && connected == false -> c.error; else -> serviceMuted.copy(.5f) })
             }
-            if (!detail.isNullOrBlank()) Text(detail, style = DshType.xxs12, color = serviceMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!detail.isNullOrBlank()) Text(detail, Modifier.fillMaxWidth().padding(vertical = 1.5.dp), style = DshType.tiny10,
+                color = c.labelTertiary.copy(alpha = .72f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (signedIn != null) Text(stringResource(if (signedIn) R.string.deepseek_official_signed_in else R.string.ms_signed_out),
             style = DshType.xxs12m, color = if (signedIn) serviceGreen else serviceMuted)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (rateLabel != null) Text(rateLabel, Modifier.widthIn(min = 22.dp), style = DshType.tiny10,
                 color = c.labelTertiary.copy(alpha = .72f), maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End)
             ServiceToggle(name, enabled, action != null, change)

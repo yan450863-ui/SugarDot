@@ -519,7 +519,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         )
     }
     LaunchedEffect(prefill, live.sessionId) {
-        if (live.sessionId == vm.id) prefill?.let { composer.text = it; vm.prefill.value = null }
+        if (live.sessionId == vm.id) prefill?.let { composer.text = it; composer.focusRequest++; vm.prefill.value = null }
     }
     val streams = rememberSaveableStateHolder()
     val browserAvailable = live.hostId == null && live.sessionId == currentId

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 144 110" width="144" height="110">
+<defs>
+<linearGradient id="c-blue" gradientUnits="userSpaceOnUse" x1="72.8" y1="55" x2="174" y2="222"><stop stop-color="#5BE6FF"/><stop offset=".45" stop-color="#2BB8FF"/><stop offset="1" stop-color="#1366FF"/></linearGradient>
+<linearGradient id="c-top" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFE3F4"/><stop offset=".45" stop-color="#E4F6FF"/><stop offset="1" stop-color="#8CEBFF"/></linearGradient>
+<linearGradient id="c-left" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#C9FFB9"/><stop offset=".4" stop-color="#7AF5CF"/><stop offset="1" stop-color="#3ADDF0"/></linearGradient>
+<linearGradient id="c-right" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#C5B4FF"/><stop offset="1" stop-color="#A57CF7"/></linearGradient>
+<clipPath id="c-inner"><path d="M102.2 80.9 48.8 174C31.6 204.1 40.3 219.1 75 219.1H181.1C215.7 219.1 224.4 204.1 207.2 174L153.8 80.9C136.6 50.8 119.4 50.8 102.2 80.9Z"/></clipPath>
+<path id="silhouette" d="M99.2 80.3 46.8 171.7C27.6 205.2 37.3 222 76 222H180C218.7 222 228.4 205.2 209.2 171.7L156.8 80.3C137.6 46.8 118.4 46.8 99.2 80.3Z" fill="url(#c-blue)" stroke="#fff" stroke-opacity=".58" stroke-width="2.5"/>
+</defs>
+<g transform="translate(76 53) rotate(13) scale(.34) translate(-128 -138)"><use xlink:href="#silhouette"/><g clip-path="url(#c-inner)"><circle cx="128" cy="18" r="84" fill="url(#c-top)"/><circle cx="18" cy="236" r="78" fill="url(#c-left)"/><circle cx="238" cy="236" r="78" fill="url(#c-right)"/></g></g>
+</svg>
