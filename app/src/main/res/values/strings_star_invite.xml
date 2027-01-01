@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="star_invite_title">喜欢 SugarDot 吗？</string>
-    <string name="star_invite_body">在 GitHub 上点一下「★ Star」，让更多人发现 SugarDot。</string>
+    <string name="star_invite_body">在 GitHub 上点个 Star 支持我们吧</string>
     <string name="star_invite_skip">不用了</string>
     <string name="star_invite_open">去 GitHub</string>
 </resources>
