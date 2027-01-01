@@ -13,6 +13,7 @@ internal class StartupLaunchGate {
 
 internal const val STARTUP_DURATION_MS = 2500f
 internal const val STARTUP_REVEAL_MS = 1730f
+internal const val STARTUP_FRAME_INTERVAL_MS = 16f
 
 internal fun startupSpan(t: Float, start: Float, end: Float): Float = ((t - start) / (end - start)).coerceIn(0f, 1f)
 internal fun startupEase(x: Float): Float = x.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
