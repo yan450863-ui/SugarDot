@@ -7,4 +7,11 @@
     <string name="approval_show_details">Показать исходную операцию</string>
     <string name="approval_hide_details">Скрыть исходную операцию</string>
     <string name="approval_allow_session">В этом чате</string>
+    <string name="approval_allow_turn">На этот ход</string>
+    <string name="approval_allow_once">Один раз</string>
+    <string name="approval_type_text">Ввести «%1$s»</string>
+    <string name="approval_append_text">Добавить «%1$s»</string>
+    <string name="approval_search_after"> и выполнить поиск</string>
+    <string name="approval_clear_field">Очистить поле</string>
+    <string name="approval_screen_scope">На этот ход разрешены касания, ввод, смахивания и прокрутка на этом экране.</string>
 </resources>

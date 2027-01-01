@@ -18,7 +18,7 @@ internal fun extensionApprovalReason(reason: String?, tool: String): String? =
 private val reviewEveryTime = setOf("file_delete", "rule_delete", "setting_put", PUBLIC_FEEDBACK_TOOL)
 internal fun needsTransactionReview(tool: String) = requiresAttendedSend(tool) || tool in reviewEveryTime
 
-internal fun canGrantToolForSession(tool: String, risk: Risk, explicitAsk: Boolean): Boolean =
+internal fun canGrantToolForTurn(tool: String, risk: Risk, explicitAsk: Boolean): Boolean =
     // A new computer can be selected in the same chat. An Ask response belongs to the shown target.
     !explicitAsk && risk != Risk.dangerous && !needsTransactionReview(tool) && tool !in setOf("extension_manage", "peer_send", "lan_fetch", "lan_run", "lan_cancel")
 
@@ -35,3 +35,19 @@ internal fun browserRequiresReview(action: String, label: String): Boolean =
     action == "submit" || action == "外发截图" ||
         (action in setOf("click", "press") &&
             io.github.jackwener.dsh.core.capability.ScreenDecision.takeover(label) != null)
+
+internal fun SessionLive.approvalTurn(): Long? = if (!running) null else
+    events.lastOrNull { it.type == "turn/start" || it.type == "turn/end" }?.takeIf { it.type == "turn/start" }?.seq
+
+// Only the actual call arguments can group ordinary gestures on the same display.
+internal fun turnApprovalScope(tool: String, arguments: String?): String? {
+    if (tool !in setOf("screen_tap", "screen_type", "screen_swipe", "screen_scroll")) return "tool:$tool"
+    val args = parseArgs(arguments) ?: return null
+    if (args.s("submit") == "true" || args.s("kind") == "long" || "routeId" in args) return null
+    if (tool == "screen_tap" && io.github.jackwener.dsh.core.capability.ScreenDecision.takeover(args.s("text")) != null) return null
+    return when (args.s("screen")) {
+        "main" -> "screen:main"
+        "agent", null -> "screen:agent"
+        else -> null
+    }
+}

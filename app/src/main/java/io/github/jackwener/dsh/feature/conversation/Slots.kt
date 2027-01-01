@@ -142,23 +142,23 @@ private fun AttentionCard(strip: String, answered: Boolean, requestKey: String, 
     }
 }
 
-/** The permission label describes the current conversation. A comment rejects only this request. */
+/** A message skips the pending action. Only the two approval buttons can authorize it. */
 @Composable
-fun ApprovalCard(a: PendingApproval, preset: io.github.jackwener.dsh.core.model.PermissionPreset, onMessage: ((String) -> Boolean)? = null, onAnswer: (ApprovalOutcome) -> Unit) {
+fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, onAnswer: (ApprovalOutcome) -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
     var answered by remember(a.requestKey) { mutableStateOf(false) }
     var details by remember(a.requestKey) { mutableStateOf(false) }
     ReenableAfter(answered) { answered = false }
-    var forSession by remember(a.requestKey) { mutableStateOf(false) }
     val info = ToolPresentation.info(a.toolName)
     val args = remember(a.toolName, a.arguments, a.reason) { approvalDisplayArgs(a.toolName, a.arguments, a.reason) }
     val files = remember(a.toolName, args) { approvalFileSummary(a.toolName, args) }
     val shell = a.toolName in shellApprovalTools
     val reason = a.reason?.trim()?.takeIf { it.isNotEmpty() }
-    val technicalReason = reason?.takeIf { it.startsWith("${a.toolName}:") }
-    val plainReason = reason?.takeUnless { it == technicalReason || it.startsWith('{') || it.startsWith('[') }
-    val raw = a.arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" } ?: reason?.takeUnless { it == plainReason }
+    val deviceArgs = deviceApprovalPayload(a.toolName, reason)
+    val plainReason = reason?.takeUnless { deviceArgs != null || it.startsWith("${a.toolName}:") || it.startsWith('{') || it.startsWith('[') }
+        ?.substringBefore("\n{")
+    val raw = a.arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" } ?: deviceArgs ?: reason?.takeUnless { it == plainReason }
     val pseudo = Block.Tool("", a.callId ?: "", a.toolName, a.arguments.orEmpty(), args, ToolState.Running, null, null, null, 0, null)
     val extensionAction = if (a.toolName == "extension_manage") extensionApprovalAction(args) else null
     val summary = when {
@@ -173,31 +173,38 @@ fun ApprovalCard(a: PendingApproval, preset: io.github.jackwener.dsh.core.model.
         extensionAction != null -> stringResource(extensionAction) + " · " +
             stringResource(if (args?.approvalString("kind") == "skill") R.string.ext_skills else R.string.sugar_plugins)
         shell -> stringResource(R.string.approval_run_command)
+        info.title == R.string.tool_generic -> a.toolName
         else -> stringResource(info.title)
     }
+    val action = if (a.toolName == "screen_type" && args != null) {
+        val value = args.approvalString("text")
+        when {
+            value == null -> stringResource(R.string.approval_clear_field)
+            args["append"].toString() == "true" -> stringResource(R.string.approval_append_text, value)
+            else -> stringResource(R.string.approval_type_text, value)
+        } + if (args["submit"].toString() == "true") stringResource(R.string.approval_search_after) else ""
+    } else listOfNotNull(title, summary?.takeIf { it.isNotBlank() && it != plainReason }).joinToString(" · ")
+    val description = if (a.toolName.startsWith("screen_") && args != null)
+        stringResource(if (args.approvalString("screen") == "main") R.string.run_main_screen else R.string.run_agent_screen, action)
+    else action
+    val enabled = !answered && !expired
     val settled = rememberSettled(400)
     Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).clip(Radius.xl).background(c.inputMajor)
         .border(1.dp, c.borderL2, Radius.xl).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        PromptHeader(title, stringResource(sugarPermissionLabel(preset))) {
-            if (onMessage != null && draft.isNotBlank()) {
-                PromptButton(stringResource(R.string.card_send_skip), !answered && !expired, primary = true) {
-                    answered = onMessage(draft.trim())
-                    expired = !answered
-                }
-            } else {
-                PromptButton(stringResource(R.string.reject), !answered && !expired) {
-                    answered = true
-                    onAnswer(ApprovalOutcome.Reject)
-                }
-                PromptButton(stringResource(if (forSession) R.string.approval_allow_session else R.string.allow_once),
-                    !answered && !expired, primary = true) {
-                    answered = true
-                    onAnswer(if (forSession && a.canAlwaysAllow) ApprovalOutcome.AllowSession else ApprovalOutcome.AllowOnce)
-                }
+        PromptHeader(stringResource(R.string.sugar_ask)) {
+            if (a.canAllowTurn) PromptButton(stringResource(R.string.approval_allow_turn), enabled && draft.isBlank()) {
+                answered = true
+                onAnswer(ApprovalOutcome.AllowTurn)
+            }
+            PromptButton(stringResource(R.string.approval_allow_once), enabled && draft.isBlank(), primary = true) {
+                answered = true
+                onAnswer(ApprovalOutcome.AllowOnce)
             }
         }
         Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(description, style = DshType.s14m, color = c.labelPrimary)
+            if (a.screenGroup) Text(stringResource(R.string.approval_screen_scope), style = DshType.xxs12, color = c.labelSecondary)
             if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
             else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
             if (a.toolName in setOf("file_write", "write") && files != null) {
@@ -218,28 +225,37 @@ fun ApprovalCard(a: PendingApproval, preset: io.github.jackwener.dsh.core.model.
                 }
             }
             if (plainReason != null) Text(plainReason, style = DshType.xs13, color = c.labelSecondary)
-            if (!summary.isNullOrBlank()) Text(summary, style = DshType.xs13, color = c.labelSecondary)
             if (a.risk == Risk.dangerous) Text(stringResource(R.string.approval_dangerous_note), style = DshType.xs13, color = c.labelSecondary)
-            if (raw != null) {
-                if (shell && !details) Text(args?.approvalString("command") ?: raw, style = DshType.mono13,
-                    color = c.labelPrimary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                DButton(stringResource(if (details) R.string.approval_hide_details else R.string.approval_show_details),
+            if (shell && files == null && !details) args?.approvalString("command")?.let {
+                Text(it, style = DshType.mono13, color = c.labelPrimary, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (raw != null) DButton(stringResource(if (details) R.string.approval_hide_details else R.string.approval_show_details),
                     { details = !details }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
-                if (details) SelectionContainer {
-                    Text("${a.toolName}\n\n${if (shell) args?.approvalString("command") ?: raw else prettyJson(raw)}",
-                        style = DshType.mono13, color = c.labelSecondary)
+                Spacer(Modifier.weight(1f))
+                PromptButton(stringResource(R.string.reject), enabled) {
+                    answered = true
+                    onAnswer(ApprovalOutcome.Reject)
                 }
             }
-            if (a.canAlwaysAllow && draft.isBlank()) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .pressable({ if (!answered) forSession = !forSession }, Radius.md),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DCheckbox(forSession, null)
-                Text(stringResource(R.string.approval_allow_session), style = DshType.xs13, color = c.labelSecondary)
+            if (details && raw != null) SelectionContainer {
+                Text(a.toolName + "\n\n" + (if (shell) args?.approvalString("command") ?: raw else prettyJson(raw)),
+                    style = DshType.mono13, color = c.labelSecondary)
             }
         }
         if (expired) Text(stringResource(R.string.card_expired), color = c.error, style = DshType.xs13)
-        if (onMessage != null) DInput(draft, { draft = it }, Modifier.fillMaxWidth().padding(top = 6.dp),
-            placeholder = stringResource(R.string.card_input), singleLine = false, maxLines = 3, enabled = !answered && !expired)
+        if (onMessage != null) {
+            if (draft.isNotBlank()) Text(stringResource(R.string.card_message_skips), style = DshType.xxs12, color = c.labelSecondary)
+            DInput(draft, { draft = it }, Modifier.fillMaxWidth().padding(top = 6.dp),
+                placeholder = stringResource(R.string.card_input), singleLine = false, maxLines = 3, enabled = enabled,
+                trailing = {
+                    ComposerSendAction(enabled && draft.isNotBlank(), sendLabel = R.string.card_send_skip) {
+                        answered = onMessage(draft.trim())
+                        expired = !answered
+                    }
+                })
+        }
     }
 }
 
@@ -476,7 +492,7 @@ internal fun PromptButton(label: String, enabled: Boolean, primary: Boolean = fa
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun PromptHeader(title: String, context: String, actions: @Composable () -> Unit) {
+internal fun PromptHeader(title: String, context: String? = null, actions: @Composable () -> Unit) {
     val c = Dsh.colors
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
         Text(title, Modifier.weight(1f).widthIn(min = 96.dp).align(Alignment.CenterVertically), style = DshType.s14m, color = c.labelPrimary)
@@ -484,7 +500,7 @@ internal fun PromptHeader(title: String, context: String, actions: @Composable (
         // must stay immediately to the left of next/submit on narrow screens.
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             actions()
-            Text(context, Modifier.padding(start = 2.dp).align(Alignment.CenterVertically), style = DshType.xxs12, color = c.labelSecondary)
+            if (context != null) Text(context, Modifier.padding(start = 2.dp).align(Alignment.CenterVertically), style = DshType.xxs12, color = c.labelSecondary)
         }
     }
 }

@@ -948,10 +948,10 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         when {
             live.takeover != null -> TakeoverCard(live.takeover, reply) { vm.answerTakeover(live.takeover.requestKey, it) }
             live.permission != null -> PermissionCard(live.permission, reply) { vm.answerPermission(live.permission.requestKey, it) }
-            live.approval != null -> ApprovalCard(live.approval, live.preset, reply) { outcome ->
+            live.approval != null -> ApprovalCard(live.approval, reply) { outcome ->
                 if (vm.approve(live.approval, outcome)) receipt = cardContext.getString(when (outcome) {
                     ApprovalOutcome.AllowOnce -> R.string.card_allowed_once
-                    ApprovalOutcome.AllowSession -> R.string.approval_allow_session
+                    ApprovalOutcome.AllowTurn -> R.string.approval_allow_turn
                     ApprovalOutcome.Reject -> R.string.tool_rejected
                 })
             }

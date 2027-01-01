@@ -3,7 +3,7 @@ package io.github.jackwener.dsh.core.remote
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.session.automaticToolApproval
-import io.github.jackwener.dsh.core.session.canGrantToolForSession
+import io.github.jackwener.dsh.core.session.canGrantToolForTurn
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -29,7 +29,7 @@ class LanTransferTest {
             assertEquals(false,automaticToolApproval(PermissionPreset.ReadOnly,tool,Risk.write))
             assertNull(automaticToolApproval(PermissionPreset.Ask,tool,Risk.write))
             assertEquals(true,automaticToolApproval(PermissionPreset.Full,tool,Risk.write))
-            assertFalse(canGrantToolForSession(tool,Risk.write,false))
+            assertFalse(canGrantToolForTurn(tool,Risk.write,false))
         }
     }
 
