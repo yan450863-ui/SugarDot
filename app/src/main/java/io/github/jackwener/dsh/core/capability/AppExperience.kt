@@ -80,14 +80,12 @@ class AppExperience internal constructor(
     internal suspend fun editOne(sessionId: String, pkg: String, id: String, action: String, text: String?, method: JsonArray? = null): AppNotes.Outcome {
         val revision = tracker.revision(sessionId) ?: return AppNotes.Outcome.Rejected("本次任务已结束。")
         if (!notes.isInstalled(pkg)) return AppNotes.Outcome.Rejected("应用未安装。")
-        // Route changes must match an observed path even when the caller uses "update".
-        if (action == "correct" || (action == "update" && notes.get(id)?.kind == AppNotes.Kind.route)) {
-            val old = notes.get(id)
-            val commands = ExperienceMethod.isToolMethod(old?.method) && ExperienceMethod.isToolMethod(method)
-            if (!reflectOn() || (!commands && !tracker.verifiedIn(sessionId, pkg)))
-                return AppNotes.Outcome.Rejected("请开启学习，并在当前应用核对更正后的入口。")
-            if (old?.kind == AppNotes.Kind.route && (text == null ||
-                    AppNotes.routeLabels(text) != tracker.route(sessionId)?.second))
+        if (action == "correct" || action == "update") {
+            val route = notes.get(id)?.kind == AppNotes.Kind.route
+            if ((action == "correct" || route) && !reflectOn())
+                return AppNotes.Outcome.Rejected("已关闭学习新经验。")
+            // Only replayable routes require a matching navigation trace. Methods are references.
+            if (route && (text == null || tracker.route(sessionId) != (pkg to AppNotes.routeLabels(text))))
                 return AppNotes.Outcome.Rejected("更正的路线需要与本次实际核对的入口一致。")
         }
         val result = notes.editOne(pkg, id, action, text, revision, method)
@@ -185,10 +183,6 @@ class RouteTracker {
     internal fun token(sessionId: String): Any? = synchronized(turns) { turns[sessionId.substringBefore('/')] }
 
     fun revision(sessionId: String): Long? = synchronized(turns) { turns[sessionId.substringBefore('/')]?.editRevision }
-
-    internal fun verifiedIn(sessionId: String, pkg: String) = synchronized(turns) {
-        turns[sessionId]?.let { it.pkg == pkg && it.arrived && !it.failed } == true
-    }
 
     internal fun edited(sessionId: String, previous: Long) = synchronized(turns) {
         turns[sessionId.substringBefore('/')]?.takeIf { it.editRevision == previous }?.editRevision = previous + 1

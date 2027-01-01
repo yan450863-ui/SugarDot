@@ -40,7 +40,7 @@ class AppKnowledgeTest {
         assertNull(k.find("不存在的应用"))
     }
 
-    @Test fun `a guide is given once per conversation and at most three per turn`() {
+    @Test fun guidesAreIndependentAcrossAppsAndRefreshOncePerCompaction() {
         val k = AppKnowledge(::assetFiles)
         val first = k.firstVisitNotice("s1", "com.tencent.mm")
         assertNotNull(first)
@@ -52,11 +52,20 @@ class AppKnowledgeTest {
 
         assertNotNull(k.firstVisitNotice("s1/sub-1", "tv.danmaku.bili"))
         assertNotNull(k.firstVisitNotice("s1", "com.zhihu.android"))
-        // Fourth app in the turn is held back, and offered again in the next turn.
-        assertNull(k.firstVisitNotice("s1", "com.sina.weibo"))
-        k.newTurn("s1")
         assertNotNull(k.firstVisitNotice("s1", "com.sina.weibo"))
+        k.newTurn("s1")
         assertNull(k.firstVisitNotice("s1", "com.sina.weibo"))
+        val turn = k.turnToken("s1")
+        val hints = k.hintToken("s1")
+        k.refreshInterval("s1", "c1")
+        assertTrue(hints !== k.hintToken("s1") && turn === k.turnToken("s1"))
+        assertEquals(first, k.firstVisitNotice("s1/sub", "com.tencent.mm"))
+        k.refreshInterval("s1", "c1")
+        k.refreshInterval("s1", "")
+        assertNull(k.firstVisitNotice("s1", "com.tencent.mm"))
+        assertNull(k.firstVisitNotice("s2", "com.tencent.mm"))
+        k.refreshInterval("s1", "c2")
+        assertEquals(first, k.firstVisitNotice("s1", "com.tencent.mm"))
     }
 
     @Test fun `app_guide lookup counts as given`() {

@@ -126,7 +126,9 @@ internal class AppNoteTool(
             "disable", "delete" -> setOf("action", "app", "id")
             else -> return@withContext invalid()
         }
-        if (args.keys.any { it !in fields } || !PACKAGE.matches(pkg)) return@withContext invalid()
+        if (args.keys.any { it !in fields }) return@withContext ToolResult.error("invalid_args",
+            "$action 仅支持 " + fields.joinToString())
+        if (!PACKAGE.matches(pkg)) return@withContext invalid()
         if (resolve(pkg) != pkg) return@withContext ToolResult.error("not_found", "No matching installed package.")
         val method = args["steps"] as? JsonArray
         val text = args.str("text") ?: args.str("goal")?.takeIf { method != null }

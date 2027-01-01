@@ -119,6 +119,7 @@ class ScreenTools @Inject constructor(
         @Volatile var complete = false
         @Volatile var lastPackage: String? = null
         @Volatile var lastTurn: Any? = null
+        @Volatile var lastHints: Any? = null
         @Volatile var previewTurn: Any? = null
     }
     private val nextFrame = java.util.concurrent.atomic.AtomicLong()
@@ -286,17 +287,18 @@ class ScreenTools @Inject constructor(
     private suspend fun visit(call: CallContext, t: ScreenTarget, f: Frame): String {
         val v = view(call, t.displayId)
         val pkg = f.packageName ?: return ""
-        val turn = knowledge.turnToken(call.sessionId)
+        val hints = knowledge.hintToken(call.sessionId)
+        if (v.shown === f) v.lastTurn = knowledge.turnToken(call.sessionId)
         val enteredApp = pkg != v.lastPackage
-        if (!enteredApp && turn === v.lastTurn) return ""
+        if (!enteredApp && hints === v.lastHints) return ""
         v.lastPackage = pkg
-        v.lastTurn = turn
+        v.lastHints = hints
         if (enteredApp && t.agent) agent.mute(call.sessionId, pkg)
         return optionalDiveHint { knowledge.firstVisitNotice(call.sessionId, pkg) }?.let { "\n\n$it" } ?: ""
     }
 
-    private suspend fun screenshot(t: ScreenTarget): Bitmap? =
-        if (t.agent) agent.frame(t.displayId)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    private suspend fun screenshot(t: ScreenTarget, maxWidth: Int = 0): Bitmap? =
+        if (t.agent) agent.frame(t.displayId, maxWidth)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
         else DshAccessibilityService.instance?.let { capture(it, t.displayId).bitmap }
 
     /** Accessibility screenshot, retried once when the previous one was less than a second ago. */
@@ -654,8 +656,10 @@ class ScreenTools @Inject constructor(
             for ((x, y) in points) {
                 if (completed > 0) delay(150)
                 interrupted(t, sid, service, token, ::stop)?.let { return it }
-                val image = screenshot(t) ?: return stop("Screen unavailable.")
-                if (image.width != map.screenWidth || image.height != map.screenHeight || isBlank(image))
+                // Only the first frame needs full-resolution OCR. Keep taps in display pixels.
+                val width = if (t.agent && completed > 0) map.screenWidth / 2 else map.screenWidth
+                val image = screenshot(t, width) ?: return stop("Screen unavailable.")
+                if (image.width != width || image.height != map.screenHeight * width / map.screenWidth || isBlank(image))
                     return stop("Display changed or protected.")
                 val now = Bitmap.createScaledBitmap(image, preview.width, preview.height, true)
                 if (completed > 0 && !sameRegion(preview, now, preview.width / 2, preview.height / 12))
@@ -846,7 +850,7 @@ class ScreenTools @Inject constructor(
                     "Use frameId=$token with image pixels. No extra offset."
                 val hint = if (t.agent || d != 0) "" else
                     hostProfiles.profile()?.captureHint(protected.width, protected.height).orEmpty()
-                return ToolResult.image(Images.MIME, Base64.encodeToString(img.bytes, Base64.NO_WRAP), caption + hint)
+                return ToolResult.image(Images.MIME, Base64.encodeToString(img.bytes, Base64.NO_WRAP), caption + hint + visit(call, t, page))
             }
         },
         object : ScreenTool("screen_tap", Risk.write, true,

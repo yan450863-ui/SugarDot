@@ -115,11 +115,6 @@ internal object ExperienceMethod {
         return null
     }
 
-    fun isToolMethod(steps: JsonArray?): Boolean = !steps.isNullOrEmpty() &&
-        steps.all { step -> step is JsonObject && ("command" in step || "check" in step ||
-            step.str("tool")?.let { !it.startsWith("screen_") && !it.startsWith("app_") } == true) } &&
-        steps.any { step -> step is JsonObject && ("command" in step || "tool" in step) }
-
     fun index(steps: JsonArray): String = steps.joinToString(" ") { step ->
         val obj = step as? JsonObject ?: return@joinToString ""
         val action = obj.keys.firstOrNull { it in verbs } ?: return@joinToString ""

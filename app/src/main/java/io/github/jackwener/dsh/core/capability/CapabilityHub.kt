@@ -362,6 +362,7 @@ class CapabilityHub @Inject constructor(
                 if (sid.isBlank() || '/' in sid || ruleIdOfSession(sid) != null || ToolGroup.Apps !in policy.enabledGroups ||
                     experience.tracker.token(sid) == null) return@buildJsonObject
                 val learn = params.bool("note") == true && policy.reflectExperience && sessions.get().allowsDeviceMutation(sid)
+                refreshExperience(sid)
                 appKnowledge.commandNotice(sid, context.packageName, params.str("via").orEmpty(), params.str("program").orEmpty(),
                     params.str("subcommand").orEmpty(), params.bool("guide") == true, learn)?.let { put("hint", it) }
             }
@@ -436,6 +437,8 @@ class CapabilityHub @Inject constructor(
         // Answer a little before the engine gives up, so the model gets a clear result instead of a bare timeout.
         val budgetMs = (budget - ANSWER_MARGIN_MS).coerceAtLeast(budget / 2)
         val call = CallContext(sessionId, callId, unattended, SystemClock.elapsedRealtime() + budgetMs, viaEngine)
+        if (viaEngine && !unattended && (group == ToolGroup.Screen || group == ToolGroup.Apps))
+            refreshExperience(sessionId.substringBefore('/'))
         val learningTurn = experience.tracker.token(sessionId)
         val liveKey = liveSeq.incrementAndGet()
         // Foreground access is explicit; a missing background display is not a fallback.
@@ -493,6 +496,13 @@ class CapabilityHub @Inject constructor(
         return completed.appendText(guidance, includeInError = false)
     }
 
+    private suspend fun refreshExperience(sessionId: String) {
+        optionalDiveHint {
+            val events = sessions.get().state(sessionId).value.events
+            appKnowledge.refreshInterval(sessionId, softwareSkillInterval(events))
+        }
+    }
+
     internal suspend fun peerDisplayIssue(): String? = when {
         agentScreen.unavailableReason() != null -> "agent_display_off"
         io.github.jackwener.dsh.service.DshAccessibilityService.instance == null -> "accessibility_unavailable"
@@ -512,7 +522,7 @@ class CapabilityHub @Inject constructor(
     }
 
     /**
-     * The user spoke (a new turn or steering): the loop guard, the app-guide cap and route tracking
+     * The user spoke (a new turn or steering): the loop guard, experience hints and route tracking
      * start over ([text] ranks app notes), and agent-screen actions resume after a 我来接管.
      */
     fun onUserPrompt(sessionId: String, text: String = "") {

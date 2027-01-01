@@ -161,6 +161,14 @@ class SoftwareSkillBookTest {
     private val download = checkNotNull(softwareSkillFor("browser_act", "download_unsupported"))
     private val downloadOpen = checkNotNull(softwareSkillFor("browser_open", "download_unsupported"))
 
+    @Test fun failedOrIncompleteCompactionDoesNotRefreshHints() {
+        val events = listOf(event(1, "compaction/end", "ok"), event(2, "compaction/start", "pending"),
+            event(3, "compaction/end"), event(4, "compaction/end", "failed", failed = true),
+            LoggedEvent(5, "compaction/end", 5, buildJsonObject { put("compactionId", "cancelled"); put("success", false) }))
+        assertEquals("ok", softwareSkillInterval(events))
+        assertEquals("", softwareSkillInterval(events.drop(1)))
+    }
+
     @Test fun skipsSameSkillAcrossTurnsAndRestartsUntilSuccessfulCompaction() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val book = SoftwareSkillBook(context)

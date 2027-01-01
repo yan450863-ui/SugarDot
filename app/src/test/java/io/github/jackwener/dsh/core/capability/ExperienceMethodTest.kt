@@ -81,6 +81,38 @@ class ExperienceMethodTest {
         assertFalse(knowledge.previewHints("s", pkg).orEmpty().contains("\$recipient"))
     }
 
+    @Test fun correctShareWithoutNavigationAndRecallOnceAfterCompression() = runBlocking {
+        val goal = "微信分享文本"
+        val steps = """[{"tool":"app_send_intent","args":{"action":"android.intent.action.SEND","type":"text/plain"}},{"tap":"发送给朋友"}]"""
+        x.newTurn("s", goal)
+        k.newTurn("s", goal)
+        assertTrue(writer.invoke(method(steps, goal = goal), call).ok)
+        val id = store.all.value.single().id
+        assertTrue(k.firstVisitNotice("s", pkg)!!.contains(id))
+        val fixed = steps.replace("发送给朋友", "选择好友")
+        val correction = buildJsonObject {
+            put("app", pkg); put("id", id); put("action", "correct"); put("steps", json(fixed))
+        }
+        val extra = writer.invoke(JsonObject(correction + ("goal" to JsonPrimitive(goal))), call)
+        assertTrue(!extra.ok && extra.errorMessage.orEmpty().contains("steps"))
+        val result = writer.invoke(correction, call)
+        assertTrue(result.errorMessage, result.ok)
+        val saved = AppNotes(file, { "1" }).all.value.single()
+        assertEquals(id, saved.id)
+        assertEquals(json(fixed), saved.method)
+        assertNull(DiveRoute.labels(saved))
+        val notice = k.firstVisitNotice("s", pkg)!!
+        assertTrue(notice.contains(id) && notice.contains("选择好友"))
+        assertNull(k.firstVisitNotice("s", pkg))
+        k.refreshInterval("s", "c1")
+        assertEquals(notice, k.firstVisitNotice("s", pkg))
+        assertNull(k.firstVisitNotice("s", pkg))
+        assertTrue(read(pkg, "id", id).contains("选择好友"))
+        store.setEnabled(id, false)
+        k.refreshInterval("s", "c2")
+        assertNull(k.firstVisitNotice("s", pkg))
+    }
+
     @Test fun checkRequiresPlaceholdersWithoutPrivateSuffixOrExtraFields() {
         val safe = "核对收件人\$recipient和正文\$text"
         fun problem(value: String) = ExperienceMethod.problem(buildJsonArray {
@@ -143,6 +175,9 @@ class ExperienceMethodTest {
         assertTrue(writer.invoke(correction, call).ok)
         val updated = hint()!!
         assertTrue(updated.contains(id) && updated.contains("--stat") && !updated.contains("--oneline"))
+        k.refreshInterval("s", "c1")
+        assertEquals(updated, hint())
+        k.refreshInterval("s", "c1")
         assertNull(hint())
         store.setEnabled(id, false)
         assertNull(hint())
