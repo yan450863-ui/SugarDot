@@ -82,12 +82,8 @@ internal fun UpdatePanel(
                 val entry = remember { Animatable(0f) }
                 LaunchedEffect(Unit) { entry.animateTo(1f, tween(320, easing = CubicBezierEasing(.22f, .9f, .24f, 1.14f))) }
                 val close by rememberUpdatedState(dismiss)
-                Box(Modifier.matchParentSize()
-                    .then(if (dark) Modifier.background(Color(0xFF0C1423)) else Modifier.background(
-                        Brush.linearGradient(listOf(Color(0xFFD5E4FC), Color(0xFFEDF1FA), Color(0xFFCADBF9)))))
-                    .background(Brush.verticalGradient(0f to Color.Transparent, .26f to Color(0x30345184),
-                        .68f to Color(0x3614244B), 1f to Color.Transparent))
-                    .pointerInput(Unit) { detectTapGestures { close() } })
+                // The platform dialog already dims the page underneath the floating card.
+                Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { close() } })
                 val shape = RoundedCornerShape(28.dp)
                 Column(Modifier.padding(horizontal = if (narrow) 16.dp else 24.dp)
                     .widthIn(max = 392.dp).fillMaxWidth().heightIn(max = maxHeight - if (compact) 64.dp else 116.dp)

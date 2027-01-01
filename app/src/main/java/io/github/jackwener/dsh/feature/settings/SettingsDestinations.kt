@@ -121,7 +121,8 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     row(about, R.string.diag_generate, legacyDiagnosticTitles(context).joinToString(" ") +
         " 导出诊断报告 运行检查 故障排查 健康检查 运行日志 错误日志 崩溃记录 异常退出 log diagnostics")
     aboutPage(SettingsSection.GettingStarted, "入门 使用指南 帮助 教程 新手教程")
-    aboutPage(SettingsSection.ReleaseHistory, "更新日志 版本记录 历史版本 版本历史 changelog")
+    add(SearchDestination(text(R.string.release_history_title), text(about.label), R.drawable.dsw_flat_list_outline,
+        "更新日志 版本记录 历史版本 版本历史 changelog"))
     aboutPage(SettingsSection.NetworkDiagnosis, "网络检测 网络测试 网络连接 代理")
     aboutPage(SettingsSection.OptimizationFeedback, "提交反馈 问题反馈 建议 bug")
     aboutPage(SettingsSection.AppUpdate, "版本升级 软件更新 应用升级")
@@ -155,7 +156,7 @@ internal fun pinyinTerms(labels: List<String>): Map<String, String> = runCatchin
 @Composable
 internal fun SettingsResults(
     query: String, groups: List<Pair<Int, List<SettingsIndexEntry>>>, settings: Settings,
-    open: (Route) -> Unit, folder: (Boolean) -> Unit,
+    open: (Route) -> Unit, showHistory: () -> Unit, folder: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -177,7 +178,11 @@ internal fun SettingsResults(
             SettingsRow(item.title, item.path, divider = false, leading = { SettingsRowIcon(item.icon) },
                 onClick = {
                     focus.clearFocus()
-                    if (item.route != null) open(item.route) else folder(checkNotNull(item.externalFolder))
+                    when {
+                        item.route != null -> open(item.route)
+                        item.externalFolder != null -> folder(item.externalFolder)
+                        else -> showHistory()
+                    }
                 }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = Dsh.colors.labelSecondary) })
         })
     }

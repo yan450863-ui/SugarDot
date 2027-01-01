@@ -45,8 +45,8 @@ import javax.inject.Singleton
 sealed interface UpdateState {
     /** No newer release known. */
     data object None : UpdateState
-    /** The manual check found the installed build is already the latest release. */
-    data class History(val m: UpdateManifest) : UpdateState
+    /** Open immediately with cached or bundled notes, then refresh in place. */
+    data class History(val m: UpdateManifest?) : UpdateState
     /** [signerOk] false: the release is signed by another key than this install (a self-built / debug build): manual download only. */
     data class Available(val m: UpdateManifest, val signerOk: Boolean) : UpdateState
     data class Downloading(val m: UpdateManifest, val done: Long, val total: Long,
@@ -185,6 +185,15 @@ class AppUpdater @Inject constructor(
     /** 检查更新 (manual): also offers a version skipped before. */
     fun checkNow() { if (!localOnly) scope.launch { check(manual = true) } }
 
+    fun showHistory() {
+        if (_state.value != UpdateState.None) return showPrompt()
+        val cached = prefs.getString(KEY_HISTORY, null)?.let { runCatching { UpdateManifest.parseGitHub(it) }.getOrNull() }
+        val history = UpdateState.History(cached?.takeIf { it.versionCode == installedVersionCode })
+        _state.value = history
+        _prompt.value = true
+        if (!localOnly) scope.launch { check(manual = true, history = history) }
+    }
+
     private fun minimumCode() = maxOf(installedVersionCode, prefs.getLong(KEY_HIGHEST_CODE, 0L), skippedCode() ?: 0L,
         _state.value.manifest?.takeIf(::signerOk)?.versionCode ?: 0L)
 
@@ -197,7 +206,8 @@ class AppUpdater @Inject constructor(
         }
         // A foreground check and a download confirmation can finish out of order.
         manifest.requireAtLeast(minimumCode())
-        if (signerOk(manifest)) prefs.edit().putLong(KEY_HIGHEST_CODE, manifest.versionCode).apply()
+        if (signerOk(manifest)) prefs.edit().putLong(KEY_HIGHEST_CODE, manifest.versionCode)
+            .putString(KEY_HISTORY, manifest.raw).apply()
         Log.i(TAG, "SugarDot update ${manifest.versionName} (${manifest.versionCode})")
         return manifest
     }
@@ -213,18 +223,20 @@ class AppUpdater @Inject constructor(
         return offer
     }
 
-    private suspend fun check(manual: Boolean) {
+    private suspend fun check(manual: Boolean, history: UpdateState.History? = null) {
         if (_checking.value || _state.value.transferring) return
         if (!manual && (_state.value is UpdateState.Ready || _state.value is UpdateState.Failed)) return
         _checking.value = true
         try {
             val m = latestManifest()
+            // A late response may populate the cache, but must not reopen a dismissed dialog.
+            if (history != null && _state.value !== history) return
             val offer = recordOffer(m, manual)
             // A download / install of this version in progress stays; a newer release replaces an older offer.
             val cur = _state.value
             if (cur.transferring || cur is UpdateState.Installing || cur is UpdateState.AwaitingUnknownSources) return
             if (offer != Offer.Offer) {
-                if (manual && offer == Offer.NotNewer) {
+                if ((manual || cur is UpdateState.History) && offer == Offer.NotNewer) {
                     _state.value = UpdateState.History(m)
                     _prompt.value = true
                     return
@@ -237,7 +249,7 @@ class AppUpdater @Inject constructor(
                 return
             }
             prefs.edit().putString(KEY_MANIFEST, m.raw).apply()
-            if (cur.manifest?.matchesOffer(m) != true || cur is UpdateState.Available) {
+            if (cur is UpdateState.History || cur.manifest?.matchesOffer(m) != true || cur is UpdateState.Available) {
                 _state.value = UpdateState.Available(m, signerOk(m))
             }
             val show = if (manual) true else {
@@ -650,6 +662,7 @@ class AppUpdater @Inject constructor(
         private const val ACTION_LOCAL_STATUS = "io.github.jackwener.dsh.LOCAL_UPDATE_STATUS"
         private const val EXTRA_UPDATE_ATTEMPT = "local_update_attempt"
         private const val KEY_MANIFEST = "manifest"
+        private const val KEY_HISTORY = "release_notes"
         private const val KEY_HIGHEST_CODE = "highest_official_version_code"
         private const val KEY_SKIPPED = "skipped_version_code"
         private const val KEY_SNOOZED = "snoozed_at"

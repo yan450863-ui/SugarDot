@@ -29,7 +29,8 @@ data class UpdateManifest(
     val earlierChanges: List<ReleaseChange> = emptyList(),
 ) {
     data class Apk(val name: String, val size: Long, val sha256: String, val urls: List<String>)
-    data class ReleaseChange(val versionCode: Long, val versionName: String, val notes: Map<String, String>)
+    data class ReleaseChange(val versionCode: Long, val versionName: String, val notes: Map<String, String>,
+                             val publishedAt: String? = null)
 
     /** Notes in the UI language ([lang] `zh` / `en` …), else English, else any. */
     fun notesFor(lang: String): String? = notes[lang] ?: notes["en"] ?: notes.values.firstOrNull()
@@ -111,7 +112,7 @@ data class UpdateManifest(
                     (value as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
                         ?.content?.let { language to it }
                 }?.toMap().orEmpty()
-                ReleaseChange(previousCode, previousName, previousNotes)
+                ReleaseChange(previousCode, previousName, previousNotes, row.str("publishedAt"))
             }.distinctBy { it.versionCode }
             return UpdateManifest(code, name, minSdk, Apk(apkName, size, sha, urls), signer, notes, root.str("publishedAt"), text, history)
         }

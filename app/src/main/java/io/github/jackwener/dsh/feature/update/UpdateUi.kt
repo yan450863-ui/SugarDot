@@ -52,7 +52,6 @@ import io.github.jackwener.dsh.core.update.amount
 @Composable
 fun UpdateHost(updater: AppUpdater) {
     LocalUpdateHost(updater)
-    if (updater.localOnly) return
     val localPrompt by updater.localPrompt.collectAsStateWithLifecycle()
     val prompt by updater.prompt.collectAsStateWithLifecycle()
     val state by updater.state.collectAsStateWithLifecycle()
@@ -62,6 +61,11 @@ fun UpdateHost(updater: AppUpdater) {
 @Composable
 private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
     val context = LocalContext.current
+    if (state is UpdateState.History) {
+        UpdatePanel(updater::hidePrompt, BuildConfig.VERSION_NAME, UpdateAction(stringResource(R.string.close), updater::hidePrompt),
+            installed = true) { ReleaseNotes(state.m, it) }
+        return
+    }
     val m = state.manifest ?: return
     val feedback = rememberFeedback()
     var confirmStop by remember(state is UpdateState.Ready) { mutableStateOf(false) }
@@ -108,13 +112,12 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
         updater.skip()
         feedback.show(context.getString(R.string.upd_skipped_message, m.versionName))
     }) else null
-    val installed = state is UpdateState.History
-    UpdatePanel(dismiss, if (installed) BuildConfig.VERSION_NAME else m.versionName, primary, secondary, skip,
-        installed = installed, danger = busy, quiet = state is UpdateState.Verifying || state is UpdateState.Available && !offer,
-        bytes = if (installed) null else m.apk.size, phase = state::class to busy) { c ->
+    UpdatePanel(dismiss, m.versionName, primary, secondary, skip,
+        danger = busy, quiet = state is UpdateState.Verifying || state is UpdateState.Available && !offer,
+        bytes = m.apk.size, phase = state::class to busy) { c ->
         when {
             busy -> UpdateMessage(stringResource(R.string.upd_stop_message), c)
-            offer || installed -> ReleaseNotes(m, c)
+            offer -> ReleaseNotes(m, c)
             state is UpdateState.Available -> UpdateMessage(stringResource(R.string.upd_signature_message), c, error = true)
             state is UpdateState.Downloading -> UpdateProgress(state, c)
             state is UpdateState.Verifying -> UpdateMessage(stringResource(R.string.upd_verifying), c)

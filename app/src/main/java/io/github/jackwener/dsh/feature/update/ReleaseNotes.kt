@@ -22,11 +22,12 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.update.UpdateManifest
 import io.github.jackwener.dsh.feature.settings.releaseNotes
 
-@Composable
-internal fun InstalledReleaseDialog(dismiss: () -> Unit) {
-    UpdatePanel(dismiss, BuildConfig.VERSION_NAME, UpdateAction(stringResource(R.string.close), dismiss),
-        installed = true) { ReleaseNotes(null, it) }
-}
+// A release absent from the APK can also be an older gap in its history.
+internal fun releaseVersions(latest: String, online: Set<String>, bundled: Set<String>): List<String> =
+    listOf(latest) + ((bundled + online) - latest).sortedByDescending { version ->
+        // Compare numeric segments; keep the original order of legacy -linux builds.
+        version.removePrefix("v").substringBefore('-').split('.').joinToString(".") { it.padStart(10, '0') }
+    }
 
 private data class Release(val version: String, val date: String?, val notes: String)
 
@@ -36,20 +37,19 @@ internal fun ReleaseNotes(manifest: UpdateManifest?, c: UpdateColors) {
     val context = LocalContext.current
     val entries = remember(manifest, language) {
         val online = manifest?.changesSince(0, language).orEmpty().toMap()
+        val dates = manifest?.earlierChanges.orEmpty().associate { it.versionName to it.publishedAt }
         val bundled = releaseNotes.associateBy { it.version }
-        val versions = (online.keys - bundled.keys).toList() + bundled.keys
+        val versions = releaseVersions(manifest?.versionName ?: BuildConfig.VERSION_NAME, online.keys, bundled.keys)
         versions.map { version ->
             val local = bundled[version]
-            // These releases shipped with plain lists. Use the approved title and paragraph copy.
-            val edited = if (language == "zh") when (version) {
-                "4.2.1" -> R.string.upd_changes_4_2_1
-                "4.2.0" -> R.string.upd_changes_4_2_0
-                "4.1.11" -> R.string.upd_changes_4_1_11
-                else -> null
-            } else null
-            val date = local?.date ?: manifest?.takeIf { it.versionName == version }?.publishedAt?.take(10)
-            Release(version, date, edited?.let { context.getString(it) } ?: online[version]
-                ?: context.getString(local?.note ?: R.string.upd_no_notes))
+            val fallback = local?.let { context.getString(it.note) }
+            val remote = online[version]
+            // Keep the edited copy for legacy bullet lists. New structured notes come from the release.
+            val notes = if (fallback?.startsWith("**") == true && remote?.startsWith("- ") == true) fallback
+                else remote ?: fallback ?: context.getString(R.string.upd_no_notes)
+            val published = if (version == manifest?.versionName) manifest.publishedAt else dates[version]
+            val date = local?.date ?: published?.take(10)
+            Release(version, date, notes)
         }
     }
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 4.dp)) {
@@ -76,7 +76,7 @@ internal fun ReleaseNotes(manifest: UpdateManifest?, c: UpdateColors) {
                 Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
                     remember(entry.notes) { releaseItems(entry.notes) }.forEach { (title, body) ->
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            if (title.isNotEmpty()) Text(title, Modifier.semantics { heading() },
+                            if (title.isNotEmpty() && title.removePrefix("v") != entry.version) Text(title, Modifier.semantics { heading() },
                                 color = c.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 24.8.sp)
                             if (body.isNotEmpty()) Text(body, color = c.muted, fontSize = 14.sp, lineHeight = 21.7.sp)
                         }

@@ -185,6 +185,8 @@ def main():
                     earlier[previous_code] = {
                         "versionCode": previous_code, "versionName": row["versionName"], "notes": row["notes"],
                     }
+                    if row.get("publishedAt"):
+                        earlier[previous_code]["publishedAt"] = row["publishedAt"]
         manifest["earlierChanges"] = [earlier[key] for key in sorted(earlier, reverse=True)[:80]]
     text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     if a.output:
