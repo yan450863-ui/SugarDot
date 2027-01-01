@@ -81,15 +81,19 @@ export function connectClient(sshClient, install, manager, clients, registry, lo
     sshClient.on('session', (accept, reject) => {
       if (!clients.has(sshClient)) return reject?.()
       const session = accept()
-      let phoneName
+      let phoneName, scan
       session.on('env', (ack, decline, info) => {
+        if (info.key === 'SUGARDOT_SCAN' && /^[a-f0-9]{32}$/.test(info.val)) {
+          scan = info.val
+          return ack?.()
+        }
         if (info.key !== 'SUGARDOT_PHONE' || typeof info.val !== 'string') return decline?.()
         phoneName = info.val.replace(/[^\p{L}\p{N}\p{M} ._()+-]/gu, '').trim().slice(0, 48)
         ack?.()
       })
       session.on('shell', (_accept, decline) => decline?.())
       session.on('subsystem', (_accept, decline) => decline?.())
-      session.on('exec', (acceptExec, rejectExec, info) => {
+      session.on('exec', async (acceptExec, rejectExec, info) => {
         if (!clients.has(sshClient) || relay && !relay.valid()) return rejectExec?.()
         const command = typeof info.command === 'string' ? info.command : ''
         if (command === 'sugardot/check-v1' && !identity.ticket && !relay && localPeer) {
@@ -102,7 +106,7 @@ export function connectClient(sshClient, install, manager, clients, registry, lo
           if (command !== 'sugardot-pair-v1') return rejectExec?.()
           const channel = acceptExec()
           channel.on('error', () => channel.destroy())
-          void manager.issue(identity.ticket, channel, phoneName)
+          void manager.issue(identity.ticket, channel, phoneName, scan)
           return
         }
         if (phoneName) void manager.rememberName(identity.username, phoneName)
@@ -115,7 +119,10 @@ export function connectClient(sshClient, install, manager, clients, registry, lo
           const channel = acceptExec()
           channel.on('error', () => channel.destroy())
           if (relay) return channel.close()
-          channel.end(manager.resume(identity.username, command.slice('sugardot-resume-v1 '.length)) ? 'OK\n' : 'EXPIRED\n')
+          try {
+            const reply = await manager.resume(identity.username, command.slice('sugardot-resume-v1 '.length), scan)
+            channel.end(reply === true ? 'OK\n' : reply ? JSON.stringify(reply) + '\n' : 'EXPIRED\n')
+          } catch { channel.end('EXPIRED\n') }
           return
         }
         if (command.length > 8192 || !command.startsWith("sh -c 'while IFS= read -r l") || !command.includes('--profile sdk')) {

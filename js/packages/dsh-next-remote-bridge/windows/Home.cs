@@ -127,6 +127,7 @@ partial class Bridge {
         var logo=new PictureBox{Image=brandImage,SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="糖点连接助手"};
         logo.SetBounds(20,9,46,46);panel.Controls.Add(logo);
         Caption(panel,"糖点连接助手",76,14,152,36,12,ink,true);
+        ActionButton(panel,"我的设备",218,14,106,MyDevices);
         ActionButton(panel,"扫码连接",460,14,118,ShowScan,true);
         ActionButton(panel,"设置",328,14,58,General);ActionButton(panel,"关于",388,14,58,About);
 
@@ -143,7 +144,7 @@ partial class Bridge {
         ActionButton(hosts,"插件管理",374,82,100,DshOptions);
         dshSwitch=Switch(hosts,"DSH NEXT",490,81,()=>ControlDsh(!DshActive()));
 
-        Caption(panel,"局域网共享",24,204,140,36,11,ink,true);
+        Caption(panel,"电脑共享",24,204,140,36,11,ink,true);
         fileHint=Caption(panel,"",166,204,406,36,9,gray);fileHint.TextAlign=ContentAlignment.MiddleRight;
         var share=Block(panel,18,244,560,162);
         share.Paint+=(s,e)=>{
@@ -163,29 +164,16 @@ partial class Bridge {
         ActionButton(share,"管理模型",374,117,100,ModelShare);
         modelButton=Switch(share,names[2],490,116,()=>{if(models!=null)StopModels();else ModelShare();});
 
-        var more=Block(panel,18,456,560,106);more.Visible=false;
-        ActionButton(more,"Agent 协作",12,11,122,Collaboration);
-        ActionButton(more,"Antigravity",142,11,124,()=>Collaboration(true));
-        ActionButton(more,"DSH Web",274,11,114,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
-        Caption(more,"配对授权",15,57,90,36,10,ink,true);
-        var services=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="连接服务"};
-        services.Items.AddRange(new object[]{"DSH NEXT","Codex","局域网共享","仅协作"});
-        services.SetBounds(110,61,123,32);more.Controls.Add(services);
-        var phones=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="已配对手机"};
-        phones.SetBounds(245,61,201,32);phones.DropDownWidth=310;more.Controls.Add(phones);
-        ActionButton(more,"授权",455,57,90,()=>PhoneActions(services,phones));
-        services.SelectedIndexChanged+=async(o,e)=>await LoadPhones(services,phones);
-        ActionButton(more,"刷新授权",396,11,152,async()=>{if(services.Enabled)await LoadPhones(services,phones);});
+        var more=Block(panel,18,456,560,58);more.Visible=false;
+        ActionButton(more,"Agent 协作",12,11,176,Collaboration);
+        ActionButton(more,"Antigravity",192,11,176,()=>Collaboration(true));
+        ActionButton(more,"DSH Web",372,11,176,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
         Button fold=null;
-        fold=ActionButton(panel,"高级设置  ﹀",12,414,120,async()=>{
+        fold=ActionButton(panel,"高级设置  ﹀",12,414,120,()=>{
             bool expand=!more.Visible;
             fold.Text=expand?"高级设置  ︿":"高级设置  ﹀";
             panel.ClientSize=new Size(panel.ClientSize.Width,expand?more.Bottom+more.Left:fold.Bottom+(fold.Top-share.Bottom));
             more.Visible=expand;
-            if(expand){
-                if(services.SelectedIndex<0)services.SelectedIndex=DshActive()?0:child!=null?1:2;
-                else if(services.Enabled)await LoadPhones(services,phones);
-            }
             var area=Screen.FromControl(panel).WorkingArea;
             if(panel.Bottom>area.Bottom)panel.Top=Math.Max(area.Top,area.Bottom-panel.Height);
         });

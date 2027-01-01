@@ -94,7 +94,7 @@ async function installSdkChannel(ctx, channel, variables, bufferedData, registry
         params = { ...params, ...ctx.get('agentDefaultModel')?.currentSelection(), cwd, approvalRequests: true }
         const result = await sdk.handleRequest(method, params)
         initialized = true
-        return { ...result, sugarDotRelay: manager.remoteGrant(username) ?? '', sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1, sugarDotMetrics: 1 }
+        return { ...result, sugarDotRelay: manager.registration(username) ?? '', sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1, sugarDotMetrics: 1 }
       }
       if (initialized && method === 'phone/models') return desktop('phoneModels')
       if (initialized && method === 'phone/select') {
@@ -230,7 +230,7 @@ export async function apply(ctx, config) {
                     const rows = payload.permission ? await manager.change(payload) : manager.permissions()
                     return pipe.end(JSON.stringify(rows) + '\n')
                   }
-                  const code = listener.active && (payload.action === 'chat' || payload.action === 'invite') ? manager.refresh(payload.action) : ''
+                  const code = listener.active && (payload.action === 'chat' || payload.action === 'invite') ? manager.refresh(payload.action, payload.group, payload.remote) : ''
                   pipe.end((code || (listener.active?'active':'inactive'))+'\n')
                 } catch { pipe.end('failed\n') }
               }).catch(()=>{})

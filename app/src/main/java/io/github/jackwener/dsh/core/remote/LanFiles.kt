@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** Pairing survives a restart. The choice of a computer is confined to this phone chat. */
 internal class LanFiles(private val context: Context, private val target: suspend (RemoteHost) -> SshTarget?) {
     constructor(context: Context, hosts: RemoteHostStore) : this(context, { host ->
-        if (hosts.get(host.id) == host) hosts.target(host) else null
+        hosts.get(host.id)?.takeIf { it.copy(relayEnabled = host.relayEnabled) == host }?.let(hosts::target)
     })
     internal class Link(val host: RemoteHost, val folder: String, val tools: LanCapabilities? = null)
     private val selected = MutableStateFlow<Map<String, Link>>(emptyMap())
