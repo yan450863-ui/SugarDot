@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SugarDot README 新稿</title>
+<style>
+  :root { color-scheme:light; --ink:#1f2328; --muted:#59636e; --border:#d1d9e0; --surface:#f6f8fa; --link:#0969da; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:white; color:var(--ink); font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
+  a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
+  a:focus-visible { outline:2px solid var(--link); outline-offset:3px; }
+  .repo-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px max(20px,calc((100% - 1024px)/2)); background:var(--surface); border-bottom:1px solid var(--border); font-size:14px; }
+  .repo-bar p { margin:0; } .repo-caption { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .preview { max-width:1024px; margin:24px auto 48px; border:1px solid var(--border); border-radius:6px; }
+  .file-bar { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 18px; border-bottom:1px solid var(--border); background:var(--surface); border-radius:6px 6px 0 0; font-size:13px; }
+  .file-label { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
+  .markdown { max-width:904px; margin:auto; padding:32px 40px 44px; overflow-wrap:break-word; }
+  h1,h2,h3,p,ul,ol,blockquote { margin:0 0 16px; }
+  h1,h2,h3 { line-height:1.25; font-weight:600; }
+  h1 { font-size:2em; } h2 { font-size:1.5em; margin-top:28px; padding-bottom:.3em; border-bottom:1px solid #d8dee4; }
+  h3 { font-size:1.13em; margin-top:22px; margin-bottom:10px; }
+  .intro { text-align:center; padding:12px 0 7px; }
+  .intro h1 { margin-bottom:12px; }
+  .intro p { margin-bottom:12px; } .intro p:last-child { margin-top:8px; }
+  .intro .compat { font-size:14px; color:var(--muted); }
+  ul,ol { padding-left:1.65em; } li+li { margin-top:.32em; }
+  .features li+li { margin-top:.55em; } .features li p { margin:0; }
+  blockquote { padding:0 1em; border-left:4px solid var(--border); color:var(--muted); }
+  blockquote p { margin:0; }
+  .markdown p:last-child { margin-bottom:0; }
+  @media(max-width:1072px) { .preview { margin-inline:24px; } }
+  @media(max-width:600px) { .preview { margin:12px 12px 30px; } .repo-bar { padding-inline:14px; } .file-bar { padding-inline:14px; } .markdown { padding:20px 16px 28px; } h1 { font-size:1.7em; } h2 { font-size:1.35em; } }
+</style>
+</head>
+<body>
+<header class="repo-bar">
+  <p><a href="https://github.com/yan450863-ui/SugarDot">yan450863-ui / <strong>SugarDot</strong></a></p>
+  <span class="repo-caption">GitHub README 预览</span>
+</header>
+<main class="preview" id="readme">
+  <div class="file-bar"><span class="file-label">README.md</span><a href="https://github.com/yan450863-ui/SugarDot">打开线上仓库 ↗</a></div>
+  <article class="markdown" aria-labelledby="title">
+    <header class="intro">
+      <h1 id="title">SugarDot 糖点</h1>
+      <p><strong>在 Android 上做任务，也能接着电脑上的对话。</strong></p>
+      <p class="compat">开源 AI 助手 · Android 10+ · ARM64 · 免 Root</p>
+      <p><strong><a href="https://github.com/yan450863-ui/SugarDot/releases/latest">下载 APK</a></strong>　·　<a href="#quickstart">上手指南</a>　·　<a href="#features">功能一览</a>　·　<a href="https://jian.sugardot.top/">官网</a></p>
+    </header>
+
+    <section aria-labelledby="use">
+      <h2 id="use">两种用法</h2>
+      <ul>
+        <li><strong>手机独立执行。</strong> 发两份会议纪要，让糖点合并重复事项，按负责人列出待办。</li>
+        <li><strong>从电脑接续。</strong> 在手机上打开已有的 Codex 或 DSH NEXT 对话，查看进度、补充要求或发附件。</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="quickstart">
+      <h2 id="quickstart">上手指南</h2>
+      <ol>
+        <li>在<a href="https://github.com/yan450863-ui/SugarDot/releases/latest">最新发行页</a>选择「安卓手机安装包（ARM64 APK）」。</li>
+        <li>打开「设置 → 模型服务」，连接服务并选好默认模型，就可以开始对话。</li>
+      </ol>
+      <p>需要接电脑时，另装 <a href="https://github.com/yan450863-ui/SugarDot/releases/latest/download/SugarDotBridge.exe">Windows 连接助手</a>，按<a href="https://github.com/yan450863-ui/SugarDot/blob/main/js/packages/dsh-next-remote-bridge/docs/DETAIL.md">扫码配对指南</a>连接。Codex 无需插件，DSH NEXT 需要配套插件。</p>
+      <blockquote><p><strong>仅配对可信手机。</strong> 已配对手机可将 Codex 对话切到完全访问，包括运行命令和修改共享目录之外的文件。</p></blockquote>
+    </section>
+
+    <section class="features" aria-labelledby="features">
+      <h2 id="features">功能一览</h2>
+      <h3>查找、整理与执行</h3>
+      <ul>
+        <li><strong>联网查资料</strong><p>搜索网页、比较不同来源，把要点和出处整理成清单或表格。</p></li>
+        <li><strong>读取和预览文件</strong><p>在对话里打开 PDF、表格、文本和图片，附件集中保存在会话工作区。</p></li>
+        <li><strong>操作其他 App</strong><p>在你授权且页面支持时，打开 App、读界面、点按、滚动或填写草稿。</p></li>
+        <li><strong>先看计划，再执行</strong><p>启用计划模式后先确认步骤，执行时可以在对话中查看工具记录。</p></li>
+      </ul>
+      <h3>连接、配置与扩展</h3>
+      <ul>
+        <li><strong>电脑会话接续</strong><p>从手机查看已配对电脑的任务进度，继续对话或发送附件。</p></li>
+        <li><strong>自选模型</strong><p>连接支持的模型服务，为对话、识图和生成任务分别选模。</p></li>
+        <li><strong>发送前脱敏</strong><p>在手机上检查并替换识别到的敏感文本，图片脱敏可选开启。</p></li>
+        <li><strong>Linux 与编程工具</strong><p>按需安装 Bash、Git 和 Python，也可加装 Android 编译工具。</p></li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="docs">
+      <h2 id="docs">文档与反馈</h2>
+      <p><a href="https://github.com/yan450863-ui/SugarDot/releases">发行记录</a> · <a href="https://github.com/yan450863-ui/SugarDot/blob/main/docs/PRIVACY.md">隐私说明</a> · <a href="https://github.com/yan450863-ui/SugarDot/blob/main/docs/BUILD-LINUX.md">从源码构建</a> · <a href="https://github.com/yan450863-ui/SugarDot/issues">反馈问题</a> · <a href="https://github.com/yan450863-ui/SugarDot/blob/main/LICENSE">Apache-2.0</a></p>
+    </section>
+  </article>
+</main>
+</body>
+</html>
