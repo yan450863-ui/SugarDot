@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>糖点 · 流式对话</title>
+<title>糖点 · 工具归组</title>
 <style>
 :root{font:15px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#141822;--muted:#656974;--accent:#4265d7}
 *{box-sizing:border-box}
@@ -14,10 +14,9 @@ button:active{transform:scale(.94)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 main{width:min(896px,95vw);height:clamp(540px,100dvh,950px);display:flex;flex-direction:column;padding:18px 0 12px;gap:14px}
-#scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,3vw,40px);flex:1;min-height:0}
-section{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
-h2{margin:0;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:16px}
-h2 svg{color:#526690;width:19px}
+#scenes{display:flex;flex:1;min-height:0;margin:auto;width:min(100%,436px)}
+section{min-width:0;min-height:0;display:flex;flex-direction:column;flex:1}
+section:not(.selected){display:none}
 .phone{flex:1;min-height:0;background:white;box-shadow:0 16px 42px #2d405411,0 1px 3px #122c4610,inset 0 0 0 1px #1328580c;border-radius:30px;overflow:hidden;display:flex;flex-direction:column;container-type:size}
 .nav,.compose,.brand,.run,.line,.prompt,.status,.bar,.playback{display:flex;align-items:center}
 .nav{justify-content:space-between;padding:14px 20px 6px;color:#232426;flex:none}
@@ -46,6 +45,31 @@ p{font-size:16px;line-height:1.64;margin:8px 0 14px;letter-spacing:.015em;overfl
 .line svg{width:17px;height:17px;flex:none}
 .line span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .line small{font-size:12px;color:#8b8d93}
+.files{width:100%;min-height:42px;text-align:left}
+.files:active{transform:none;color:#25282d}
+.files .chevron{margin-left:auto;transition:transform .2s}
+.files[aria-expanded=true] .chevron{transform:rotate(90deg)}
+.files .chevron svg{width:15px}
+.tally{display:inline-grid;vertical-align:bottom;line-height:1.45;height:1.45em;overflow:hidden;font-variant-numeric:tabular-nums}
+.tally b,.reading span,.mark svg{grid-area:1/1;font-weight:inherit}
+#details{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s ease}
+#details[aria-hidden=false]{grid-template-rows:1fr}
+#details>div{overflow:hidden;padding-left:25px}
+#details .line{font-size:13px;min-height:29px}
+.live{min-height:42px}
+.reading,.mark{display:grid;flex:none}
+.live .reading{margin-right:-4px}
+.mark{color:#51555e}
+.mark svg{width:17px;height:17px}
+.tool .line,.tool .run{font-size:15px}
+.tool .line{min-height:40px}
+.tool .sheet{display:flex;min-height:100%;flex-direction:column;justify-content:flex-end;padding-bottom:10px}
+.tool .activity{padding-bottom:12px}
+.tool .slot{height:108px}
+.tool .prompt{padding-bottom:18px}
+.tool .previous{padding-bottom:18px}
+@container (height < 535px){.tool .previous{display:none}}
+@container (width < 350px){.tool .line{font-size:14px}}
 .answer{display:flow-root}
 .answer p{margin:9px 0 14px}
 .answer span{opacity:0}
@@ -92,43 +116,40 @@ input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:lin
 input::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:#354563;box-shadow:0 1px 3px #24385c22}
 input::-moz-range-track{height:4px;background:#d4dbe8}
 input::-moz-range-progress{background:#445579}
-#choices{display:none}
+#choices{position:relative;display:flex;isolation:isolate;margin:auto;background:#e3e9f3;border-radius:15px;height:42px;padding:3px;flex:none;--w:min(29vw,106px)}
+#choices::before{content:"";position:absolute;inset:3px auto 3px 3px;width:var(--w);background:white;border-radius:12px;z-index:-1;box-shadow:0 1px 4px #192d5221;transition:transform .27s cubic-bezier(.32,.72,0,1)}
+#choices:has(button:nth-child(2)[aria-pressed=true])::before{transform:translateX(100%)}
+#choices:has(button:last-child[aria-pressed=true])::before{transform:translateX(200%)}
+#choices button{font-size:14px;width:var(--w);color:var(--muted);border-radius:12px}
+#choices button[aria-pressed=true]{color:#171d28;font-weight:600}
 @media(max-width:735px){
  main{width:min(100%,450px);padding:10px 0 max(5px,env(safe-area-inset-bottom));gap:8px}
- #scenes{display:flex}
- section{flex:1}
- section:not(.selected),h2{display:none}
- #choices{position:relative;display:flex;isolation:isolate;margin:auto;background:#e3e9f3;border-radius:15px;height:42px;padding:3px;flex:none}
- #choices::before{content:"";position:absolute;inset:3px auto 3px 3px;width:112px;background:white;border-radius:12px;z-index:-1;box-shadow:0 1px 4px #192d5221;transition:transform .27s cubic-bezier(.32,.72,0,1)}
- #choices:has(button:last-child[aria-pressed=true])::before{transform:translateX(100%)}
- #choices button{font-size:14px;width:112px;color:var(--muted);border-radius:12px}
- #choices button[aria-pressed=true]{color:#171d28;font-weight:600}
  .playback{gap:7px;height:44px}
 }
 @media(max-width:450px){
  body{background:#f2f5fa}
  .phone{border-radius:22px;box-shadow:0 1px 4px #2d405411}
 }
-@media(prefers-reduced-motion:reduce){button,#choices::before{transition:none}}
+@media(prefers-reduced-motion:reduce){button,#choices::before,.chevron,#details{transition:none}}
 </style>
 </head>
 <body>
 <main aria-label="糖点流式对话动效样稿">
   <div id="choices" role="group" aria-label="演示方式">
-    <button aria-pressed="true">折叠后回复</button>
+    <button aria-pressed="true">工具归组</button>
+    <button aria-pressed="false">折叠后回复</button>
     <button aria-pressed="false">连续上移</button>
   </div>
   <div id="scenes"></div>
   <div class="playback">
     <button id="play" aria-label="暂停"></button>
-    <input id="seek" aria-label="播放进度" type="range" min="0" max="7200" step="1" value="0">
+    <input id="seek" aria-label="播放进度" type="range" min="0" max="4750" step="1" value="0">
     <button id="rate" aria-label="半速播放" aria-pressed="false">1×</button>
     <button id="replay" aria-label="重播" title="重播"></button>
   </div>
 </main>
 <template id="screen">
   <section>
-    <h2></h2>
     <div class="phone">
       <div class="nav" aria-hidden="true">
         <i data-icon="menu"></i>
@@ -184,29 +205,117 @@ const icons = {
   plus:'<path d="M3 12h18M12 3v18"/>',
   stop:'<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   up:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
-  fold:'<path d="M3 4h18M5 13l7-6 7 6m-7-6v14"/>',
-  scroll:'<path d="m5 10 7-6 7 6m-14 9 7-6 7 6"/>',
+  spinner:'<circle cx="12" cy="12" r="9" opacity=".2"/><path d="M12 3a9 9 0 0 1 9 9" stroke-width="2.5"/>',
+  check:'<path d="m4 12 5 5L20 6" stroke-width="2.3"/>',
   play:'<path d="M6 4.5Q6 3 8 4l12 7q2 1 0 2L8 20q-2 1-2-.5Z" fill="currentColor"/>',
   pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',
   reset:'<path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/>'
 }
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24">'+icons[name]+'</svg>'
 const choices = [...document.querySelectorAll('#choices button')]
-const seek = $('#seek'), end = Number(seek.max)
+const seek = $('#seek')
 const closeAt = 2350, closeDuration = 560, freshAt = [650,1290]
 const clamp = n => Math.max(0,Math.min(1,n))
 function ease(t, start, duration) {
   const x = clamp((t-start)/duration)
   return x*x*(3-2*x)
 }
+function drawer(clip,body,height,t,at,hidden=0) {
+  const fade=ease(t,at,closeDuration)
+  const travel=ease(t,at+55,closeDuration-55)
+  const remaining=height*(1-travel)
+  clip.style.height=Math.max(0,remaining-hidden)+'px'
+  body.style.transform='translateY('+(-height*travel)+'px)'
+  body.style.opacity=1-fade*.96
+  clip.style.maskImage=fade>0 && fade<1
+    ? 'linear-gradient(transparent,black '+(Math.min(80,remaining)*Math.min(1,fade*9))+'px)' : 'none'
+}
+function toolScene(scene,get) {
+  scene.classList.add('tool')
+  get('count').remove()
+  get('phase').lastElementChild.remove()
+  get('arrow').style.transform='rotate(90deg)'
+  get('action').innerHTML=icon('stop')
+  get('answer').remove()
+  get('clip').outerHTML=`
+    <div class="activity">
+      <p>我会先检查列表翻页和文件核验的逻辑，看看是哪一步让它重复读取同一屏。</p>
+      <div class="line">${icon('search')}<span>搜索文件内容 scroll|核验|翻页</span><small>75ms</small></div>
+      <button class="line files" aria-expanded="false" aria-controls="details">
+        ${icon('file')}<span>已读取 <span class="tally" aria-hidden="true"><b>2</b><b>3</b></span> 个文件</span>
+        <i class="chevron">${icon('right')}</i>
+      </button>
+      <div class="slot">
+        <div id="details" aria-hidden="true"><div>
+          <div class="line">QuarkUploadAccessibilityService.kt</div>
+          <div class="line">TransferList.kt</div>
+          <div class="line third">TransferParsing.kt</div>
+        </div></div>
+        <div class="clip">
+          <div class="line live">
+            <i class="mark">${icon('spinner')}${icon('check')}</i>
+            <div class="reading"><span>正在读取</span><span>已读取</span></div>
+            <span>TransferParsing.kt</span>
+          </div>
+        </div>
+      </div>
+    </div>`
+  const files=get('files'), details=scene.querySelector('#details')
+  const [two,three]=get('tally').children, [spin,check]=get('mark').children
+  const third= get('third')
+  third.style.display='none'
+  const [reading,read]=get('reading').children, [before,after]=get('status').children
+  before.textContent='正在读取文件'
+  after.textContent='等待模型回应'
+  const live=get('live'),clip=get('clip')
+  const finishAt=1650, mergeAt=closeAt+closeDuration
+  let height,merged
+  function expand(open) {
+    files.setAttribute('aria-expanded',open)
+    details.setAttribute('aria-hidden',!open)
+  }
+  files.onclick=()=>{
+    setPlaying(false)
+    expand(files.getAttribute('aria-expanded')!=='true')
+  }
+  function measure() {
+    height=live.offsetHeight
+    get('feed').scrollTop=get('feed').scrollHeight
+  }
+  function render(t) {
+    const complete=ease(t,finishAt,190)
+    spin.style.transform='rotate('+t*.43+'deg)'
+    spin.style.opacity=reading.style.opacity=1-complete
+    check.style.opacity=read.style.opacity=complete
+    check.style.transform='scale('+(.76+.24*complete)+')'
+    reading.style.transform='translateY('+(-6*complete)+'px)'
+    read.style.transform='translateY('+(6*(1-complete))+'px)'
+    drawer(clip,live,height,t,closeAt)
+    const roll=ease(t,mergeAt,260)
+    two.style.transform='translateY('+(-roll*100)+'%)'
+    three.style.transform='translateY('+((1-roll)*100)+'%)'
+    before.style.opacity=1-complete
+    after.style.opacity=complete
+    if(merged!==(t>=mergeAt)){
+      merged=t>=mergeAt
+      files.setAttribute('aria-label','已读取 '+(merged?3:2)+' 个文件')
+      third.style.display=merged?'flex':'none'
+      clip.setAttribute('aria-hidden',merged)
+    }
+  }
+  return {scene,measure,render,duration:4750,reset:()=>expand(false)}
+}
 function makeScene(choice, index) {
-  const fold = index === 0
+  const fold = index === 1
   const scene = $('#screen').content.firstElementChild.cloneNode(true)
-  scene.classList.toggle('selected',fold)
+  scene.classList.toggle('selected',index===0)
   const get = name => scene.querySelector('.'+name)
-  scene.querySelector('h2').innerHTML = icon(fold?'fold':'scroll') + choice.textContent
+  scene.setAttribute('aria-label',choice.textContent)
   scene.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
   $('#scenes').append(scene)
+  get('feed').addEventListener('wheel',()=>setPlaying(false),{passive:true})
+  get('feed').addEventListener('touchmove',()=>setPlaying(false),{passive:true})
+  if(index===0) return toolScene(scene,get)
   const feed=get('feed'), sheet=get('sheet'), clip=get('clip'), body=get('body'), answer=get('answer')
   const [wait,reply]=get('status').children, fresh=[...scene.querySelectorAll('.fresh')]
   const [executing,completed]=get('phase').children, arrow=get('arrow')
@@ -264,20 +373,13 @@ function makeScene(choice, index) {
   }
   function render(t) {
     if (!feed.clientWidth) return
-    const fade=fold?ease(t,closeAt,closeDuration):0
-    const travel=fold?ease(t,closeAt+55,closeDuration-55):0
-    const remaining=height*(1-travel)
     let reveal=0
     fresh.forEach((line,i)=>{
       const v=ease(t,freshAt[i]-55,325)
       reveal+=v
       line.style.opacity=ease(t,freshAt[i],230)
     })
-    clip.style.height=Math.max(0,remaining-rowHeight*(2-reveal))+'px'
-    body.style.transform='translateY('+(-height*travel)+'px)'
-    body.style.opacity=1-fade*.96
-    clip.style.maskImage=fade>0 && fade<1
-      ? 'linear-gradient(transparent,black '+(Math.min(80,remaining)*Math.min(1,fade*9))+'px)' : 'none'
+    drawer(clip,body,height,t,fold?closeAt:Infinity,rowHeight*(2-reveal))
     arrow.style.transform='rotate('+(90*(1-ease(t,closeAt,300)*Number(fold)))+'deg)'
     answer.style.display=t<start?'none':'flow-root'
     for(const {span,at} of chars) span.style.opacity=ease(t,at,135)
@@ -291,38 +393,38 @@ function makeScene(choice, index) {
     // 相继换行的位移相加，前一行的速度不重置。
     feed.scrollTop=moves.reduce((y,m)=>y+m.delta*ease(t,m.at,390),0)
   }
-  feed.addEventListener('wheel',()=>setPlaying(false),{passive:true})
-  feed.addEventListener('touchmove',()=>setPlaying(false),{passive:true})
-  return {scene,measure,render}
+  return {scene,measure,render,duration:7200}
 }
 const scenes=choices.map(makeScene)
+let current=scenes[0]
 let time=0, speed=1, playing=false, previous=0, frame
 function paint(t) {
-  time=Math.min(t,end)
+  time=Math.min(t,current.duration)
   seek.value=time
-  seek.style.setProperty('--progress',(100*time/end)+'%')
+  seek.style.setProperty('--progress',(100*time/current.duration)+'%')
   seek.setAttribute('aria-valuetext',(time/1000).toFixed(1)+' 秒')
-  scenes.forEach(s=>s.render(time))
+  current.render(time)
 }
 function layout() {
-  scenes.forEach(s=>s.measure())
+  current.measure()
   paint(time)
 }
 function tick(now) {
   paint(time+Math.max(0,now-previous)*speed)
   previous=now
-  if(time>=end) setPlaying(false)
+  if(time>=current.duration) setPlaying(false)
   else frame=requestAnimationFrame(tick)
 }
 function setPlaying(value) {
   cancelAnimationFrame(frame)
   playing=value
   if(playing) {
-    if(time>=end) paint(0)
+    current.reset?.()
+    if(time>=current.duration) paint(0)
     previous=performance.now()
     frame=requestAnimationFrame(tick)
   }
-  const label=value?'暂停':time>=end?'重新播放':'播放'
+  const label=value?'暂停':time>=current.duration?'重新播放':'播放'
   $('#play').innerHTML=icon(value?'pause':'play')
   $('#play').setAttribute('aria-label',label)
   $('#play').title=label
@@ -342,11 +444,14 @@ choices.forEach((button,index)=>button.onclick=()=>{
     item.setAttribute('aria-pressed',i===index)
     scenes[i].scene.classList.toggle('selected',i===index)
   })
+  current=scenes[index]
+  seek.max=current.duration
   layout()
   replay()
 })
 window.addEventListener('resize',layout)
 document.addEventListener('visibilitychange',()=>{previous=performance.now()})
+seek.max=current.duration
 layout()
 setPlaying(!matchMedia('(prefers-reduced-motion:reduce)').matches)
 </script>
