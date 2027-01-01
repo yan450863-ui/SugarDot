@@ -55,11 +55,11 @@ nav button:active { transform:scale(.86) }
   box-shadow:0 16px 52px -12px var(--shadow),0 3px 10px -4px var(--shadow) }
 .scene { width:100%; height:auto; display:block; stroke:none; overflow:hidden }
 .scene *, .scene, body, .panel, .strip, .row, .thumb, .option, .name svg {
-  transition:background-color calc(.34s * var(--speed)), color calc(.25s * var(--speed)),
-    fill calc(.48s * var(--speed)),stop-color calc(.48s * var(--speed)),border-color .3s
+  transition:background-color calc(.23s * var(--speed)), color calc(.16s * var(--speed)),
+    fill calc(.32s * var(--speed)),stop-color calc(.32s * var(--speed)),border-color calc(.23s * var(--speed))
 }
 .scene .day,.scene .night { transform-box:fill-box; transform-origin:center;
-  transition:opacity calc(.38s * var(--speed)),transform calc(.56s * var(--speed)) cubic-bezier(.2,.84,.22,1) }
+  transition:opacity calc(.25s * var(--speed)),transform calc(.38s * var(--speed)) cubic-bezier(.2,.84,.22,1) }
 .night, .dark .day { opacity:0; transform:translateY(29px) scale(.8) }
 .dark .night { opacity:1; transform:none }
 .rows { padding:4px 26px 7px }
@@ -81,24 +81,29 @@ nav button:active { transform:scale(.86) }
 .strip::before { content:""; position:absolute; inset:-3px 0; z-index:-1 }
 .option { flex:0 0 calc(100% * var(--rest)); font-size:14px; white-space:nowrap; color:var(--dim) }
 .option[aria-checked=true] { flex-basis:calc(100% * var(--active)); color:var(--primary) }
-/* 标签以整条轨道为参照，点击区随选中项变宽，文字不跟着重排。 */
+/* 图标与倍速数字固定在轨道上。双栏共用中间的展开空间。 */
 .caption { position:absolute; left:calc(var(--pad) + (100% - 2 * var(--pad)) * var(--anchor));
   top:50%; transform:translate(-50%,-50%); display:flex; align-items:center; pointer-events:none }
 .option[aria-checked=true] .sun { color:var(--sun) }
 .option[aria-checked=true] .moon { color:var(--moon) }
 .option svg { width:21px; height:21px }
-#reply .option svg { position:absolute; width:17px; height:17px; stroke-width:2;
-  opacity:0; transition:opacity calc(.14s * var(--speed)) }
-#reply .option:first-of-type svg { left:calc(100% + 6px) }
-#reply .option:last-of-type svg { right:calc(100% + 6px) }
-#reply .option[aria-checked=true] svg { opacity:1; transition-delay:calc(.08s * var(--speed)) }
+#reply .option svg { width:19px; height:19px; stroke-width:2 }
+.reveal { position:absolute; opacity:var(--open); color:var(--primary);
+  clip-path:inset(0 calc((1 - var(--open))*100%) 0 0) }
+.option:first-of-type .reveal { left:calc(100% + 7px) }
+.option:last-of-type .reveal { right:calc(100% + 7px);
+  clip-path:inset(0 0 0 calc((1 - var(--open))*100%)) }
+#theme .reveal { display:flex; align-items:center; justify-content:center; width:25px; height:20px }
+#theme .reveal svg { width:24px; height:20px; stroke-width:1.6 }
+#theme .cloud { color:var(--sun) }
+#theme .stars { color:var(--moon) }
 .row:has(#speed) { flex-direction:column; align-items:stretch; gap:12px; padding:17px 0 }
-#speed { width:100%; font-variant-numeric:tabular-nums }
+#speed { --speed:1; width:100%; font-variant-numeric:tabular-nums }
 #speed .option { font-size:14px }
-.sun circle, .moon path:first-child { fill:transparent; transition:fill .2s }
+.sun circle, .moon path:first-child { fill:transparent; transition:fill calc(.16s * var(--speed)) }
 [aria-checked=true] .sun circle, [aria-checked=true] .moon path:first-child,
 #toast .sun circle, #toast .moon path:first-child { fill:currentColor }
-.sun line, .moon .star { transform-box:fill-box; transform-origin:center; transition:opacity .2s }
+.sun line, .moon .star { transform-box:fill-box; transform-origin:center; transition:opacity calc(.16s * var(--speed)) }
 [aria-checked=false] .sun line { opacity:.66 }
 [aria-checked=false] .moon .star { opacity:0 }
 .switch { --travel:20px; width:calc(32px + var(--travel)); height:32px; flex:none; border-radius:24px;
@@ -109,9 +114,9 @@ nav button:active { transform:scale(.86) }
   border-radius:50%; background:white; box-shadow:0 1px 3px #142d522b;
   transform:translateX(calc(var(--p) * var(--travel))) }
 .knob svg { width:17px; height:17px; color:#2461d6; stroke-width:3.1; opacity:0;
-  stroke-dasharray:1; stroke-dashoffset:1; transition:opacity .1s,stroke-dashoffset .15s }
+  stroke-dasharray:1; stroke-dashoffset:1; transition:opacity calc(.09s * var(--speed)),stroke-dashoffset calc(.12s * var(--speed)) }
 [aria-checked=true] .knob svg { opacity:1; stroke-dashoffset:0;
-  transition:opacity .1s,stroke-dashoffset calc(.21s * var(--speed)) ease-out calc(.075s * var(--speed)) }
+  transition:opacity calc(.09s * var(--speed)),stroke-dashoffset calc(.15s * var(--speed)) ease-out calc(.035s * var(--speed)) }
 .row:has(.switch) { cursor:pointer; -webkit-tap-highlight-color:transparent }
 #toast {
   position:fixed; z-index:2; top:max(15px,env(safe-area-inset-top)); left:50%;
@@ -122,6 +127,7 @@ nav button:active { transform:scale(.86) }
 }
 #toast.show { visibility:visible; transform:translate(-50%,0) scale(1); opacity:1;
   transition:opacity .16s,transform .31s cubic-bezier(.2,1.55,.41,1) }
+#toast { --speed:1 }
 #toast svg { width:18px; height:18px }
 #toast .sun { color:#ffca62 }
 #toast .moon { color:#5357a5 }
@@ -229,6 +235,8 @@ const icons = {
   check:'<path pathLength="1" d="m5 12 4.5 4.5L19 7"/>',
   queue:'<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h10"/>',
   interrupt:'<path d="M3 5h17M3 12h6M3 19h10"/><path d="M21 15v-1q0-2-2-2h-6m3-3-3 3 3 3"/>',
+  cloud:'<path d="M5 17h13a3.5 3.5 0 0 0 .2-7 6 6 0 0 0-11.5-.6A3.9 3.9 0 0 0 5 17Z"/>',
+  stars:'<path d="M9 6q0 6 5 6-5 0-5 6 0-6-5-6 5 0 5-6Z" fill="currentColor"/><path d="M18 3v5m-2.5-2.5h5M18 17v3m-1.5-1.5h3"/>',
   sun:'<circle cx="12" cy="12" r="4.5"/>'+Array.from({length:8},(_,i)=>
     '<g transform="rotate('+45*i+' 12 12)"><line x1="12" y1="1.5" x2="12" y2="4"/></g>').join(''),
   moon:'<path d="M19.6 15a8.7 8.7 0 1 1-10-11 9.1 9.1 0 0 0 10 11Z"/><path class="star" d="M16.7 2v5m-2.5-2.5h5"/><circle class="star" cx="21" cy="9.4" r=".65"/>',
@@ -240,7 +248,8 @@ function icon(name) {
 function animate(el, frames, duration, delay=0) {
   if (reduced.matches) return;
   el.getAnimations().filter(a => !(a instanceof CSSTransition)).forEach(a=>a.cancel());
-  el.animate(frames,{duration:duration*speed,delay:delay*speed,easing:'ease-out',fill:'backwards'});
+  const scale = el.closest('#toast,#speed,nav') ? 1 : speed;
+  el.animate(frames,{duration:duration*scale,delay:delay*scale,easing:'ease-out',fill:'backwards'});
 }
 function highlight(svg) {
   const pop = { transform:['scale(.62)','scale(1.13)','scale(1)'] };
@@ -252,11 +261,11 @@ function highlight(svg) {
     svg.querySelectorAll('path').forEach((part,i) => animate(part,{opacity:[.3,1]},180,i*42));
   } else {
     if (svg.matches('.sun,.moon')) {
-      animate(svg,{transform:['scale(.76)','scale(1.12)','scale(1)'],
-        filter:['drop-shadow(0 0 0 transparent)','drop-shadow(0 0 4px currentColor)','drop-shadow(0 0 0 transparent)']},490);
+      animate(svg,{transform:['scale(.92)','scale(1.08)','scale(1)'],
+        filter:['drop-shadow(0 0 0 transparent)','drop-shadow(0 0 3px currentColor)','drop-shadow(0 0 0 transparent)']},300);
     } else animate(svg,pop,310);
     svg.querySelectorAll('line,.star').forEach((part,i) => {
-      animate(part,{opacity:[.1,1,1],transform:['scale(.1)','scale(1.4)','scale(1)']},280,65+i*33);
+      animate(part,{opacity:[.1,1,1],transform:['scale(.2)','scale(1.25)','scale(1)']},155,25+i*17);
     });
   }
 }
@@ -270,14 +279,19 @@ function toast(symbol, message) {
 }
 const controls = [
   {id:'theme', label:'外观', symbol:'palette', initial:0, choices:[['sun','浅色模式'],['moon','深色模式']]},
-  {id:'reply', label:'回复方式', symbol:'send', initial:0, text:true, choices:[['queue','排队'],['interrupt','插话']]},
+  {id:'reply', label:'回复方式', symbol:'send', initial:0, choices:[['queue','排队'],['interrupt','插话']]},
   {id:'notify', label:'完成提醒', symbol:'bell', initial:1},
   {id:'haptic', label:'触感反馈', symbol:'phone', initial:0},
-  {id:'speed', label:'动效速度', symbol:'clock', initial:1, text:true,
+  {id:'speed', label:'动效速度', symbol:'clock', initial:1,
     choices:[.5,1,1.5,2].map(rate=>[null,rate+'×',rate])}
 ];
 const clamp = (x,max=1) => Math.min(max,Math.max(0,x));
-function createControl({id,label,symbol,initial,choices,text}) {
+function caption(key,name) {
+  if (!key) return name;
+  const detail = key==='sun' ? icon('cloud') : key==='moon' ? icon('stars') : name;
+  return icon(key)+'<span class="reveal">'+detail+'</span>';
+}
+function createControl({id,label,symbol,initial,choices}) {
   const isSwitch = !choices;
   const row = document.createElement('div');
   row.className = 'row';
@@ -285,7 +299,7 @@ function createControl({id,label,symbol,initial,choices,text}) {
     ? '<button class="switch" role="switch"><span class="knob">'+icon('check')+'</span></button>'
     : '<div class="strip" role="radiogroup"><span class="thumb"></span>'+choices.map(([key,name])=>
       '<button class="option" role="radio" aria-label="'+name+'"><span class="caption">'+
-      (key?icon(key):'')+(text?name:'')+'</span></button>').join('')+'</div>');
+      caption(key,name)+'</span></button>').join('')+'</div>');
   $('.rows').append(row);
   const el = row.lastElementChild, marker = el.firstElementChild;
   el.id = id;
@@ -299,32 +313,41 @@ function createControl({id,label,symbol,initial,choices,text}) {
     el.style.setProperty('--active',active);
     el.style.setProperty('--rest',rest);
     options.forEach((button,i)=>{
-      const edge = count===2 ? (text ? .22 : .25) : active/2;
+      const edge = count===2 ? .205 : (rest+active)/4;
       button.style.setProperty('--anchor',edge + i*(1-2*edge)/(count-1));
     });
   }
-  let value = initial, position = value, frame, down;
+  let value = initial, position = value, stretch = 0, frame, down;
 
-  function paint(x, shrink=0) {
+  function paint(x, extra=0) {
     position = x;
+    stretch = extra;
     if (isSwitch) {
       el.style.setProperty('--p',clamp(x));
     } else {
-      const inset = active*.06*shrink;
-      marker.style.setProperty('--span',active-2*inset);
-      marker.style.setProperty('--offset',x*rest+inset);
+      marker.style.setProperty('--span',active+extra);
+      marker.style.setProperty('--offset',x*rest-extra/2);
+      if (count===2) options.forEach((button,i)=>{
+        button.style.setProperty('--open',clamp(1-2*Math.abs(x-i)));
+      });
     }
   }
   function settle() {
     cancelAnimationFrame(frame);
-    const start = position, delta = value-start;
-    if (!delta || reduced.matches) return paint(value);
-    const t0 = performance.now(), ms = (isSwitch?190:290)*speed;
+    const start = position, delta = value-start, initialStretch = stretch;
+    if ((!delta && !initialStretch) || reduced.matches) return paint(value);
+    // 倍速栏不改变自身的动画时长。短距离拖动松手后只需收尾。
+    const distance = Math.abs(delta);
+    const duration = isSwitch ? 175 : 125 + 65*Math.sqrt(distance);
+    const t0 = performance.now(), ms = duration*(id==='speed' ? 1 : speed);
+    const extension = isSwitch ? 0 : Math.min(distance*rest*.27,active*.16);
     function tick(now) {
       const t = clamp((now-t0)/ms);
       if (t===1) return paint(value);
-      const ease = t*t*(3-2*t);
-      paint(start+delta*ease,Math.sin(Math.PI*ease)*clamp(Math.abs(delta)));
+      const ease = isSwitch ? t*t*(3-2*t) : 1-(1-t)**2.5;
+      // 中途拉开前后缘，终点恢复选中宽度。反向点击从上一帧接续。
+      const width = initialStretch*(1-ease)+extension*4*ease*(1-ease);
+      paint(start+delta*ease,width);
       frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
@@ -345,7 +368,7 @@ function createControl({id,label,symbol,initial,choices,text}) {
     const glyph = (isSwitch ? row.firstElementChild : options[value]).querySelector('svg');
     if (glyph) highlight(glyph);
     if (isSwitch && value) animate(marker.firstElementChild,{strokeDashoffset:[1,0]},240,50);
-    if (!isSwitch) animate(marker,{scale:['.97 1','1.025 .98','1 1']},320);
+    if (!isSwitch) animate(marker,{scale:['1','1.025 .98','1']},210);
   }
   function choose(next, repeat=false) {
     const changed = value!==next;
@@ -370,10 +393,9 @@ function createControl({id,label,symbol,initial,choices,text}) {
     // 按下时按实际分界取值，避免宽栏越过中线的部分误选另一栏。
     const target = isSwitch ? 1-value : options.findIndex(b=>e.clientX<b.getBoundingClientRect().right);
     const step = isSwitch ? el.clientWidth-el.clientHeight : (el.clientWidth-2*pad)*rest;
-    down = {id:e.pointerId,x:e.clientX,drag:false,target:target<0 ? count-1 : target,step,start:isSwitch ? value : position};
+    down = {id:e.pointerId,x:e.clientX,drag:false,target:target<0 ? count-1 : target,step,start:position};
     el.setPointerCapture(e.pointerId);
     cancelAnimationFrame(frame);
-    paint(position);
   };
   el.onpointermove = e => {
     if (e.pointerId!==down?.id) return;
