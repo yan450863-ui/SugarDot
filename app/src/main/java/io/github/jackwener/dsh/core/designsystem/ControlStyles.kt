@@ -101,7 +101,7 @@ internal fun ChoiceStrip(
     val valid = selected in labels.indices
     val index = selected.coerceIn(labels.indices)
     val count = labels.size
-    val style = if ((compact && artwork == null) || count > 3) DshType.xs13 else if (tabs) DshType.base16m else DshType.s14
+    val style = if (compact || count > 3) DshType.xs13 else if (tabs) DshType.base16m else DshType.s14
     val connected = !tabs && weights == null && valid && count > 1
     val drag = remember { mutableStateOf<Float?>(null) }
     var pixels by remember { mutableIntStateOf(0) }
@@ -194,7 +194,7 @@ internal fun ChoiceStrip(
                     if (selectedHere && artwork != null) replay++
                     onSelect(i)
                 })
-                .padding(horizontal = when { pair -> 7.dp; compact -> 3.dp; else -> 6.dp }, vertical = 6.dp)
+                .padding(horizontal = when { pair -> 4.dp; compact -> 3.dp; else -> 6.dp }, vertical = 6.dp)
                 .then(if (pair) Modifier.wrapContentWidth(align, unbounded = true) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp, align)) {

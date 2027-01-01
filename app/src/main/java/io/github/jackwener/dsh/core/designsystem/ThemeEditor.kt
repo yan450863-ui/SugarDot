@@ -38,15 +38,15 @@ import kotlin.math.roundToInt
 internal fun ThemeModeShortcut(motion: Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val dark = Dsh.colors.isDark
+    val selected = if (Dsh.colors.isDark) 1 else 0
     val skin = LocalSkin.current
     val labels = listOf(stringResource(R.string.theme_light_mode), stringResource(R.string.theme_dark_mode))
     val feedback = rememberFeedback()
     val ready = LocalThemeLibrary.current != null
-    ChoiceStrip(labels, if (dark) 1 else 0, Modifier.width(CompactChoiceWidth), compact = true, motion = motion,
+    ChoiceStrip(labels, selected, Modifier.width(CompactChoiceWidth), compact = true, motion = motion,
         enabled = { ready }, artwork = ChoiceArtwork.DayNight) { index ->
-        val mode = if (index == 0) ThemeMode.Light else ThemeMode.Dark
-        if (mode != skin.mode) scope.launch {
+        if (index != selected) scope.launch {
+            val mode = if (index == 0) ThemeMode.Light else ThemeMode.Dark
             if (context.saveSkin(skin.copy(mode = mode), skin, feedback = feedback)) {
                 feedback.show(labels[index])
             }

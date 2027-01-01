@@ -43,7 +43,7 @@ internal fun ChoiceGlyph(
             translate(center.x - 12*unit, center.y - 12*unit)
             scale(unit, unit, Offset.Zero)
         }) {
-            if (reply) replyLines(index, ink.copy(alpha = share), t)
+            if (reply) replyLines(index, ink.copy(alpha = (2f * share - 1f).coerceIn(0f, 1f)), t)
             else dayNight(index, lerp(ink, light, share), share, t)
         }
     }
