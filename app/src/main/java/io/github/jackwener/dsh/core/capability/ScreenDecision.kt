@@ -45,6 +45,12 @@ internal object ScreenDecision {
         id(resource) in sendIds || takeover(text) != null || takeover(desc) != null ||
             listOfNotNull(text, desc).any { it.trim() in setOf("确认", "提交", "完成", "确定", "OK", "Done", "Submit") }
 
+    private val confirmation = Regex("允许|同意|授权|安装|分享|转发|确认|确定|登录|提交|未知来源|\\b(allow|agree|authorize|install|share|forward|confirm|submit|sign in|ok|done)\\b", RegexOption.IGNORE_CASE)
+
+    fun needsTapReview(text: String?, desc: String?, resource: String?) =
+        separateTap(text, desc, resource) || listOfNotNull(text, desc).any(confirmation::containsMatchIn) ||
+            resource?.substringBefore(':')?.let { it.endsWith(".permissioncontroller") || it.endsWith(".packageinstaller") } == true
+
     private fun searchLabel(label: String?) = label.orEmpty().trim().lowercase() in searchLabels
 
     // Shared by explicit action keys and the optional search after typing. Missing evidence is a draft.
@@ -69,7 +75,7 @@ internal object ScreenDecision {
         !expected.isNullOrBlank() && expected.none { it.isISOControl() } && typed == expected && focused == expected
 
     fun ordinaryText(text: String): Boolean =
-        text.length in 1..100 && text.isNotBlank() && !text.any { it.isISOControl() } &&
+        text.isNotBlank() && !text.any { it.isISOControl() } &&
             !credentials.containsMatchIn(text) && !payment.containsMatchIn(text) &&
             !privateValue.containsMatchIn(text)
 
@@ -88,8 +94,9 @@ internal data class CaptureMap(
     val id: String, val at: Long, val display: Int, val rotation: Int, val screenWidth: Int, val screenHeight: Int,
     val area: CaptureArea, val width: Int, val height: Int, val page: Frame, val regions: String = "",
 ) {
-    fun current(token: String, now: Long, d: Int, orientation: Int, w: Int, h: Int, fresh: Frame, selecting: Boolean = false) =
-        id == token && now - at in 0L..20_000L && display == d && rotation == orientation &&
+    fun current(token: String, now: Long, d: Int, orientation: Int, w: Int, h: Int, fresh: Frame, selecting: Boolean = false,
+                recheckRegion: Boolean = false) =
+        id == token && (now - at in 0L..20_000L || recheckRegion && now >= at && !selecting) && display == d && rotation == orientation &&
             screenWidth == w && screenHeight == h && page.windowId != null &&
             (if (selecting) SugarDive.sameSelectionPage(page, fresh) else SugarDive.samePage(page, fresh))
 

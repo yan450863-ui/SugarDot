@@ -346,8 +346,7 @@ class SessionStore @Inject constructor(
         val row = dao.get(id) ?: return null
         val live = states[id]?.value ?: return null
         if (!live.running || row.parentId != null || row.hostId != null || row.ruleId != null || ruleIdOfSession(id) != null) return null
-        val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return null
-        return textOf(user.data["content"]).takeUnless { it.startsWith(APP_PROMPT_PREFIX) }
+        return live.events.notebookPromptText()
     }
 
     internal val fastRoutes = ConcurrentHashMap<String, Pair<String, String>>()
@@ -2161,6 +2160,16 @@ class SessionStore @Inject constructor(
                 else if (!AppVisibility.isForeground) announceWaiting(sessionId, item.text, null)
             }
         }
+    }
+
+    internal suspend fun approveScreenAction(id: String, callId: String, tool: String, reason: String): Boolean {
+        if (notebookPrompt(id) == null) return false
+        return approve(buildJsonObject {
+            put("sessionId", id)
+            put("callId", callId)
+            put("toolName", tool)
+            put("reason", reason)
+        }, review = true) == "allowed-once"
     }
 
     internal suspend fun approveJianClick(sessionId: String, callId: String, origin: String, label: String): Boolean {

@@ -40,6 +40,12 @@ internal fun browserRequiresReview(action: String, label: String): Boolean =
 internal fun SessionLive.approvalTurn(): Long? = if (!running) null else
     events.lastOrNull { it.type == "turn/start" || it.type == "turn/end" }?.takeIf { it.type == "turn/start" }?.seq
 
+/** The app may append an internal continuation prompt after the user's last message. */
+internal fun List<LoggedEvent>.notebookPromptText(): String? = asReversed().firstNotNullOfOrNull { event ->
+    if (event.type != "user/message" || event.data.o("source")?.s("kind") != "user") return@firstNotNullOfOrNull null
+    textOf(event.data["content"]).takeUnless { it.startsWith(APP_PROMPT_PREFIX) }
+}
+
 // Only the actual call arguments can group ordinary gestures on the same display.
 internal fun turnApprovalScope(tool: String, arguments: String?): String? {
     if (tool !in setOf("screen_tap", "screen_type", "screen_swipe", "screen_scroll", "screen_key")) return "tool:$tool"

@@ -31,6 +31,23 @@ class WorkspaceSnapshotsTest {
         assertFalse(after.partial)
     }
 
+    @Test fun reuseRequiresSameRootAndChangeKeyEvenWithPreservedMtime() {
+        val root = temporary.newFolder("reuse")
+        val file = File(root, "a.txt").apply { writeText("old") }
+        val time = file.lastModified()
+        val before = WorkspaceSnapshots.capture(root) { "inode:1" }
+        val reused = WorkspaceSnapshots.capture(root, before) { "inode:1" }
+        assertTrue(before.files[file.name] === reused.files[file.name])
+        file.writeText("new")
+        assertTrue(file.setLastModified(time))
+        val after = WorkspaceSnapshots.capture(root, before) { "inode:2" }
+        assertEquals("new", WorkspaceSnapshots.changes(before, after).single().afterText)
+        assertEquals("new", WorkspaceSnapshots.capture(root, before) { null }.files[file.name]?.text)
+        val other = temporary.newFolder("other")
+        File(other, file.name).apply { writeText("two"); setLastModified(time) }
+        assertEquals("two", WorkspaceSnapshots.capture(other, before) { "inode:1" }.files[file.name]?.text)
+    }
+
     @Test fun incompleteScansDoNotClaimMissingFilesWereDeleted() {
         val before = WorkspaceSnapshot("/project", 1, mapOf("file.txt" to WorkspaceFileStamp(4, 1)), false)
         val partial = WorkspaceSnapshot("/project", 2, emptyMap(), true)

@@ -127,6 +127,14 @@ async function routeAcceptsImages(ctx, exec) {
   }
 }
 
+export async function actionImageAllowed(ctx, exec, name) {
+  if (!exec.agent || !['screen_tap', 'screen_scroll', 'screen_swipe', 'screen_key', 'screen_type'].includes(name)) return false
+  try {
+    return !!ctx.get('attachments') && ctx.tools.get('screen_capture', exec.agent)?.name === 'screen_capture' &&
+      !ctx.get('androidExtensions')?.askBeforeCall?.('screen_capture') && await routeAcceptsImages(ctx, exec)
+  } catch { return false }
+}
+
 /** Convert ToolResult.content into JSON-serializable dsh content (images stored as attachments). */
 async function toDshContent(ctx, exec, content) {
   const out = []
@@ -260,12 +268,14 @@ export function apply(ctx, config = {}) {
       try {
         const previewAllowed = launchPreviewAllowed(ctx, exec.agent, d.name, args)
         const diveScope = diveGuidanceScope(ctx, exec.agent, d.name, previewAllowed)
+        const actionImage = await actionImageAllowed(ctx, exec, d.name)
         result = await peer.request('capability/invoke', {
           sessionId,
           callId,
           tool: d.name,
           args: args ?? {},
           ...(previewAllowed ? { previewAllowed } : {}),
+          ...(actionImage ? { actionImage } : {}),
           ...(diveScope ? { diveScope } : {}),
           timeoutMs: d.timeoutMs,
         }, { signal: exec.signal, timeoutMs: d.timeoutMs + BRIDGE_GRACE_MS })
