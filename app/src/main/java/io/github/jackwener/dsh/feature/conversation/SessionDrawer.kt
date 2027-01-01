@@ -128,6 +128,7 @@ internal fun rememberSessionFolders(workspaceId: String?): Pair<Set<String>, (St
 
 @Composable
 internal fun SessionDrawer(
+    onUpdate: (() -> Unit)?,
     layer: DrawerLayer,
     onRemoteHost: (String?) -> Unit,
     sessions: List<SessionEntity>,
@@ -208,15 +209,7 @@ internal fun SessionDrawer(
         Column(Modifier.fillMaxHeight().background(c.sidebar).statusBarsPadding().navigationBarsPadding()
             .then(if (searching) Modifier.imePadding().searchViewport() else Modifier)
             .padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(28.dp))
-                    Text(stringResource(R.string.sugar_brand), style = DshType.l20, color = c.labelPrimary,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                IconBtn(R.drawable.dsw_settings_outline, { onSettings(null) }, size = 44.dp, iconSize = 20.dp,
-                    contentDescription = stringResource(R.string.settings))
-            }
+            DrawerHeader(onUpdate) { onSettings(null) }
             Row(Modifier.padding(vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clip(Radius.lg).background(c.floating),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Bridge conversations must use the same phone attachment flow from both new-chat buttons.
@@ -624,5 +617,31 @@ internal fun DeleteHistoryDialog(title: String, count: Int, idle: Boolean, dismi
         Text(title, style = DshType.base16, color = Dsh.colors.labelPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Text(stringResource(R.string.delete_session_body) + " " + stringResource(R.string.storage_keep), style = DshType.s14)
         if (!idle) Text(stringResource(R.string.storage_busy), style = DshType.s14, color = Dsh.colors.error)
+    }
+}
+
+@Composable
+internal fun DrawerHeader(onUpdate: (() -> Unit)?, onSettings: () -> Unit) {
+    val c = Dsh.colors
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(28.dp))
+            Text(stringResource(R.string.sugar_brand), style = DshType.l20, color = c.labelPrimary,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (onUpdate != null) DrawerUpdateButton(onUpdate)
+        IconBtn(R.drawable.dsw_settings_outline, onSettings, size = 44.dp, iconSize = 20.dp,
+            contentDescription = stringResource(R.string.settings))
+    }
+}
+
+@Composable
+private fun DrawerUpdateButton(onClick: () -> Unit) {
+    Box(Modifier.height(44.dp).pressable(onClick, CircleShape), contentAlignment = Alignment.Center) {
+        Row(Modifier.background(Color.Black, CircleShape).padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            DIcon(R.drawable.sugar_send_arrow, size = 15.dp, tint = Color.White)
+            Text(stringResource(R.string.upd_update), style = DshType.xxs12m, color = Color.White, maxLines = 1)
+        }
     }
 }

@@ -377,3 +377,25 @@ func TestRateReadHoursOK(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileKeyRate(t *testing.T) {
+	keyRateHome(t)
+	f := &relayKeys{reply: map[string]func(http.ResponseWriter){"first": billing("0.2"), "free": billing("0")}}
+	p := Provider{ID: "mobile", Chat: f.serve(t).URL + "/v1", Key: "first"}
+	for _, test := range []struct {
+		key   string
+		want  float64
+		known bool
+	}{
+		{"first", .2, true}, {"first", .2, true}, {"free", 0, true}, {"unknown", 0, false},
+	} {
+		p.Key = test.key
+		if rate, ok := p.MobileKeyRate(t.Context()); ok != test.known || rate != test.want {
+			t.Fatalf("got %g, %v", rate, ok)
+		}
+	}
+	p.Key, p.Off = "disabled", true
+	if _, ok := p.MobileKeyRate(t.Context()); ok || f.count() != 3 {
+		t.Fatalf("unexpected requests: %d", f.count())
+	}
+}

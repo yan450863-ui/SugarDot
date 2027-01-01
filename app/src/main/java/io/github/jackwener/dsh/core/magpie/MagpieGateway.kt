@@ -178,6 +178,9 @@ class MagpieGateway @Inject constructor(
     suspend fun removeProvider(id: String): JSONObject =
         catalogRequest("/provider/remove", JSONObject().put("id", id))
     suspend fun probe(body: JSONObject): JSONObject = request("/probe", body, 125_000)
+    suspend fun keyRate(id: String): Double? =
+        (request("/key-rate", JSONObject().put("id", id)).opt("rate") as? Number)?.toDouble()
+
     suspend fun modelFacts(ids: List<String>): JSONObject =
         request("/model-facts", JSONObject().put("models", org.json.JSONArray(ids)))
 

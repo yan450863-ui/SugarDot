@@ -431,3 +431,19 @@ func saveImageModels(id string, models []string) error {
 		return nil
 	})
 }
+
+func mobileKeyRate(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID string }
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	out := map[string]float64{}
+	if p, err := provider.Find(in.ID); err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		if rate, known := p.MobileKeyRate(ctx); known {
+			out["rate"] = rate
+		}
+	}
+	writeJSON(w, out)
+}

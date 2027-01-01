@@ -324,7 +324,10 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
             left = {
                 ProjectPicker(vm) { createProject, _, projectFeedback ->
                     val local = host == null
+                    val update by vm.updater.state.collectAsStateWithLifecycle()
+                    val newer = update.manifest?.let { it.versionCode > vm.updater.installedVersionCode } == true
                     SessionDrawer(
+                        onUpdate = if (newer && !vm.updater.localOnly) vm.updater::showPrompt else null,
                         sessions = if (webFeed != null) emptyList() else sessions, status = status, currentId = currentId,
                         tasks = if (local) visibleTasks else emptyList(),
                         layer = drawerLayer,
@@ -604,6 +607,9 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         val homeMotion = rememberHomeMotion()
         val period = rememberHomePeriod(empty)
         HomeBackdrop(empty, period, homeMotion)
+        val unobstructed = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser
+        GitHubStarPrompt(vm.updater, idle = empty && unobstructed && view == SessionView.Chat &&
+            composer.isEmpty && composer.quote == null && prefill == null && requestedFile == null)
         val headerColors = if (empty) homeColors(period) else Dsh.colors
         if (headerColors.isDark && !Dsh.colors.isDark) NightHomeBars()
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -626,7 +632,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
             ConversationBody(vm, currentId, live, conv, empty, actions,
                 lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
                 period = period, homeMotion = homeMotion,
-                animateHome = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser)
+                animateHome = unobstructed)
         }
         if (conv != null) {
             if (!empty) Spacer(Modifier.height(6.dp))

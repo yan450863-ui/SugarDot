@@ -308,23 +308,54 @@ func readKeyRatesDue(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		rate, err := askKeyRate(ctx, j.p, j.origin)
-		keyRates.Lock()
-		m := keyRatesLocked()
-		r := m[j.key]
-		if r.Origin != j.origin {
-			r = keyRateRead{} // another relay's rate is not this one's
-		}
-		r.At, r.Origin = time.Now(), j.origin
-		if err != nil {
-			r.Err = Mask(j.p.Key) + ": " + strings.ReplaceAll(err.Error(), j.p.Key, Mask(j.p.Key))
-		} else {
-			r.Rate, r.Known, r.Err = rate, true, ""
-		}
-		m[j.key] = r
-		saveKeyRatesLocked()
-		keyRates.Unlock()
+		readRateJob(ctx, j)
 	}
+}
+
+// MobileKeyRate reports the active key's upstream rate without changing pricing or routing.
+func (p Provider) MobileKeyRate(ctx context.Context) (float64, bool) {
+	if p.Account != nil || p.Hidden || p.Key == "" {
+		return 0, false
+	}
+	origins := probeOrigins(p)
+	if len(origins) == 0 || (!strings.HasPrefix(origins[0], "https://") && !probeLocal) {
+		return 0, false
+	}
+	j := keyRateJob{p, keyRateKey(p.ID, keyID(p.Key)), origins[0]}
+	keyRates.Lock()
+	last := keyRatesLocked()[j.key]
+	keyRates.Unlock()
+	wait := keyRateEveryOf(p)
+	if last.Err != "" {
+		wait = keyRateRetry
+	}
+	if last.Origin == j.origin && (p.Off || time.Since(last.At) < wait) {
+		return last.Rate, last.Known
+	}
+	if p.Off {
+		return 0, false
+	}
+	return readRateJob(ctx, j)
+}
+
+func readRateJob(ctx context.Context, j keyRateJob) (float64, bool) {
+	rate, err := askKeyRate(ctx, j.p, j.origin)
+	keyRates.Lock()
+	m := keyRatesLocked()
+	r := m[j.key]
+	if r.Origin != j.origin {
+		r = keyRateRead{} // another relay's rate is not this one's
+	}
+	r.At, r.Origin = time.Now(), j.origin
+	if err != nil {
+		r.Err = Mask(j.p.Key) + ": " + strings.ReplaceAll(err.Error(), j.p.Key, Mask(j.p.Key))
+	} else {
+		r.Rate, r.Known, r.Err = rate, true, ""
+	}
+	m[j.key] = r
+	saveKeyRatesLocked()
+	keyRates.Unlock()
+	return r.Rate, r.Known
 }
 
 // KeepKeyRatesRead reads the group rate of every key whose provider has a
