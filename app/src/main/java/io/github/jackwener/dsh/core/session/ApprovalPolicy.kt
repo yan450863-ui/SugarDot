@@ -42,15 +42,18 @@ internal fun SessionLive.approvalTurn(): Long? = if (!running) null else
 
 // Only the actual call arguments can group ordinary gestures on the same display.
 internal fun turnApprovalScope(tool: String, arguments: String?): String? {
-    if (tool !in setOf("screen_tap", "screen_type", "screen_swipe", "screen_scroll")) return "tool:$tool"
+    if (tool !in setOf("screen_tap", "screen_type", "screen_swipe", "screen_scroll", "screen_key")) return "tool:$tool"
     val args = parseArgs(arguments) ?: return null
     if (args.s("submit") == "true" || args.s("kind") == "long" || "routeId" in args) return null
     if (tool == "screen_tap" && io.github.jackwener.dsh.core.capability.ScreenDecision.takeover(args.s("text")) != null) return null
-    return when (args.s("screen")) {
+    val display = when (args.s("screen")) {
         "main" -> "screen:main"
         "agent", null -> "screen:agent"
-        else -> null
+        else -> return null
     }
+    if (tool != "screen_key") return display
+    val key = args.s("key")
+    return if (key in setOf("back", "home", "recents")) "key:$display:$key" else null
 }
 
 // Only public text accompanying this exact call can explain it. Never use thought summaries.

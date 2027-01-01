@@ -90,6 +90,15 @@ class ApprovalPolicyTest {
         assertNull(turnApprovalScope("screen_tap", """{"screen":"main","text":"支付"}"""))
     }
 
+    @Test fun keyGrantsStayOnOneDisplayAndOneNavigationKey() {
+        val back = turnApprovalScope("screen_key", """{"screen":"main","key":"back"}""")
+        assertEquals("key:screen:main:back", back)
+        assertNotEquals(back, turnApprovalScope("screen_key", """{"key":"back"}"""))
+        assertNotEquals(back, turnApprovalScope("screen_key", """{"screen":"main","key":"home"}"""))
+        assertNull(turnApprovalScope("screen_key", """{"screen":"main","key":"enter"}"""))
+        assertNull(turnApprovalScope("screen_key", null))
+    }
+
     @Test fun turnGrantsExpireAtTheEndEvenIfTheConversationKeepsRunning() {
         fun event(seq: Long, type: String) = LoggedEvent(seq, type, 0, kotlinx.serialization.json.JsonObject(emptyMap()))
         val first = SessionLive("a", running = true, events = listOf(event(1, "turn/start"), event(2, "tool/call")))
