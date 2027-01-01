@@ -99,4 +99,20 @@ class ApprovalPolicyTest {
         assertNull(done.approvalTurn())
         assertEquals(4L, done.copy(events = done.events + event(4, "turn/start")).approvalTurn())
     }
+
+    @Test fun approvalPurposeIsBoundToOnePublicCall() {
+        fun event(type: String, data: String) = LoggedEvent(1, type, 0, requireNotNull(parseArgs(data)))
+        val call = """{"type":"tool-call","name":"screen_type","id":"c"}"""
+        fun reply(parts: String) = event("assistant/message", """{"message":{"content":[$parts]}}""")
+        val text = """{"type":"text","text":"查找喜鹊网关入口。"}"""
+        val sample = listOf(reply("$text,$call"), event("tool/call", """{"callId":"c"}"""))
+        assertEquals("查找喜鹊网关入口。", sample.approvalPurpose("screen_type", "c"))
+        assertNull(sample.approvalPurpose("screen_type", "other"))
+        assertNull(sample.approvalPurpose("screen_tap", "c"))
+        assertNull((sample + event("turn/end", "{}")).approvalPurpose("screen_type", "c"))
+        assertNull((sample + reply(call)).approvalPurpose("screen_type", "c"))
+        assertNull(listOf(reply("$text,$call,$call")).approvalPurpose("screen_type", "c"))
+        assertNull(listOf(reply("""{"type":"reasoning","text":"hidden"},$call""")).approvalPurpose("screen_type", "c"))
+        assertNull(listOf(reply("""{"type":"text","text":"{}"},$call""")).approvalPurpose("screen_type", "c"))
+    }
 }

@@ -142,7 +142,8 @@ class CardRenderTest {
                                 }
                                 Spacer(Modifier.height(24.dp))
                                 if (!approval) QuestionCard(qs, { sent++; answer=it }, { error("whole form skipped") })
-                                else ApprovalCard(PendingApproval("a$request", "s", "screen_type", null, receipt, typing, Risk.write, true, true),
+                                else ApprovalCard(PendingApproval("a$request", "s", "screen_type", null, receipt, typing, Risk.write, true, true,
+                                    modelPurpose = if (request == 0) "在模型服务中查找喜鹊网关入口。" else null),
                                     { comment=it;true }) { result=it }
                             }
                         }
@@ -293,7 +294,8 @@ class CardRenderTest {
                 layout(510)
                 picture("approval")
                 node("操作需确认")
-                node("手机主屏 · 输入“喜鹊”")
+                node("模型目的 · 在模型服务中查找喜鹊网关入口。")
+                node("请求操作 · 手机主屏 · 输入“喜鹊”")
                 val left = node("本轮允许").boundsInRoot
                 val right = node("本次允许").boundsInRoot
                 check(left.right <= right.left && right.right <= width && left.center.y == right.center.y)
@@ -303,6 +305,9 @@ class CardRenderTest {
                 check(result == ApprovalOutcome.AllowTurn)
                 request++
                 layout(510)
+                node("请求操作 · 手机主屏 · 输入“喜鹊”")
+                check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> "模型目的" in t.text } == true })
+                picture("fallback")
                 click("本次允许")
                 check(result == ApprovalOutcome.AllowOnce)
                 request++
