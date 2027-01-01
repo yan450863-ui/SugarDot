@@ -505,12 +505,14 @@ export function apply(ctx, config = {}) {
       // Android applies the current preset after resolving the actual page, file or companion grant.
       return { kind: 'allow' }
     }
-    if ((decision?.kind === 'allow' || decision?.kind === 'ask') && askBeforeCall(exec.name)) {
+    const deleteNote = exec.name === 'app_note' && exec.arguments?.action === 'delete' &&
+      bridge()?.descriptorOf?.(exec.name)?.risk === 'dangerous'
+    if ((decision?.kind === 'allow' || decision?.kind === 'ask') && (deleteNote || askBeforeCall(exec.name))) {
       // The user's explicit setting wins over the default preset. The SDK transports reason
       // unchanged; the host recognizes this one restrictive policy marker and hides it in UI.
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
       if (!root || unattended || ctx.get('approval') === undefined || exec.agent === undefined) {
-        return { kind: 'deny', reason: 'The extension requires an interactive approval for every call, but none is available.' }
+        return { kind: 'deny', reason: 'This action requires interactive approval, but none is available.' }
       }
       return resolveAsk(exec, {
         kind: 'ask', reason: `${extensionAskPrefix}${exec.name}: ${argText(exec.arguments)}`,

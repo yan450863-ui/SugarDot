@@ -186,7 +186,8 @@ class ScreenTools @Inject constructor(
 
     private fun rotation(d: Int) = context.getSystemService(DisplayManager::class.java).getDisplay(d)?.rotation ?: stale()
 
-    private suspend fun point(call: CallContext, d: Int, args: JsonObject, page: Frame, suffix: String = ""): Point {
+    private suspend fun point(call: CallContext, d: Int, args: JsonObject, page: Frame, suffix: String = "",
+                              onVerified: ((Bitmap) -> Unit)? = null): Point {
         val x = args.int("x$suffix") ?: throw InvalidArgsException("missing x$suffix")
         val y = args.int("y$suffix") ?: throw InvalidArgsException("missing y$suffix")
         val m = metrics(d)
@@ -203,6 +204,7 @@ class ScreenTools @Inject constructor(
                 if (fresh.width != m.widthPixels || fresh.height != m.heightPixels || rotation(d) != map.rotation) stale()
                 val now = Bitmap.createScaledBitmap(fresh, old.width, old.height, true)
                 if (!sameRegion(old, now, px / 8, py / 8) || !sameRegion(old, now, old.width / 2, old.height / 12)) stale()
+                onVerified?.invoke(fresh)
             }
             return Point(px, py)
         }
@@ -924,10 +926,16 @@ class ScreenTools @Inject constructor(
                     throw PermissionMissingException("Accessibility service (SugarDot screen control)")
                 suspend fun resolve(r: Read): Hit {
                     locate(call, d, args, r)?.let { return it }
-                    val pos = point(call, d, args, r.frame)
-                    val v = view(call, d)
-                    val label = if (r.frame.readableCount < ScreenOcr.SPARSE && v.capture?.page === v.shown && "frameId" in args)
-                        v.ocr.singleOrNull { it.bounds.contains(pos.x, pos.y) }?.text else null
+                    var verified: Bitmap? = null
+                    val pos = point(call, d, args, r.frame) { verified = it }
+                    val label = verified?.let { image ->
+                        val v = view(call, d)
+                        val lines = if (v.capture?.page === v.shown) v.ocr else optionalDiveHint { ocr.read(image) }
+                        lines?.singleOrNull { it.bounds.contains(pos.x, pos.y) }?.text
+                    } ?: r.snap.nodes.singleOrNull { node ->
+                        node.isClickable && node.isVisibleToUser && node.isEnabled &&
+                            Rect().also(node::getBoundsInScreen).contains(pos.x, pos.y)
+                    }?.let { it.contentDescription?.toString() ?: it.text?.toString() }
                     return Hit(null, pos.x, pos.y, label)
                 }
                 var r = read(call, d)

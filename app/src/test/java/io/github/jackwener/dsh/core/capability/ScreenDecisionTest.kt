@@ -13,6 +13,8 @@ class ScreenDecisionTest {
         assertTrue(ScreenDecision.needsTapReview("仅在使用该应用时允许", null, null))
         assertTrue(ScreenDecision.needsTapReview("继续", null, "com.android.permissioncontroller:id/permission_allow_button"))
         assertTrue(ScreenDecision.needsTapReview("Confirm order", null, null))
+        assertTrue(ScreenDecision.needsTapReview("提交申请", null, null))
+        assertTrue(ScreenDecision.needsTapReview("未知来源", null, null))
         assertTrue(ScreenDecision.ordinaryText("这是一段普通的草稿。".repeat(20)))
         assertTrue(ScreenDecision.ordinaryText("今天去公园"))
         assertFalse(ScreenDecision.ordinaryText("验证码 123456"))

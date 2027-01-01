@@ -45,7 +45,7 @@ internal object ScreenDecision {
         id(resource) in sendIds || takeover(text) != null || takeover(desc) != null ||
             listOfNotNull(text, desc).any { it.trim() in setOf("确认", "提交", "完成", "确定", "OK", "Done", "Submit") }
 
-    private val confirmation = Regex("允许|同意|授权|安装|分享|转发|确认|确定|登录|同意并继续|\\b(allow|agree|authorize|install|share|forward|confirm|submit|sign in|ok|done)\\b", RegexOption.IGNORE_CASE)
+    private val confirmation = Regex("允许|同意|授权|安装|分享|转发|确认|确定|登录|提交|未知来源|\\b(allow|agree|authorize|install|share|forward|confirm|submit|sign in|ok|done)\\b", RegexOption.IGNORE_CASE)
 
     fun needsTapReview(text: String?, desc: String?, resource: String?) =
         separateTap(text, desc, resource) || listOfNotNull(text, desc).any(confirmation::containsMatchIn) ||
