@@ -56,7 +56,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.copyText
+import io.github.jackwener.dsh.core.designsystem.copyWithFeedback
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.Turn
 import java.text.NumberFormat
@@ -89,14 +89,7 @@ internal fun ReplyTextActions(messageKey: String, readAloud: ReadAloud, copy: ()
         }
     }
     IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
-        val text = copy()
-        copied = try {
-            copyText(context, text)
-            true
-        } catch (_: RuntimeException) {
-            android.widget.Toast.makeText(context, R.string.turn_copy_failed, android.widget.Toast.LENGTH_SHORT).show()
-            false
-        }
+        copied = copyWithFeedback(context, copy())
     }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
         size = 40.dp, iconSize = 17.dp, tint = if (copied) colors.success else colors.labelSecondary,
         contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
@@ -248,7 +241,7 @@ private fun UsageMetric(icon: Int, value: String, accent: Boolean = false) {
     Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(icon, size = 14.dp, tint = ChatPalette.usageIcon)
         Text(value, style = if (accent) DshType.xxs12m else DshType.xxs12,
-            color = if (accent) Dsh.colors.brandPrimary else ChatPalette.usageInk, maxLines = 1, softWrap = false)
+            color = if (accent) Dsh.colors.labelPrimary else ChatPalette.usageInk, maxLines = 1, softWrap = false)
     }
 }
 
@@ -282,7 +275,8 @@ private fun UsagePair(title: String, value: String, tint: Color = Dsh.colors.lab
 }
 
 @Composable
-private fun PerformanceMetric(title: String, value: String, tint: Color, modifier: Modifier) {
+private fun PerformanceMetric(title: String, value: String, modifier: Modifier) {
+    val tint = Dsh.colors.labelPrimary
     Column(modifier.background(tint.copy(alpha = .065f), RoundedCornerShape(14.dp)).padding(10.dp)) {
         Text(title, style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         Text(value, style = DshType.base16m, color = tint)
@@ -305,9 +299,9 @@ private fun ReplyUsageDialog(turn: ReplyMetrics, onDismiss: () -> Unit) {
         Column {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PerformanceMetric(stringResource(R.string.turn_speed), rate?.let { "$it t/s" } ?: unknown,
-                    colors.brandPrimary, Modifier.weight(1f))
+                    Modifier.weight(1f))
                 PerformanceMetric(stringResource(R.string.timing_total), elapsed?.let(Fmt::shortDuration) ?: unknown,
-                    colors.labelPrimary, Modifier.weight(1f))
+                    Modifier.weight(1f))
             }
             Spacer(Modifier.height(8.dp))
             UsagePair(stringResource(R.string.turn_first_token), turn.firstTokenLatencyMs?.let(Fmt::shortDuration) ?: unknown)
@@ -331,7 +325,7 @@ private fun ReplyUsageDialog(turn: ReplyMetrics, onDismiss: () -> Unit) {
                     if (usage.cacheRead > 0) Spacer(Modifier.weight(usage.cacheRead.toFloat()).height(7.dp)
                         .background(cacheColor, CircleShape))
                     if (usage.cacheWrite > 0) Spacer(Modifier.weight(usage.cacheWrite.toFloat()).height(7.dp)
-                        .background(colors.brandPrimary.copy(alpha = .55f), CircleShape))
+                        .background(colors.labelSecondary.copy(alpha = .65f), CircleShape))
                     if (usage.uncached > 0) Spacer(Modifier.weight(usage.uncached.toFloat()))
                 }
             }

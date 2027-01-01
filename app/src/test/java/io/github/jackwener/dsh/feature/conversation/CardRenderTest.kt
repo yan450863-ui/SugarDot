@@ -1,6 +1,10 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import android.app.Application
+import android.view.MotionEvent
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.contextmenu.data.*
+import androidx.compose.foundation.text.contextmenu.provider.*
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -29,6 +33,150 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = Application::class, sdk = [36], qualifiers = "zh-rCN-w390dp-h780dp-xhdpi")
+class CommandCopyTest {
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    @Test fun fencedCommandsCopyTheBlockAndTheLongPressedWord() {
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val view = ComposeView(controller.get())
+        val clipboard = controller.get().getSystemService(android.content.ClipboardManager::class.java)
+        val clock = BroadcastFrameClock()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate + clock)
+        val recomposer = Recomposer(scope.coroutineContext)
+        val worker = scope.launch { recomposer.runRecomposeAndApplyChanges() }
+        view.setParentCompositionContext(recomposer)
+        val command = "pkg install -y git unzip"
+        val checkVersion = "git --version"
+        val reply = "## 安装 Git\n\n在 Termux 执行下面这条。\n\n```bash\n$command\n```\n\n完成后执行。\n\n```bash\n$checkVersion\n```"
+        var menu: TextContextMenuData? = null
+        val toolbar = object : TextContextMenuProvider {
+            override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+                menu = dataProvider.data()
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        try {
+            controller.get().setContentView(view)
+            var permission by mutableStateOf(false)
+            var granted: Boolean? = null
+            view.setContent {
+                DshTheme {
+                    CompositionLocalProvider(LocalDensity provides Density(2f), LocalImageDraft provides remember { ComposerState() },
+                        LocalTextContextMenuToolbarProvider provides toolbar) {
+                        Column(Modifier.fillMaxSize().background(Dsh.colors.bgModule).padding(12.dp)) {
+                            if (permission) PermissionCard(PendingPermission("p", "s", "contacts_read", "contacts_read", "读取联系人"),
+                                { true }) { granted = it }
+                            else ChatSelection { DshMarkdown(reply, chat = true) }
+                        }
+                    }
+                }
+            }
+            view.createComposition()
+            val root = view.getChildAt(0) as RootForTest
+            val main = shadowOf(android.os.Looper.getMainLooper())
+            fun frame(ms: Long = 80) {
+                main.idleFor(Duration.ofMillis(ms))
+                clock.sendFrame(android.os.SystemClock.uptimeMillis() * 1_000_000L)
+                main.idle()
+                view.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1320, View.MeasureSpec.EXACTLY))
+                view.layout(0, 0, 780, 1320)
+                root.measureAndLayoutForTest()
+            }
+            fun nodes(label: String) = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).filter {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == label } == true
+            }.sortedBy { it.boundsInRoot.top }
+            fun descriptions(label: String) = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).filter {
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+            }.sortedBy { it.boundsInRoot.top }
+            fun click(label: String, index: Int = 0) {
+                check(nodes(label)[index].config[SemanticsActions.OnClick].action!!.invoke())
+                frame()
+            }
+            fun capture(name: String) {
+                val bitmap = Bitmap.createBitmap(780, 1320, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+                val dir = File("build/card-render").apply { mkdirs() }
+                File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            repeat(40) {
+                frame()
+                if (nodes(command).isEmpty()) Thread.sleep(10)
+            }
+            fun clip() = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+            val secondCopy = checkNotNull(descriptions("复制代码").getOrNull(1))
+            check(secondCopy.config[SemanticsActions.OnClick].action!!.invoke())
+            frame()
+            check(clip() == checkVersion) { "Second block: ${clip()}" }
+            click("横滚")
+            val copyButton = checkNotNull(descriptions("复制代码").firstOrNull())
+            val copyBounds = copyButton.boundsInRoot
+            val copyX = copyBounds.center.x
+            val copyY = copyBounds.center.y
+            fun tapCopy() {
+                val downTime = android.os.SystemClock.uptimeMillis()
+                fun dispatch(action: Int) {
+                    val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+                    val position = MotionEvent.PointerCoords().apply { x = copyX; y = copyY; pressure = 1f }
+                    val event = MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, 1,
+                        arrayOf(pointer), arrayOf(position), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                    (root as View).dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                dispatch(MotionEvent.ACTION_DOWN)
+                dispatch(MotionEvent.ACTION_UP)
+                frame()
+            }
+            tapCopy()
+            check(clip() == command) { "First block: ${clip()}" }
+            check(nodes("已复制").isNotEmpty())
+            frame(220)
+            capture("commands")
+            controller.windowFocusChanged(true)
+            (root as View).requestFocus()
+            frame()
+            val bounds = nodes(command).single().boundsInRoot
+            val time = android.os.SystemClock.uptimeMillis()
+            fun touch(action: Int) {
+                val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+                val position = MotionEvent.PointerCoords().apply {
+                    x = bounds.left + bounds.width * 7f / command.length
+                    y = bounds.center.y
+                    pressure = 1f
+                }
+                val event = MotionEvent.obtain(time, android.os.SystemClock.uptimeMillis(), action, 1, arrayOf(pointer),
+                    arrayOf(position), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                (root as View).dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN)
+            main.idleFor(Duration.ofMillis(650))
+            touch(MotionEvent.ACTION_UP)
+            frame(200)
+            frame()
+            capture("word")
+            val copy = checkNotNull(menu).components.filterIsInstance<TextContextMenuItem>().single { it.key == TextContextMenuKeys.CopyKey }
+            copy.onClick(object : TextContextMenuSession { override fun close() {} })
+            frame()
+            check(clip() == "install") { "Selected word: ${clip()}" }
+            permission = true
+            frame(550)
+            frame(500)
+            capture("permission")
+            click("跳过")
+            check(granted == false)
+        } finally {
+            view.disposeComposition()
+            recomposer.cancel()
+            worker.cancel()
+            controller.pause().stop().destroy()
+        }
+    }
+
+}
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -177,10 +325,26 @@ class CardRenderTest {
                     check(node(label).config[SemanticsActions.OnClick].action!!.invoke())
                     layout()
                 }
+                fun tap(node: SemanticsNode) {
+                    val bounds = node.boundsInRoot
+                    val x = bounds.center.x
+                    val y = bounds.center.y
+                    val downTime = android.os.SystemClock.uptimeMillis()
+                    fun dispatch(action: Int) {
+                        val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+                        val position = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f }
+                        val event = MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, 1,
+                            arrayOf(pointer), arrayOf(position), 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                        view.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                    dispatch(MotionEvent.ACTION_DOWN)
+                    dispatch(MotionEvent.ACTION_UP)
+                    layout()
+                }
                 fun verify(label:String) {
                     val l = node("跳过").boundsInRoot
                     val r = node(label).boundsInRoot
-                    println("$width $label $l $r")
                     check(l.right<=r.left && l.left>=0 && r.right<=width && l.center.y==r.center.y)
                 }
                 fun waitForBody(label: String) {
@@ -268,7 +432,7 @@ class CardRenderTest {
                     .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
                 check(labels.any { "PACKAGE_UPDATED" in it } && labels.containsAll(listOf("导出到文件", "复制", "分享", "关闭"))) { labels }
                 check(all().none { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == "导出到文件" } == true })
-                dialog.onBackPressed()
+                controller.get().onBackPressedDispatcher.onBackPressed()
                 layout(150)
                 transcript = "live"
                 layout(510)

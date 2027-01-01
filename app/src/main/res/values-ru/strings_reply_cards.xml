@@ -1,0 +1,13 @@
+<resources>
+    <string name="source_code_label">Код</string>
+    <string name="source_diff">Изменения</string>
+    <string name="source_horizontal">Прокрутка</string>
+    <string name="source_copy">Копировать код</string>
+    <string name="source_full">Код на весь экран</string>
+    <string name="prompt_file_count">%1$s · %2$d шт.</string>
+    <string name="prompt_more_files">Ещё %1$d в подробностях</string>
+    <string name="prompt_append">Добавить в конец файла</string>
+    <string name="prompt_overwrite">Существующий файл будет перезаписан</string>
+    <string name="prompt_write_turn">Разрешение на этот ход распространяется на следующие записи этим инструментом.</string>
+    <string name="skin_restore_previous">Вернуть прежнюю тему</string>
+</resources>

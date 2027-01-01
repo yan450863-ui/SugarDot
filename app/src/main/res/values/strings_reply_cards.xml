@@ -1,0 +1,13 @@
+<resources>
+    <string name="source_code_label">代码</string>
+    <string name="source_diff">代码变更</string>
+    <string name="source_horizontal">横滚</string>
+    <string name="source_copy">复制代码</string>
+    <string name="source_full">全屏查看代码</string>
+    <string name="prompt_file_count">%1$s · %2$d 项</string>
+    <string name="prompt_more_files">另有 %1$d 项，展开详情查看</string>
+    <string name="prompt_append">在文件末尾追加</string>
+    <string name="prompt_overwrite">同名文件将被覆盖</string>
+    <string name="prompt_write_turn">选「本轮允许」后，本轮写入文件不再询问。</string>
+    <string name="skin_restore_previous">恢复原主题</string>
+</resources>

@@ -38,8 +38,7 @@ import kotlin.math.roundToInt
 internal fun ReplyWidgetCard(widget: ReplyWidget, showTitle: Boolean = true) {
     val c = Dsh.colors
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    CardSurface(modifier = Modifier.fillMaxWidth()) {
         if (showTitle || widget !is ReplyWidget.Form) Row(verticalAlignment = Alignment.CenterVertically) {
             if (showTitle) Text(widget.title, Modifier.weight(1f), color = c.labelPrimary, style = DshType.base16)
             else Spacer(Modifier.weight(1f))
@@ -83,10 +82,10 @@ private fun InteractiveForm(form: ReplyWidget.Form) {
     val result = form.compute(values)
     val complete = allReady && (form.formula == null || result != null)
     if (form.formula != null) {
-        Column(Modifier.fillMaxWidth().background(c.selectedFill,Radius.md).padding(10.dp)) {
+        Column(Modifier.fillMaxWidth().background(c.hover, Radius.md).padding(10.dp)) {
             Text(form.resultLabel, color = c.labelSecondary, style = DshType.xs13)
-            Text(result ?: if (ready) "请检查除数或计算范围" else "请填写有效数值", color = c.selectionAccent,
-                style = DshType.base16, fontSize = if (result != null) 22.sp else 15.sp)
+            Text(result ?: if (ready) "请检查除数或计算范围" else "请填写有效数值", color = c.labelPrimary,
+                style = DshType.base16m, fontSize = if (result != null) 22.sp else 15.sp)
         }
     } else if (form.steps.size > 1) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -94,7 +93,7 @@ private fun InteractiveForm(form: ReplyWidget.Form) {
                 Spacer(Modifier.weight(1f).height(4.dp).background(if (i <= page) c.selectionAccent else c.bgLayer3,CircleShape))
             }
         }
-        Text("${page+1} / ${form.steps.size}   ${step.title}", color = c.selectionAccent, style = DshType.s14m)
+        Text("${page+1} / ${form.steps.size}   ${step.title}", color = c.labelPrimary, style = DshType.s14m)
     }
     step.fields.forEachIndexed { i, field ->
         key(field.id) {
@@ -129,7 +128,7 @@ private fun WidgetInput(field: WidgetField, value: String, sliderIndex: Int, upd
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
         when (field.kind) {
-            "slider" -> Text(value + field.unit,color = accent,style = DshType.base16)
+            "slider" -> Text(value + field.unit, color = c.labelPrimary, style = DshType.base16m)
             "date", "time" -> DButton(value.ifBlank { if (field.kind == "date") "选择日期" else "选择时间" }, {
                 if (field.kind == "date") {
                     val date = if (value.isBlank()) LocalDate.now() else LocalDate.parse(value)

@@ -104,6 +104,14 @@ fun copyText(context: Context, text: String) {
     if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
 }
 
+internal fun copyWithFeedback(context: Context, text: String): Boolean = try {
+    copyText(context, text)
+    true
+} catch (_: RuntimeException) {
+    Toast.makeText(context, R.string.turn_copy_failed, Toast.LENGTH_SHORT).show()
+    false
+}
+
 private data class MarkdownHeightKey(
     val fingerprint: Long,
     val reading: Int,
@@ -213,7 +221,8 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             h5 = body.copy(fontSize = if (chat) 15.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
             h6 = body.copy(fontSize = if (chat) 14.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
             text = body, code = code, inlineCode = inlineCode,
-            quote = if (chat) h(15, 23, 400).copy(color = c.labelSecondary) else body.copy(color = c.labelSecondary), paragraph = body, ordered = body, bullet = body, list = body,
+            quote = if (chat) h(15, 23, 400).copy(color = c.labelSecondary) else body.copy(color = c.labelSecondary), paragraph = body, ordered = if (reply) body.copy(color = c.labelSecondary, fontWeight = FontWeight.Medium) else body,
+            bullet = if (reply) body.copy(color = c.labelSecondary) else body, list = body,
             textLink = links,
             table = body.copy(fontSize = if (chat) 14.sp else 13.sp, lineHeight = 21.sp),
         ),
@@ -222,7 +231,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             reply -> replyGap
             chat -> 10.dp
             else -> 6.dp
-        }, listIndent = if (reply) 4.dp else 8.dp, listItemTop = if (reply) 2.dp else 4.dp,
+        }, listIndent = 8.dp, listItemTop = 4.dp,
             codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
@@ -268,9 +277,10 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
                         }
                         if (extra > 0.dp) Spacer(Modifier.height(extra))
                     }
-                    val heading = node.type == MarkdownElementTypes.ATX_2 || node.type == MarkdownElementTypes.ATX_3
+                    val heading = node.type == MarkdownElementTypes.ATX_1 || node.type == MarkdownElementTypes.ATX_2 ||
+                        node.type == MarkdownElementTypes.ATX_3 || node.type == MarkdownElementTypes.ATX_4
                     val tight = afterHeading && node.type == MarkdownElementTypes.PARAGRAPH
-                    if (tight) Spacer(Modifier.height(4.dp))
+                    if (tight) Spacer(Modifier.height(6.dp))
                     MarkdownElement(node, components, state.content, includeSpacer = index > 0 && !tight)
                     if (node.type != org.intellij.markdown.MarkdownTokenTypes.EOL)
                         afterHeading = heading

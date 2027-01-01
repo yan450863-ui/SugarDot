@@ -2,8 +2,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import android.app.SearchManager
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +10,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
-import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.material3.Text
@@ -28,7 +25,7 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 
-private enum class SelectionAction { Ask, Copy, All, Search }
+private enum class SelectionAction { Ask, Search }
 
 @Composable
 internal fun ChatSelection(content: @Composable () -> Unit) {
@@ -37,20 +34,16 @@ internal fun ChatSelection(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val state = rememberSelectionState()
     fun selected() = state.selectedTexts.joinToString("\n") { it.text }
-    SelectionContainer(state, Modifier.filterTextContextMenuComponents { it.key is SelectionAction }
+    // Keep Copy and Select all on the owning container, including nested code blocks.
+    SelectionContainer(state, Modifier
         .appendTextContextMenuComponents {
+            if (state.selectedTexts.isEmpty()) return@appendTextContextMenuComponents
             item(SelectionAction.Ask, "提问") {
                 val text = selected()
                 if (text.isNotBlank()) draft.askAbout(text)
                 close()
                 state.clear()
             }
-            item(SelectionAction.Copy, "复制") {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", selected()))
-                close()
-                state.clear()
-            }
-            item(SelectionAction.All, "全选") { state.selectAll() }
             item(SelectionAction.Search, "搜索") {
                 val text = selected()
                 close()
