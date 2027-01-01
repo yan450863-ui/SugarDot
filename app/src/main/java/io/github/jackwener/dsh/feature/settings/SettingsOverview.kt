@@ -510,7 +510,8 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
         home -> Modifier.homeClick(.978f, onClick = click)
         else -> Modifier.pressable(click, Radius.md)
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = if (home) 58.dp else 52.dp).then(action)
+    val backdrop = if (icon == R.drawable.sugar_palette) Modifier.themeLandscape(c, LocalMotion.current) else Modifier
+    Row(Modifier.fillMaxWidth().heightIn(min = if (home) 58.dp else 52.dp).then(action).then(backdrop)
         .padding(horizontal = 12.dp, vertical = if (click == null) 2.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
@@ -560,7 +561,7 @@ internal fun rememberSettingHint(): (String) -> Unit {
 @Composable
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
     val feedback = rememberFeedback()
-    val hints = listOf(stringResource(R.string.busy_queue_hint), stringResource(R.string.busy_steer_hint))
+    val hints = listOf(stringResource(R.string.busy_queue_short), stringResource(R.string.busy_steer_short))
     var requested by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(steer) {
         if (requested == steer) feedback.show(hints[if (steer) 1 else 0])
@@ -568,21 +569,17 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
     }
     val large = LocalDensity.current.fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
     @Composable fun Control(modifier: Modifier) {
-        ChoiceStrip(listOf(stringResource(R.string.busy_queue_short), stringResource(R.string.busy_steer_short)),
-            if (steer) 1 else 0, modifier, compact = true, motion = LocalMotion.current, showLabels = true,
-            icon = { i, ink ->
-                DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
-                    size = 14.dp, tint = ink, contentDescription = hints[i])
-            }) { index ->
-                val next = index == 1
-                if (next != steer) {
-                    requested = next
-                    change(next)
-                }
+        ChoiceStrip(hints, if (steer) 1 else 0, modifier, compact = true, motion = LocalMotion.current,
+            artwork = ChoiceArtwork.Reply) { index ->
+            val next = index == 1
+            if (next != steer) {
+                requested = next
+                change(next)
             }
+        }
     }
     OverviewRow(stringResource(R.string.busy_send_short), R.drawable.dsw_send_outline, null, arrow = false) {
-        if (!large) Control(Modifier.width(152.dp))
+        if (!large) Control(Modifier.width(CompactChoiceWidth))
     }
     if (large) Control(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
 }
