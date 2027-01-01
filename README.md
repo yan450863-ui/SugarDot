@@ -3,6 +3,12 @@
 
 <p align="center"><strong>免 Root 的 Android AI 助手</strong><br>在对话里用图表和表单交流。<br>在手机上开发应用、打包 APK、安装和更新。<br>内置联网搜索与多图源，支持视觉脱敏。<br>可接入多家模型供应商。</p>
 
+<p align="center">
+  <a href="https://github.com/yan450863-ui/SugarDot/releases/latest"><img src="https://img.shields.io/github/v/release/yan450863-ui/SugarDot?label=Release&amp;color=2563eb" alt="最新正式版"></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/Android-10%2B-16836b" alt="Android 10 及以上"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-7654c4" alt="Apache 2.0 开源许可"></a>
+</p>
+
 <p align="center"><a href="https://github.com/yan450863-ui/SugarDot/releases/latest"><strong>下载 Android 版</strong></a>　·　<a href="#安装">快速开始</a>　·　<a href="https://jian.sugardot.top/">官网</a></p>
 
 <p align="center"><img src="docs/demo420/overview.webp" width="600" alt="从手机对话到可视化图表和应用打包"></p>
@@ -111,10 +117,10 @@ Android 10 及以上 · ARM64 · 免 Root。普通对话无需开启无障碍服
 
 ## 配套应用
 
-在 SugarDot 与配套应用的设置中开启「多应用联通」。首次安装后先打开一次配套应用。可在[简系列发行页](https://github.com/yan450863-ui/jian-app/releases)查看可用版本。
+在 SugarDot 与配套应用的设置中开启「多应用联通」。首次安装后先打开一次配套应用。
 
-- **简浏览器**支持为当前任务选择浏览空间。「专用 AI 空间」独立保存网站登录，「通用空间」沿用日常浏览登录。可以直接说「用 AI 空间打开这个网页」，也可以等选择卡出现后点选或取消。访问已打开的标签仍需单独授权。旧版简浏览器不支持专用空间时会提示升级。
-- **简应用**可提供文件处理、网页模块和后台下载。实际可用功能取决于已安装版本和授权，下载进度可在任务面板查看。
+- **[简浏览器](https://github.com/yan450863-ui/jian-browser/releases/latest)**　支持为当前任务选择浏览空间。「专用 AI 空间」独立保存网站登录，「通用空间」沿用日常浏览登录。可以直接说「用 AI 空间打开这个网页」，也可以等选择卡出现后点选或取消。访问已打开的标签仍需单独授权。旧版简浏览器不支持专用空间时会提示升级。
+- **[简应用](https://github.com/yan450863-ui/jian-app/releases/latest)**　可提供文件处理、网页模块和后台下载。实际可用功能取决于已安装版本和授权，下载进度可在任务面板查看。
 
 ## 隐私与权限
 
