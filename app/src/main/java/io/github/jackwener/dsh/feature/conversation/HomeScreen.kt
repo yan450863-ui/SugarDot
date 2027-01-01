@@ -83,6 +83,7 @@ import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.LocalSkin
+import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.composerPadding
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -603,6 +604,8 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         val homeMotion = rememberHomeMotion()
         val period = rememberHomePeriod(empty)
         HomeBackdrop(empty, period, homeMotion)
+        val headerColors = if (empty) homeColors(period) else Dsh.colors
+        if (headerColors.isDark && !Dsh.colors.isDark) NightHomeBars()
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
             .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
     val bottomSpace = composerBottomSpace(modelPicker, pickerOpen, drawerOpen)
@@ -612,7 +615,9 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
                 ?: stringResource(R.string.sugar_new_conversation)
         }
         androidx.compose.runtime.key(currentId) {
-            SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
+            CompositionLocalProvider(LocalDshColors provides headerColors) {
+                SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
+            }
             ThemeTrialBar()
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()

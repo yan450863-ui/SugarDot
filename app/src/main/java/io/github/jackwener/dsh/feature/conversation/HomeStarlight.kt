@@ -71,7 +71,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.designsystem.DIcon
-import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.DshColors
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.Radius
@@ -116,7 +116,7 @@ internal fun HomeStarlight(
     val greetings = stringArrayResource(greetingPool)
     val choice = rememberSaveable(greetingPool) { Random.nextInt() }
     val greeting = greetings[choice.mod(greetings.size)]
-    val colors = Dsh.colors
+    val colors = homeColors(period)
     val pixelsPerDp = LocalDensity.current.density
     val geometry = remember(scene) { StarlightLayout() }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { geometry.field = it }
@@ -213,7 +213,7 @@ internal fun HomeStarlight(
                     RowStatus.Approval, RowStatus.Question -> R.string.sugar_activity_attention
                     RowStatus.Idle -> R.string.sugar_home_continue
                 })
-                ResumeTaskRow("$label · ${session.title}", mark,
+                ResumeTaskRow("$label · ${session.title}", mark, colors,
                     modifier = Modifier.graphicsLayer {
                         alpha = if (revealHome) scene.rowAlpha else 1f
                     }.padding(top = if (compact) 6.dp else 14.dp).widthIn(max = 360.dp)) {
@@ -237,8 +237,7 @@ private class StarlightLayout {
 }
 
 @Composable
-private fun ResumeTaskRow(title: String, mark: SugarCandy, modifier: Modifier, onClick: () -> Unit) {
-    val colors = Dsh.colors
+private fun ResumeTaskRow(title: String, mark: SugarCandy, colors: DshColors, modifier: Modifier, onClick: () -> Unit) {
     Row(modifier.background(colors.bgLayer1, Radius.lg).border(Hairline, colors.borderL1, Radius.lg)
         .pressable(onClick, shape = Radius.lg, onClickLabel = title)
         .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 4.dp),

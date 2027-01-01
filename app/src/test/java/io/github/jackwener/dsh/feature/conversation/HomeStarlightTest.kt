@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import io.github.jackwener.dsh.R
 import org.robolectric.RuntimeEnvironment
 import io.github.jackwener.dsh.core.data.SessionEntity
+import io.github.jackwener.dsh.core.data.Skin
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.session.RowStatus
 import java.io.File
@@ -49,6 +50,10 @@ class HomeStarlightTest {
         val period = HomePeriod.Afternoon
         assertEquals(HomePeriod.entries, listOf(5, 11, 14, 18, 22).map(::homePeriod))
         assertEquals(HomePeriod.Night, homePeriod(0))
+        assertEquals(HomePeriod.Night, homePeriod(4))
+        assertEquals(HomePeriod.Evening, homePeriod(21))
+        assertFalse(Skin(wall = "lake").defaultHomeBackground)
+        assertFalse(Skin(base = "#ffffff").defaultHomeBackground)
         assertEquals(period.fresh, period.greetings(false, false, RowStatus.Idle))
         assertEquals(period.resume, period.greetings(true, false, RowStatus.Idle))
         assertEquals(period.back, period.greetings(true, true, RowStatus.Idle))
@@ -74,10 +79,10 @@ class HomeStarlightTest {
             var fontScale by mutableFloatStateOf(1f)
             var status by mutableStateOf(RowStatus.Idle)
             var period by mutableStateOf(HomePeriod.Afternoon)
+            var colors by mutableStateOf(SugarDsh)
             var opened: String? = null
             view.setContent {
                 DshTheme {
-                    val colors = if (period == HomePeriod.Night) NightSugar else SugarDsh
                     CompositionLocalProvider(LocalDensity provides Density(2f, fontScale), LocalDshColors provides colors) {
                         Box {
                             HomeBackdrop(welcome = true, period = period)
@@ -98,6 +103,10 @@ class HomeStarlightTest {
                 }
                 val bitmap = Bitmap.createBitmap(width, 1024, Bitmap.Config.ARGB_8888)
                 view.draw(Canvas(bitmap))
+                if (period == HomePeriod.Night) {
+                    val sky = bitmap.getPixel(10, 10)
+                    assertTrue(android.graphics.Color.red(sky) < 40 && android.graphics.Color.blue(sky) > 45)
+                }
                 File("build/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 return root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).mapNotNull { node ->
                     node.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text?.let { it to node }
@@ -129,6 +138,8 @@ class HomeStarlightTest {
             status = RowStatus.Idle
             val night = render("home-night")
             assertTrue((night.keys - title).single() in view.resources.getStringArray(period.resume))
+            colors = NightSugar
+            assertEquals(night.keys, render("home-night-dark").keys)
         } finally { controller.pause().stop().destroy() }
     }
 }

@@ -31,8 +31,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.data.Skin
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -86,14 +90,48 @@ internal fun homePeriod(hour: Int) = when (hour) {
 }
 
 @Composable
-internal fun rememberHomePeriod(welcome: Boolean = true) = remember(welcome) {
-    homePeriod(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+internal fun rememberHomePeriod(welcome: Boolean = true): HomePeriod {
+    fun now() = homePeriod(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+    var period by remember { mutableStateOf(now()) }
+    if (welcome) LifecycleResumeEffect(Unit) {
+        period = now()
+        onPauseOrDispose { }
+    }
+    return period
+}
+
+internal val Skin.defaultHomeBackground get() = wall == "glow" && gradientEnd.isEmpty() &&
+    base == "#e9e3fb" && opacity == 62
+
+@Composable
+internal fun homeColors(period: HomePeriod): DshColors {
+    val skin = LocalSkin.current
+    return if (period == HomePeriod.Night && skin.defaultHomeBackground) remember(skin) {
+        skin.palette(NightSugar).copy(bgLayer1 = Color(0xFF243961), labelPrimary = Color(0xFFF3F6FF))
+    } else Dsh.colors
+}
+
+@Composable
+internal fun NightHomeBars() {
+    val view = LocalView.current
+    val window = view.context.findActivity()?.window ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        val status = bars.isAppearanceLightStatusBars
+        val navigation = bars.isAppearanceLightNavigationBars
+        bars.isAppearanceLightStatusBars = false
+        bars.isAppearanceLightNavigationBars = false
+        onDispose {
+            bars.isAppearanceLightStatusBars = status
+            bars.isAppearanceLightNavigationBars = navigation
+        }
+    }
 }
 
 @Composable
 internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePeriod(welcome), motion: Boolean = rememberHomeMotion()) {
     val skin = LocalSkin.current
-    if (skin.wall != "glow" || skin.gradientEnd.isNotEmpty() || skin.base != "#e9e3fb" || skin.opacity != 62) {
+    if (!skin.defaultHomeBackground) {
         SkinBackdrop(skin, Dsh.colors.isDark, LocalSkinTrial.current.value?.image)
         return
     }
@@ -107,6 +145,23 @@ internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePer
         }
     }
     Box(Modifier.fillMaxSize().background(base).drawWithCache {
+        if (period == HomePeriod.Night) {
+            val sky = Brush.linearGradient(0f to Color(0xFF0F1937), .6f to Color(0xFF182A53),
+                1f to Color(0xFF111B3D), end = Offset(size.width * .86f, size.height))
+            val halo = Brush.radialGradient(listOf(Color(0xFF253F79), Color(0x00253F79)),
+                Offset(size.width * .5f, size.height * .44f), size.minDimension * .7f)
+            return@drawWithCache onDrawWithContent {
+                val alpha = progress
+                if (alpha < 1f) drawContent()
+                if (alpha > 0f) {
+                    drawRect(sky, alpha = alpha)
+                    drawRect(halo, alpha = alpha)
+                    val glow = Color(0xFF819BFF).copy(alpha = .095f * alpha)
+                    drawOval(glow, Offset(size.width * .45f, -size.height * .36f), size * .61f)
+                    drawOval(glow, Offset(size.width * .23f, size.height * .68f), size * 1.2f)
+                }
+            }
+        }
         val r = size.minDimension.coerceAtLeast(1f) * .88f
         val left = Brush.radialGradient(listOf(period.primary.copy(alpha = .18f), period.primary.copy(alpha = 0f)),
             Offset(size.width * .04f, size.height * .34f), r)
