@@ -93,4 +93,11 @@ class UsageReportTest {
     @Test fun graphScale() {
         for (v in listOf(0.0,.000001,.0000011,1.0,5.1,1000.0,1e12)) assertTrue(usageCeiling(v) >= v)
     }
+    @Test fun chartSelectsTheTappedBucketEvenWhenItIsEmpty() {
+        assertEquals(0, usageBucketAt(10f, 10f, 240f, 24, 8))
+        assertEquals(5, usageBucketAt(65f, 10f, 240f, 24, 8))
+        assertEquals(8, usageBucketAt(245f, 10f, 240f, 24, 8))
+        assertNull(usageBucketAt(9.9f, 10f, 240f, 24, 8))
+        assertNull(usageBucketAt(251f, 10f, 240f, 24, 8))
+    }
 }

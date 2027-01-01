@@ -36,6 +36,11 @@ internal fun usageCeiling(high: Double): Double {
         ?.times(4 * scale) ?: high
 }
 
+internal fun usageBucketAt(position: Float, left: Float, width: Float, count: Int, last: Int): Int? {
+    if (count <= 0 || last < 0 || width <= 0f || position < left || position >= left + width) return null
+    return ((position - left) / width * count).toInt().coerceIn(0, count - 1).coerceAtMost(last)
+}
+
 @Composable
 internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, metric: UsageMetric,
                         lines: Boolean, selected: Int, last: Int, select: (Int) -> Unit) {
@@ -47,7 +52,6 @@ internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, m
         if (motion) { reveal.snapTo(.42f); reveal.animateTo(1f, tween(380)) } else reveal.snapTo(1f)
     }
     val values = remember(series, metric, last) { series.map { s -> s.points.mapIndexed { i, point -> if (i <= last) point?.value(metric) else null } } }
-    val available = remember(values) { buckets.indices.filter { i -> values.any { it[i] != null } } }
     val current by rememberUpdatedState(selected)
     val stacked = !lines && !metric.average
     val top = remember(values, stacked) {
@@ -90,10 +94,11 @@ internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, m
         val scroll = rememberScrollState()
         LaunchedEffect(minWidth, metric, lines) { if (minWidth > maxWidth) scroll.scrollTo(scroll.maxValue) }
         val canvas = if (minWidth > maxWidth) Modifier.horizontalScroll(scroll).width(minWidth) else Modifier.fillMaxWidth()
-        val gestures = if (minWidth > maxWidth) Modifier else Modifier.pointerInput(left, count, available) {
+        val gestures = if (minWidth > maxWidth) Modifier else Modifier.pointerInput(left, count, last) {
             detectHorizontalDragGestures { change, _ ->
-                val at = (change.position.x - left) * count / (size.width - left - 6.dp.toPx()) - .5f
-                available.minByOrNull { abs(at - it) }?.let { if (it != current) select(it) }
+                usageBucketAt(change.position.x, left, size.width - left - 6.dp.toPx(), count, last)?.let {
+                    if (it != current) select(it)
+                }
                 change.consume()
             }
         }
@@ -101,14 +106,13 @@ internal fun UsageChart(buckets: List<UsageBucket>, series: List<UsageSeries>, m
             contentDescription = metric.heading + if (lines) "折线图" else "柱状图"
             stateDescription = tip
             customActions = listOf(
-                CustomAccessibilityAction("上一时段") { select(available.lastOrNull { it < selected } ?: available.last()); true },
-                CustomAccessibilityAction("下一时段") { select(available.firstOrNull { it > selected } ?: available.first()); true },
+                CustomAccessibilityAction("上一时段") { select(if (selected <= 0) last else selected - 1); true },
+                CustomAccessibilityAction("下一时段") { select(if (selected < 0) 0 else (selected + 1).coerceAtMost(last)); true },
                 CustomAccessibilityAction("全部时段") { select(-1); true })
-        }.pointerInput(left, count, available) {
+        }.pointerInput(left, count, last) {
             detectTapGestures { pos ->
-                val at = (pos.x - left) * count / (size.width - left - 6.dp.toPx()) - .5f
-                val i = available.minByOrNull { abs(at - it) }
-                select(if (pos.x >= left && i != null && i != current) i else -1)
+                val i = usageBucketAt(pos.x, left, size.width - left - 6.dp.toPx(), count, last)
+                select(if (i != null && i != current) i else -1)
             }
         }) {
             val base = size.height - paint.textSize - 14.dp.toPx()
