@@ -185,6 +185,10 @@ export function deviceFailure(result) {
   }
   if (['stale_target', 'ambiguous_target', 'target_missing', 'no_focus'].includes(code)) {
     lines.add('No action applied. Inspect the current screen and correct the target or field before continuing.')
+  } else if (code === 'selection_stopped') {
+    lines.add('Check the draft or selected count before continuing. Never replay the batch or send on an uncertain result.')
+  } else if (['no_editor', 'ime_timeout', 'editor_unreadable'].includes(code)) {
+    lines.add('No text committed. Inspect the draft and text mode. Do not repeat the same input attempt.')
   } else if (code === 'route_stopped') {
     lines.add('Only the shortcut ended. Check where it left you and use individual controls. Never replay the route.')
   } else if (code === 'input_unconfirmed' || code === 'input_failed' || code === 'gesture_cancelled') {

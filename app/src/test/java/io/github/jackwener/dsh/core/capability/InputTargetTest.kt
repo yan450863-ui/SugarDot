@@ -294,6 +294,26 @@ class InputTargetTest {
         assertEquals(1, writes)
     }
 
+    @Test fun delayedInitialDraftAndSelectionNeverRepeatAnEdit() = withEditor { _, service, _ ->
+        var reads = 0
+        var selections = 0
+        var writes = 0
+        var value = "旧"
+        val ime = BackgroundIme(owner, info, "a11y_ime", { true }, {
+            when (++reads) {
+                1 -> null
+                2, 3 -> SurroundingText(value, 1, 1, 0)
+                else -> SurroundingText(value, 0, value.length, 0)
+            }
+        }, { _, _ -> selections++ }, { writes++; value = it })
+        ReflectionHelpers.setField(service, "backgroundIme", ime)
+        assertEquals("新", ime.write(service, owner, "新", false) { true }?.fieldText)
+        assertEquals(1, selections)
+        assertEquals(1, writes)
+        assertNull(ime.write(service, owner, "其他", false, original = "") { true })
+        assertEquals(1, writes)
+    }
+
     @Test fun unreadableOrUnselectedDraftIsNotOverwritten() = withEditor { _, service, _ ->
         for (value in listOf(null, SurroundingText("旧", 1, 1, 0), SurroundingText("旧", 1, 1, 3))) {
             val ime = BackgroundIme(owner, info, "a11y_ime", { true }, { value }, { _, _ -> }, { fail() })

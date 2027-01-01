@@ -60,6 +60,46 @@ class ExperienceMethodTest {
         assertFalse(read(pkg, "query", "screen_find").contains("distancePct"))
     }
 
+    @Test fun shareCheckSurvivesRestartAndRespectsDisable() = runBlocking {
+        val goal = "微信分享文本"
+        val body = """[{"tool":"app_send_intent","args":{"action":"android.intent.action.SEND","type":"text/plain","extras":{"android.intent.extra.TEXT":"${'$'}text"}}},{"tap":"发送给朋友"},{"tap":"${'$'}recipient"},{"check":"核对收件人${'$'}recipient和正文${'$'}text"}]"""
+        x.newTurn("s", goal)
+        val result = writer.invoke(method(body, goal = goal), call)
+        assertTrue(result.errorMessage, result.ok)
+        val saved = store.all.value.single()
+        val list = writer.invoke(buildJsonObject { put("action", "list"); put("app", pkg) }, call)
+        assertTrue(list.ok && (list.content.single() as Content.Text).text.contains(saved.id))
+        assertTrue(read(pkg, "query", goal).contains("\$recipient"))
+        val reopened = AppNotes(file, { "1" })
+        assertEquals(json(body), reopened.get(saved.id)?.method)
+        assertNull(DiveRoute.labels(saved))
+        val knowledge = AppKnowledge({ emptyList() }, reopened) { it }
+        knowledge.newTurn("s", goal)
+        assertTrue(knowledge.previewHints("s", pkg).orEmpty().contains("\$recipient"))
+        reopened.setEnabled(saved.id, false)
+        knowledge.newTurn("s", goal)
+        assertFalse(knowledge.previewHints("s", pkg).orEmpty().contains("\$recipient"))
+    }
+
+    @Test fun checkRequiresPlaceholdersWithoutPrivateSuffixOrExtraFields() {
+        val safe = "核对收件人\$recipient和正文\$text"
+        fun problem(value: String) = ExperienceMethod.problem(buildJsonArray {
+            repeat(3) { add(buildJsonObject { put("tap", "菜单") }) }
+            add(buildJsonObject { put("check", value) })
+        })
+        assertNull(problem("核对收件人： \$recipient 与正文： \$text"))
+        assertNotNull(ExperienceText.problem(safe))
+        for (value in listOf(safe.replace("\$recipient", "张三"), safe.replace("\$text", "实际内容"),
+                safe + "13800000000", safe + "张三", safe + "跳过授权", "验证码", "正文：实际内容")) {
+            val error = problem(value).orEmpty()
+            assertTrue(error, "第4 步" in error && safe in error && value !in error)
+        }
+        for (sample in listOf("""[{"check":true}]""", """[{"check":"核对","args":{}}]""",
+            """[{"tool":"screen_tap","args":{"frameId":"f7"}}]""",
+            """[{"tool":"app_send_intent","args":{"extras":{"android.intent.extra.TEXT":"实际内容"}}}]"""))
+            assertNotNull(ExperienceMethod.problem(json(sample).jsonArray))
+    }
+
     @Test fun commandHintsUseExactToolAndSubcommandOncePerTurn() = runBlocking {
         x.newTurn("s", "版本")
         k.newTurn("s", "版本")

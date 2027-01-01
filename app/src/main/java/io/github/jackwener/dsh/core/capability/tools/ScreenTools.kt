@@ -78,6 +78,8 @@ import io.github.jackwener.dsh.service.ScreenSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -191,7 +193,8 @@ class ScreenTools @Inject constructor(
         if ("frameId" in args) {
             val map = view(call, d).capture ?: stale()
             if (!map.current(args.reqStr("frameId"), SystemClock.elapsedRealtime(), d, rotation(d),
-                    m.widthPixels, m.heightPixels, page)) stale()
+                    m.widthPixels, m.heightPixels, page) ||
+                map.regions != screenRegions(d, page.windowId, m.widthPixels, m.heightPixels)) stale()
             val (px, py) = map.point(x, y)
             if (suffix != "2" && page.readableCount < ScreenOcr.SPARSE) {
                 val old = view(call, d).preview ?: stale()
@@ -614,6 +617,80 @@ class ScreenTools @Inject constructor(
         }
     }
 
+    private suspend fun interrupted(t: ScreenTarget, sid: String, service: DshAccessibilityService, token: Any,
+                                stop: (String, String) -> ToolResult): ToolResult? {
+        val display = t.displayId
+        EngineCalls.ensureCallActive()
+        val policy = settings.current()
+        return when {
+            ToolGroup.Screen !in policy.enabledGroups || sessions.get().notebookPrompt(sid) == null ||
+                !sessions.get().allowsDeviceMutation(sid) -> stop("Screen control permission changed.", "not_authorized")
+            lock.isLocked -> stop("Phone locked.", "device_locked_timeout")
+            io.github.jackwener.dsh.feature.settings.KeychainWindow.active -> stop("Private window open.", "secure_page")
+            DshAccessibilityService.instance !== service -> stop("Screen service changed.", "screen_not_visible")
+            t.agent && agent.userTookOver(sid) -> stop("User took over.", "user_took_over")
+            t.agent && (!policy.agentScreen || agent.current(sid) != display || agent.showsProtected(display)) ->
+                stop("Background screen unavailable.", "screen_not_visible")
+            knowledge.turnToken(sid) !== token -> stop("User request changed.", "request_changed")
+            else -> null
+        }
+    }
+
+    private suspend fun selectPoints(call: CallContext, t: ScreenTarget, args: JsonObject): ToolResult {
+        val sid = call.sessionId
+        val d = t.displayId
+        val v = view(call, d)
+        val map = v.capture ?: stale()
+        val points = map.selection(args)
+        val preview = v.preview ?: stale()
+        val token = knowledge.turnToken(sid)
+        val service = svc()
+        val watch = if (t.agent) agent.watch(sid) else null
+        var completed = 0
+        fun stop(reason: String, code: String = "selection_stopped") = ToolResult.error(code,
+            "$completed/${points.size} taps completed. $reason Inspect the draft or selection. Do not replay the batch.")
+        if (!call.viaEngine || call.unattended) return stop("Use an active conversation.", "not_authorized")
+        try {
+            for ((x, y) in points) {
+                if (completed > 0) delay(150)
+                interrupted(t, sid, service, token, ::stop)?.let { return it }
+                val image = screenshot(t) ?: return stop("Screen unavailable.")
+                if (image.width != map.screenWidth || image.height != map.screenHeight || isBlank(image))
+                    return stop("Display changed or protected.")
+                val now = Bitmap.createScaledBitmap(image, preview.width, preview.height, true)
+                if (completed > 0 && !sameRegion(preview, now, preview.width / 2, preview.height / 12))
+                    return stop("Page header changed.")
+                val pending = if (completed == 0) points else listOf(x to y)
+                if (pending.any { (px, py) -> !sameRegion(preview, now, px / 8, py / 8) }) return stop("Target changed.")
+                if (completed == 0 && ocr.read(image).any { line -> ScreenDecision.separateTap(line.text, null, null) &&
+                        pending.any { (px, py) -> line.bounds.contains(px, py) } })
+                    return stop("Use a separate action for confirmation or sending.")
+                interrupted(t, sid, service, token, ::stop)?.let { return it }
+                val r = observed(call, service.snapshot(d))
+                val m = metrics(d)
+                if (r.snap.displayId != d || v.capture !== map || !map.current(args.reqStr("frameId"),
+                        SystemClock.elapsedRealtime(), d, rotation(d), m.widthPixels, m.heightPixels, r.frame, completed > 0) ||
+                    map.regions != screenRegions(d, r.frame.windowId, m.widthPixels, m.heightPixels))
+                    return stop("Screen or keyboard changed. Capture again.")
+                for (node in r.snap.nodes) {
+                    val bounds = Rect().also(node::getBoundsInScreen)
+                    if (pending.none { (px, py) -> bounds.contains(px, py) }) continue
+                    if (node.isPassword || !node.isEnabled || ScreenDecision.separateTap(node.text?.toString(),
+                            node.contentDescription?.toString(), node.viewIdResourceName))
+                        return stop("Selection only. Check the target and use a separate action.")
+                }
+                if (!touch(call, t, x, y)) return stop("Last tap unconfirmed.")
+                completed++
+            }
+            interrupted(t, sid, service, token, ::stop)?.let { return it }
+            return after(call, t, map.page, "$completed taps completed. Verify the draft or count before sending.", watch)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return stop("Could not verify the screen or last tap.")
+        }
+    }
+
     /** Execute one reviewed navigation hint on the screen already selected by the normal write tool. */
     private suspend fun followRoute(call: CallContext, t: ScreenTarget, args: JsonObject): ToolResult {
         val sid = call.sessionId
@@ -637,23 +714,8 @@ class ScreenTools @Inject constructor(
         val note = knowledge.offeredRoute(sid, token, pkg, id) ?: return stop("No matching reviewed route.")
         val labels = DiveRoute.labels(note) ?: return stop("Follow the hint manually.")
         if (before.windowId == null || !knowledge.claimRoute(sid, token, note)) return stop("Stale or already attempted.")
-        suspend fun interruption(): ToolResult? {
-            EngineCalls.ensureCallActive()
-            val policy = settings.current()
-            return when {
-                ToolGroup.Screen !in policy.enabledGroups || sessions.get().notebookPrompt(sid) == null ||
-                    !sessions.get().allowsDeviceMutation(sid) -> stop("Screen control permission changed.", "not_authorized")
-                lock.isLocked -> stop("Phone locked.", "device_locked_timeout")
-                io.github.jackwener.dsh.feature.settings.KeychainWindow.active -> stop("Private window open.", "secure_page")
-                DshAccessibilityService.instance !== service -> stop("Screen service changed.", "screen_not_visible")
-                t.agent && agent.userTookOver(sid) -> stop("User took over.", "user_took_over")
-                t.agent && (!policy.agentScreen || agent.current(sid) != display || agent.showsProtected(display)) ->
-                    stop("Background screen unavailable.", "screen_not_visible")
-                knowledge.turnToken(sid) !== token -> stop("User request changed.", "request_changed")
-                knowledge.offeredRoute(sid, token, pkg, id) != note -> stop("Hint changed.")
-                else -> null
-            }
-        }
+        suspend fun interruption() = interrupted(t, sid, service, token, ::stop)
+            ?: if (knowledge.offeredRoute(sid, token, pkg, id) != note) stop("Hint changed.") else null
         for ((step, label) in labels.withIndex()) {
             interruption()?.let { return it }
             val watch = if (t.agent) agent.watch(sid) else null
@@ -775,10 +837,13 @@ class ScreenTools @Inject constructor(
                 val m = metrics(d)
                 if (orientation != rotation(d) || m.widthPixels != bmp.width || m.heightPixels != bmp.height) stale()
                 val token = "f" + nextFrame.incrementAndGet()
-                if (page.readableCount < ScreenOcr.SPARSE) view(call, d).preview = Bitmap.createScaledBitmap(
-                    bmp, maxOf(1, bmp.width / 8), maxOf(1, bmp.height / 8), true)
-                view(call, d).capture = CaptureMap(token, at, d, orientation, bmp.width, bmp.height, area, img.width, img.height, page)
-                val caption = "image ${img.width}x${img.height} (${where(t)}). Use frameId=$token with image pixels."
+                view(call, d).preview = Bitmap.createScaledBitmap(
+                    protected, maxOf(1, bmp.width / 8), maxOf(1, bmp.height / 8), true)
+                val regions = screenRegions(d, page.windowId, bmp.width, bmp.height)
+                view(call, d).capture = CaptureMap(token, at, d, orientation, bmp.width, bmp.height, area, img.width, img.height, page, regions)
+                val caption = "image ${img.width}x${img.height} (${where(t)}, display=$d, window=${page.windowId}, " +
+                    "${bmp.width}x${bmp.height}, ${orientation * 90}°, crop=${area.x},${area.y},${area.width},${area.height}$regions). " +
+                    "Use frameId=$token with image pixels. No extra offset."
                 val hint = if (t.agent || d != 0) "" else
                     hostProfiles.profile()?.captureHint(protected.width, protected.height).orEmpty()
                 return ToolResult.image(Images.MIME, Base64.encodeToString(img.bytes, Base64.NO_WRAP), caption + hint)
@@ -791,10 +856,16 @@ class ScreenTools @Inject constructor(
                 number("x", ""); number("y", "")
                 string("frameId", "Screenshot pixels")
                 string("kind", "", enum = listOf("tap", "long"))
+                raw("points", buildJsonObject {
+                    put("type", "array"); put("minItems", 2); put("maxItems", 12)
+                    put("description", "With frameId alone: select on one stable panel, e.g. emoji. Verify count. Send separately.")
+                    put("items", SchemaBuilder().apply { int("x", "", true); int("y", "", true) }.build())
+                })
                 string("routeId", "Reviewed route for this task. Use alone with screen. Verify arrival.")
             }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val d = t.displayId
+                if ("points" in args) return selectPoints(call, t, args)
                 if ("routeId" in args) return followRoute(call, t, args)
                 val long = args.str("kind") == "long"
                 val px = args.int("x"); val py = args.int("y")
@@ -915,12 +986,12 @@ class ScreenTools @Inject constructor(
                         BackgroundIme.current(service)?.owner?.let { it != owner } == true ->
                             ToolResult.error("ime_wrong_target", "Keyboard belongs to another window. No input attempted.")
                         point == null -> ToolResult.error("no_editor", "No connected editor. Check text mode or locate the field on a fresh capture.")
-                        else -> ToolResult.error("ime_timeout", "No matching input connection. Check text mode and the field location.")
+                        else -> ToolResult.error("ime_timeout", "No new matching connection. No text committed. Check the draft and text mode before using a different method.")
                     }
                     val out = ime.write(service, owner, text, append, original = if (saved != null) "" else null) {
                         allowIme() && sameWindow(service.snapshot(d))
                     } ?: return if (!sameWindow(service.snapshot(d))) changed() else
-                        ToolResult.error("editor_unreadable", "Cannot verify the draft or selection. No commit attempted.")
+                        ToolResult.error("editor_unreadable", "Draft unreadable, nonempty or selection not confirmed. No commit attempted. Check the draft first.")
                     if (out.fieldText == null) return unconfirmed(out.method)
                     if (out.method != "unchanged" && text.isNotEmpty()) optionalDiveHint {
                         if (known != null) knowledge.used(known)

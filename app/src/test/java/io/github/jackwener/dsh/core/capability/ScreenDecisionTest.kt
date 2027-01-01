@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.capability
 
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -71,6 +72,45 @@ class ScreenDecisionTest {
         assertFalse(ScreenDecision.searchReadbackMatches(" ", " ", " "))
         val multiline = "北京\n上海"
         assertFalse(ScreenDecision.searchReadbackMatches(multiline, multiline, multiline))
+    }
+
+    @Test fun selectionValidatesAllFivePointsBeforeAnyGesture() {
+        val page = Frame(1, "app", emptyList(), emptyList(), 32)
+        val map = CaptureMap("f1", 100L, 7, 0, 1220, 2712, CaptureArea(0, 0, 1220, 2712), 575, 1280, page)
+        val args = buildJsonObject {
+            put("frameId", "f1")
+            putJsonArray("points") { repeat(5) { add(buildJsonObject { put("x", 145 + it * 60); put("y", 820) }) } }
+        }
+        assertEquals(5, map.selection(args).size)
+        assertEquals(307 to 1737, map.selection(args).first())
+        val valid = args.getValue("points").jsonArray
+        for (invalid in listOf(args - "frameId", args + ("kind" to JsonPrimitive("long")),
+                args + ("routeId" to JsonPrimitive("r")), args + ("points" to JsonArray(valid.take(1))),
+                args + ("points" to JsonArray(valid + buildJsonObject { put("x", 575); put("y", 0) })),
+                args + ("points" to JsonArray(valid + buildJsonObject { put("x", "5"); put("y", 0) }))))
+            assertTrue(runCatching { map.selection(JsonObject(invalid)) }.exceptionOrNull() is InvalidArgsException)
+    }
+
+    @Test fun onlySelectionStateAndDraftCanChangeDuringBatch() {
+        val item = UiElement("Button", "表情", null, null, 40, 150, flags = listOf("unchecked"))
+        val field = UiElement("EditText", "", null, null, 50, 60, editable = true)
+        fun frame(button: UiElement, text: String = "", window: Int = 32) =
+            Frame(1, "app", listOf(button, field.copy(text = text)), emptyList(), window)
+        val map = CaptureMap("f1", 100L, 7, 0, 200, 300, CaptureArea(0, 0, 200, 300), 200, 300, frame(item))
+        fun accepts(f: Frame, w: Int = 200) = map.current("f1", 150, 7, 0, w, 300, f, selecting = true)
+        val picked = frame(item.copy(flags = listOf("checked")), "🙂")
+        assertTrue(accepts(picked))
+        assertFalse(map.current("f1", 150, 7, 0, 200, 300, picked))
+        assertFalse(accepts(picked, 201))
+        assertFalse(accepts(frame(item, window = 33)))
+        assertFalse(accepts(frame(item.copy(y = 165))))
+        assertFalse(accepts(frame(item.copy(text = "发送"))))
+        assertFalse(accepts(frame(item.copy(flags = listOf("disabled")))))
+        assertFalse(ScreenDecision.separateTap("微笑", null, null))
+        assertTrue(ScreenDecision.separateTap("发送(5)", null, null))
+        assertTrue(ScreenDecision.separateTap(null, "Send message", null))
+        assertTrue(ScreenDecision.separateTap(null, null, "app:id/btn_send"))
+        assertTrue(ScreenDecision.separateTap("确认支付", null, null))
     }
 
     @Test fun boundedCrop() {

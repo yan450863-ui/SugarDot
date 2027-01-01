@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.core.capability
 
+import kotlinx.serialization.json.*
+
 internal object ScreenDecision {
     private val payment = Regex("支付|付款|转账|下单|购买|汇款|扣款|发红包|发送红包|\\b(pay|purchase|transfer|buy|checkout)\\b", RegexOption.IGNORE_CASE)
     private val credentials = Regex("密码|验证码|口令|\\b(password|passcode|otp|pin)\\b", RegexOption.IGNORE_CASE)
@@ -38,6 +40,10 @@ internal object ScreenDecision {
         "chat|message|reply|comment|compose|send|password|passcode|verification|otp|payment|checkout", RegexOption.IGNORE_CASE)
     private val sendIds = setOf("send", "btnsend", "sendbtn", "sendbutton", "buttonsend", "sendmessage")
     private fun id(value: String?) = value.orEmpty().substringAfterLast('/').lowercase().replace("_", "").replace("-", "")
+
+    fun separateTap(text: String?, desc: String?, resource: String?) =
+        id(resource) in sendIds || takeover(text) != null || takeover(desc) != null ||
+            listOfNotNull(text, desc).any { it.trim() in setOf("确认", "提交", "完成", "确定", "OK", "Done", "Submit") }
 
     private fun searchLabel(label: String?) = label.orEmpty().trim().lowercase() in searchLabels
 
@@ -80,11 +86,25 @@ internal data class CaptureArea(val x: Int, val y: Int, val width: Int, val heig
 
 internal data class CaptureMap(
     val id: String, val at: Long, val display: Int, val rotation: Int, val screenWidth: Int, val screenHeight: Int,
-    val area: CaptureArea, val width: Int, val height: Int, val page: Frame,
+    val area: CaptureArea, val width: Int, val height: Int, val page: Frame, val regions: String = "",
 ) {
-    fun current(token: String, now: Long, d: Int, orientation: Int, w: Int, h: Int, fresh: Frame) =
+    fun current(token: String, now: Long, d: Int, orientation: Int, w: Int, h: Int, fresh: Frame, selecting: Boolean = false) =
         id == token && now - at in 0L..20_000L && display == d && rotation == orientation &&
-            screenWidth == w && screenHeight == h && page.windowId != null && SugarDive.samePage(page, fresh)
+            screenWidth == w && screenHeight == h && page.windowId != null &&
+            (if (selecting) SugarDive.sameSelectionPage(page, fresh) else SugarDive.samePage(page, fresh))
+
+    fun selection(args: JsonObject): List<Pair<Int, Int>> {
+        val points = args["points"] as? JsonArray
+        if (args.keys.any { it !in setOf("screen", "points", "frameId") } || args.reqStr("frameId") != id ||
+            points == null || points.size !in 2..12) throw InvalidArgsException("Use frameId and 2–12 selection points alone.")
+        return points.map { item ->
+            val p = item as? JsonObject ?: throw InvalidArgsException("Each point needs x,y.")
+            fun pixel(key: String) = (p[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+                ?: throw InvalidArgsException("Use integer screenshot pixels.")
+            if (p.size != 2) throw InvalidArgsException("Only x,y per point.")
+            point(pixel("x"), pixel("y"))
+        }
+    }
 
     fun point(x: Int, y: Int): Pair<Int, Int> {
         if (x !in 0 until width || y !in 0 until height) throw InvalidArgsException("Point outside screenshot")

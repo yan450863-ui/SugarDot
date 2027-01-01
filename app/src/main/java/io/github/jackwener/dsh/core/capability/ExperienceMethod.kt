@@ -26,12 +26,18 @@ internal object ExperienceMethod {
     private val toolName = Regex("[a-zA-Z][a-zA-Z0-9_.-]*")
     private val slot = Regex("""\$[A-Za-z_][A-Za-z0-9_]*""")
     private val sensitiveKey = Regex("(?i)authorization|cookie|password|passwd|passcode|secret|token|api[_-]?key|credential|signature|sessionid|account|phone|address|recipient")
-    private val liveKey = Regex("(?i)^(node|elementId|snapshotId|routeId|downloadId|windowId|displayId|x[12]?|y[12]?|value|text|path|cwd|url|uri)$")
+    private val liveKey = Regex("(?i)^(node|elementId|snapshotId|frameId|routeId|downloadId|windowId|displayId|x[12]?|y[12]?|value|text|android[.]intent[.]extra[.]TEXT|path|cwd|url|uri)$")
     private val rawData = Regex("""(?i)(?:^|[\s"'/])(?:/?sdcard/|storage/emulated/|data/(?:user|data)/|users/|home/)|(?:--?(?:pass(?:word)?|secret|api[-_]?key|auth|credential)\b)|(?:\b(?:sk|ghp|gho|ghs|github_pat)[_-][a-z0-9_-]+)""")
+
+    private const val checkExample = "{\"check\":\"核对收件人\$recipient和正文\$text\"}"
+    // Allow only a complete placeholder check. Never remove sensitive labels from free text.
+    private val messageCheck = Regex("""(?:核对|确认|检查) *收件人 *[:：]? *[$]recipient *(?:和|与|、|，|,) *(?:正文|消息内容|消息|文本) *[:：]? *[$]text(?:一致|正确|无误)?。?""")
+
+    private val bodyCheck = Regex("""(?:核对|确认|检查)? *正文 *[:：]? *[$]text(?:一致|正确|无误)?。?""")
 
     fun schema() = buildJsonObject {
         put("type", "array")
-        put("description", "Ordered reference steps. One per object: command + via, tool + args, tap label, swipe (finger) or scroll (content) up/down/left/right + area, or check. Use \$variables for live values. Never save private data. E.g. [{\"command\":\"git status --short\",\"via\":\"bash\"}] or [{\"tap\":\"我的\"},{\"swipe\":\"left\",\"area\":\"顶部标签栏\",\"distancePct\":50,\"durationMs\":300},{\"tool\":\"screen_find\",\"args\":{\"query\":\"收藏\"}},{\"check\":\"收藏可见\"}].")
+        put("description", "Ordered reference steps. One per object: command + via, tool + args, tap label, swipe (finger) or scroll (content) up/down/left/right + area, or check. Use \$variables for live values. Never save private data. Check example: $checkExample. E.g. [{\"command\":\"git status --short\",\"via\":\"bash\"}] or [{\"tap\":\"我的\"},{\"swipe\":\"left\",\"area\":\"顶部标签栏\",\"distancePct\":50,\"durationMs\":300},{\"tool\":\"screen_find\",\"args\":{\"query\":\"收藏\"}},{\"check\":\"收藏可见\"}].")
         putJsonObject("items") {
             put("type", "object")
             putJsonObject("properties") {
@@ -68,6 +74,20 @@ internal object ExperienceMethod {
             val at = "第${index + 1} 步"
             val obj = step as? JsonObject ?: return "$at 需要一个对象，如 {\"tap\":\"我的\"}。"
             val verb = obj.keys.singleOrNull { it in verbs } ?: return "$at 只写一种操作：command、tool、tap、swipe、scroll 或 check。"
+            if (verb == "check") {
+                val check = obj[verb] as? JsonPrimitive
+                if (obj.size != 1 || check?.isString != true || check.content.isBlank())
+                    return "$at 的 check 只接受一个非空字符串，如 $checkExample。"
+                val value = check.content
+                if (messageCheck.matches(value.trim(' '))) continue
+                val reason = ExperienceText.problem(value) ?: when {
+                    rawData.containsMatchIn(value) -> "勿保存路径或凭证。"
+                    "正文" in value && !bodyCheck.matches(value.trim(' ')) -> "正文请用 \$text。"
+                    else -> null
+                }
+                if (reason != null) return "$at 的 check：$reason 如 $checkExample。"
+                continue
+            }
             val target = obj.str(verb) ?: return "缺少操作。"
             if (obj.any { (k, v) -> k !in setOf("args", "durationMs", "distancePct") &&
                     (v !is JsonPrimitive || !v.isString || v.content.isBlank()) }) return "请核对步骤字段。"
@@ -77,7 +97,7 @@ internal object ExperienceMethod {
                 "tool" -> obj.keys.all { it == verb || it == "args" } && toolName.matches(target) &&
                     target !in setOf("app_note", "app_guide", "screen_swipe") &&
                     (obj["args"]?.let { it is JsonObject && validValue(it, screenType = target == "screen_type") } ?: true)
-                "tap", "check" -> obj.size == 1 && validText(target)
+                "tap" -> obj.size == 1 && validText(target)
                 else -> {
                     fun inRange(key: String, range: IntRange): Boolean = key !in obj ||
                         (obj[key] as? JsonPrimitive)?.let { !it.isString && it.intOrNull?.let(range::contains) == true } == true

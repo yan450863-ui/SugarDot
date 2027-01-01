@@ -38,7 +38,12 @@ internal class BackgroundIme(
                       original: String? = null, allowed: suspend () -> Boolean): TextInput.Typed? {
         suspend fun connected() = allowed() && matches(svc, target)
         if (!connected()) return null
-        val range = draft() ?: return null
+        // A new connection may not have its first surrounding text yet. Only repeat a read.
+        val range = draft() ?: run {
+            delay(100)
+            if (!connected()) return null
+            draft() ?: return null
+        }
         val before = range.text.toString()
         if (original != null && original != before) return null
         val expected = if (append) before + text else text
@@ -48,8 +53,13 @@ internal class BackgroundIme(
         if (range.selectionStart != start || range.selectionEnd != end) {
             if (!connected()) return null
             select(start, end)
-            val selected = draft() ?: return null
-            if (selected.text.toString() != before || selected.selectionStart != start || selected.selectionEnd != end) return null
+            fun selected() = draft()?.let {
+                it.text.toString() == before && it.selectionStart == start && it.selectionEnd == end
+            } == true
+            if (!selected()) {
+                delay(80)
+                if (!connected() || !selected()) return null
+            }
         }
         if (!connected()) return null
         currentCoroutineContext().ensureActive()
