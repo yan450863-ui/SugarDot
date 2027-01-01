@@ -86,7 +86,7 @@ internal val themePresets = listOf(
     Skin(id = "meadow", wall = "meadow", accent = "#29704b", bubble = "#2a6146", base = "#deefd7", opacity = 82, boxed = true),
     Skin(id = "lake", wall = "lake", accent = "#226099", bubble = "#244b70", base = "#d9edfa", opacity = 76, boxed = true, radius = 16),
     Skin(id = "dusk", wall = "dusk", accent = "#b44669", bubble = "#9c4867", base = "#ffe5db", opacity = 73, boxed = true, radius = 25),
-    Skin(id = "night", mode = ThemeMode.Dark, wall = "night", accent = "#bca9ff", bubble = "#544699", base = "#211944", opacity = 83, boxed = true, radius = 17),
+    Skin(id = "night", wall = "night", accent = "#bca9ff", bubble = "#544699", base = "#211944", opacity = 83, boxed = true, radius = 17),
 ).associateBy { it.id }
 
 @Serializable

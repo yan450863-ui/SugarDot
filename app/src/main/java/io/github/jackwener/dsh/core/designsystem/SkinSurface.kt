@@ -151,6 +151,10 @@ internal fun Skin.wallColor(dark: Boolean, position: Float = .5f): Color {
     }
 }
 
+private fun Skin.imageAlpha(dark: Boolean) =
+    opacity / 100f * (if (showReplyBox && showUserBox && minOf(userAlpha, replyAlpha) >= 85) .9f else .21f) *
+        (if (dark && wall != "night") .55f else 1f)
+
 @Composable
 internal fun SkinBackdrop(skin: Skin, dark: Boolean, draft: Bitmap? = null, edge: Int = 1800) {
     val context = LocalContext.current
@@ -183,7 +187,7 @@ internal fun SkinBackdrop(skin: Skin, dark: Boolean, draft: Bitmap? = null, edge
                     }
                     Image(image.asImageBitmap(), null, Modifier.fillMaxSize().blur(blur.dp),
                         contentScale = ContentScale.Crop, alignment = BiasAlignment(skin.position / 50f - 1f, 0f),
-                        alpha = skin.opacity / 100f * (if (skin.showReplyBox && skin.showUserBox && minOf(skin.userAlpha, skin.replyAlpha) >= 85) .9f else .21f) * (if (dark && skin.wall != "night") .55f else 1f))
+                        alpha = skin.imageAlpha(dark))
                 }
             }
         }
@@ -196,20 +200,23 @@ internal fun SkinPreview(skin: Skin, image: Bitmap?, modifier: Modifier, editor:
     var large by remember { mutableStateOf(false) }
     val dark = skin.mode.useDarkPalette(isSystemInDarkTheme())
     val colors = skin.palette(if (dark) NightSugar else SugarDsh)
-    Box(modifier.clip(skin.cardShape), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(skin.cardShape), contentAlignment = if (editor) Alignment.TopCenter else Alignment.Center) {
         Box(Modifier.matchParentSize()) { SkinBackdrop(skin, dark, image, 720) }
         CompositionLocalProvider(LocalDshColors provides colors, LocalSkin provides skin, LocalThemeFont provides themeFont(skin.face)) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (editor) {
-                    val title = skin.titleColor(colors, skin.header == "plain")
-                    Row(Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 10.dp).titleWidth(skin.header)
-                        .background(title, skin.controlShape(Radius.lg)),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        ChoiceStrip(listOf(stringResource(R.string.skin_chat), stringResource(R.string.skin_home)),
-                            if (home) 1 else 0, Modifier.weight(1f), compact = true) { home = it == 1 }
+                    val backdrop = if (skin.wall == "night") skin.base.skinColor().copy(alpha = skin.imageAlpha(dark)) else Color.Transparent
+                    val controls = skin.barPalette(colors, backdrop)
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                        CompositionLocalProvider(LocalDshColors provides controls) {
+                            ChoiceStrip(listOf(stringResource(R.string.skin_chat), stringResource(R.string.skin_home)),
+                                if (home) 1 else 0, Modifier.padding(horizontal = 48.dp).widthIn(max = 152.dp).fillMaxWidth(),
+                                tabs = true) { home = it == 1 }
+                        }
                         IconBtn(if (large) R.drawable.dsw_close_outline else R.drawable.dsw_fullscreen_outline, { large = !large },
+                            Modifier.align(Alignment.CenterEnd),
                             contentDescription = stringResource(if (large) R.string.skin_shrink else R.string.skin_expand),
-                            size = 48.dp, tint = skin.barPalette(colors, title).labelPrimary)
+                            size = 48.dp, iconSize = 18.dp, tint = controls.labelPrimary)
                     }
                 } else TitleCapsule(stringResource(R.string.app_name), Modifier.align(Alignment.CenterHorizontally)
                     .padding(horizontal = 12.dp).titleWidth(skin.header).height(32.dp), plain = skin.header == "plain")

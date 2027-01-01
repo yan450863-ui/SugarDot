@@ -57,7 +57,7 @@ class ThemeV3Test {
         val restored = ThemeLibrary.load(Json.encodeToString(ThemeLibrary.serializer(), meadow), ThemeMode.System)
         assertEquals(ThemeMode.Light, restored.current.mode)
         assertEquals(ThemeMode.Dark, restored.get("glow").mode)
-        assertEquals(ThemeMode.Dark, restored.get("night").mode)
+        assertEquals(ThemeMode.System, restored.get("night").mode)
         assertTrue(restored.personal.isEmpty())
         assertTrue(restored.get("lake").mode.useDarkPalette(true))
         assertFalse(restored.get("lake").mode.useDarkPalette(false))
@@ -304,11 +304,11 @@ class ThemeV3RenderTest {
     }
 
     private fun realEditorAndReplyCard(activity: ComponentActivity, face: String) {
-        for (tag in listOf("editor", "card", "reading", "custom", "fonts", "mix")) {
+        for (tag in listOf("editor", "home", "night", "card", "reading", "custom", "fonts", "mix")) {
             val view = ComposeView(activity)
             activity.setContentView(view)
-            val editing = tag in listOf("editor", "fonts", "mix")
-            val book = ThemeLibrary(active = if (editing) "meadow" else "night", fonts = mapOf(face to "Arvo"))
+            val editing = tag in listOf("editor", "home", "night", "fonts", "mix")
+            val book = ThemeLibrary(active = if (editing && tag != "night") "meadow" else "night", fonts = mapOf(face to "Arvo"))
             view.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(2f)) {
                     DshTheme(book.current.mode) {
@@ -339,6 +339,7 @@ class ThemeV3RenderTest {
             val root = view.getChildAt(0) as RootForTest
             var captured: Bitmap? = null
             val actions = when (tag) {
+                "home" -> listOf("首页", "放大预览", "收起预览")
                 "fonts" -> listOf("文字", "Arvo", "系统", "Arvo")
                 "mix" -> listOf("主题色", "输入栏", "RGB")
                 else -> emptyList()
@@ -356,7 +357,8 @@ class ThemeV3RenderTest {
                 if (actions.isNotEmpty()) {
                     val nodes = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
                     fun find(text: String) = nodes.firstOrNull { n ->
-                        n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true &&
+                        (n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true ||
+                            n.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(text)) &&
                             n.config.getOrNull(SemanticsActions.OnClick) != null
                     }
                     if (clicked < actions.size) {
@@ -364,7 +366,12 @@ class ThemeV3RenderTest {
                         continue
                     }
                     if (attempt < 10) continue
-                    if (tag == "fonts") {
+                    if (tag == "home") {
+                        val home = find("首页")!!
+                        assertTrue(home.config[SemanticsProperties.Selected])
+                        assertTrue(home.boundsInRoot.right <= find("放大预览")!!.boundsInRoot.left)
+                        assertNull(find("撤销"))
+                    } else if (tag == "fonts") {
                         assertNotNull(find("安装字体"))
                         assertTrue(find("Arvo")!!.config[SemanticsProperties.Selected])
                         assertFalse(find("系统")!!.config[SemanticsProperties.Selected])
@@ -383,8 +390,8 @@ class ThemeV3RenderTest {
                 fun textured(y: Int, left: Int, right: Int) = (left..right).map { shot.getPixel(it, y) }.distinct().size > 15
                 // Check unobscured wallpaper beside the greeting and all four photo thumbnails.
                 val loaded = when (tag) {
-                    "fonts", "mix" -> true
-                    "editor" -> (220..330 step 12).any { textured(it, 75, 260) } &&
+                    "home", "fonts", "mix" -> true
+                    "editor", "night" -> (220..330 step 12).any { textured(it, 75, 260) } &&
                         (650..780 step 12).any { y -> listOf(183, 315, 447, 579).all { textured(y, it, it + 86) } }
                     "card" -> (124..200 step 12).any { textured(it, 55, 260) }
                     "custom" -> listOf("#16433F", "#FFF7E1").all { hex ->

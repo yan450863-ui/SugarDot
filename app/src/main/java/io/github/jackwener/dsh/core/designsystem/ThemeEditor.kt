@@ -101,7 +101,6 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     val skin = draft.skin
     val source = book.get(skin.id)
     val fork = skin.id in themePresets && (draft.image != null || skin != source.copy(mode = skin.mode))
-    val history = remember { mutableStateListOf<Edit>() }
     var panel by remember { mutableIntStateOf(0) }
     var reply by remember(panel) { mutableStateOf(false) }
     var colorPart by remember(panel, skin.wall) { mutableIntStateOf(0) }
@@ -121,8 +120,6 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     BackHandler(enabled = panel != 0) { if (!busy) panel = 0 }
     fun change(next: Edit) {
         if (next == draft || busy) return
-        if (history.size >= 50) history.removeAt(0)
-        history.add(draft)
         draft = next
     }
     fun modify(next: Skin) = change(draft.copy(skin = next))
@@ -169,7 +166,6 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             busy = false
             if (bitmap == null) feedback.show(context.getString(R.string.skin_failed), error = true)
             else {
-                history.removeAll { it.image != null }
                 change(Edit(skin.copy(wall = "photo", photo = "", boxed = true), bitmap))
             }
         }
@@ -180,8 +176,6 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconBtn(R.drawable.dsw_close_outline, close, enabled = !busy, contentDescription = stringResource(R.string.skin_close))
                 Text(stringResource(R.string.skin_title), Modifier.weight(1f), style = DshType.l20)
-                IconBtn(R.drawable.dsw_refresh_outline, { draft = history.removeAt(history.lastIndex) }, enabled = !busy && history.isNotEmpty(),
-                    contentDescription = stringResource(R.string.skin_undo))
                 DButton(stringResource(R.string.skin_apply), {
                     busy = true
                     saving(true)
@@ -197,7 +191,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                         saving(false)
                         if (ok) onApplied()
                     }
-                }, size = BtnSize.Sm, enabled = !busy && !invalidColor)
+                }, variant = BtnVariant.Info, enabled = !busy && !invalidColor)
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Column(Modifier.weight(1f).verticalScroll(if (panel == 0) listScroll else panelScroll).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
