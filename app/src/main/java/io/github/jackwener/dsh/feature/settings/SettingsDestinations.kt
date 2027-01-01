@@ -109,6 +109,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     row(phone, R.string.agent_screen_setting, "虚拟屏 后台屏幕 后台操作")
     val multi = SettingsSection.MultiApp
     row(multi, R.string.multi_app_enable, "简浏览器 简应用 配套应用 联动 检查连接")
+    row(multi, R.string.browser_engine, "简浏览器 Gecko 内置轻量 WebView")
     for ((title, aliases) in listOf("允许简应用调用默认模型" to "模型共享 选区", "公开附件下载" to "授权下载 文件下载")) {
         add(SearchDestination(title, text(multi.label) + " › 管理授权", multi.icon, aliases, SectionRoute(multi, target = title, panel = "管理授权")))
     }

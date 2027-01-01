@@ -561,15 +561,16 @@ internal fun rememberSettingHint(): (String) -> Unit {
 @Composable
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
     val feedback = rememberFeedback()
-    val hints = listOf(stringResource(R.string.busy_queue_short), stringResource(R.string.busy_steer_short))
+    val labels = listOf(stringResource(R.string.busy_queue_short), stringResource(R.string.busy_steer_short))
+    val hint = stringResource(if (steer) R.string.busy_steer_hint else R.string.busy_queue_hint)
     var requested by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(steer) {
-        if (requested == steer) feedback.show(hints[if (steer) 1 else 0])
+        if (requested == steer) feedback.show(hint)
         requested = null
     }
     val large = LocalDensity.current.fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
     @Composable fun Control(modifier: Modifier) {
-        ChoiceStrip(hints, if (steer) 1 else 0, modifier, compact = true, motion = LocalMotion.current,
+        ChoiceStrip(labels, if (steer) 1 else 0, modifier, compact = true, motion = LocalMotion.current,
             artwork = ChoiceArtwork.Reply) { index ->
             val next = index == 1
             if (next != steer) {

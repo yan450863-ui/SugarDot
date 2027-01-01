@@ -147,6 +147,12 @@
         </activity>
 
         <activity
+            android:name=".feature.settings.QrScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/zxing_CaptureTheme" />
+
+        <activity
             android:name=".feature.settings.KeychainActivity"
             android:exported="false"
             android:launchMode="singleTop"

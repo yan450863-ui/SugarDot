@@ -25,7 +25,9 @@ internal class RemotePairing(
         val customName = saved?.name?.takeUnless { it == "$label · ${saved.host}" }
         return RemoteHost(id, customName ?: "$label · $host", host, port, username, shareApiKey = false,
             coopTrusted = saved?.coopTrusted ?: true, coopIdentity = saved?.peerIdentity.orEmpty(),
-            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, keepAlive = saved?.keepAlive == true, coopOnly = coopOnly, filesOnly = filesOnly, workspaceTools = workspaceTools, lastProject = saved?.lastProject.orEmpty())
+            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, keepAlive = saved?.keepAlive ?: (!coopOnly && !filesOnly),
+            relayEnabled = saved?.relayEnabled ?: true, coopOnly = coopOnly, filesOnly = filesOnly,
+            workspaceTools = workspaceTools, lastProject = saved?.lastProject.orEmpty())
     }
 
     companion object {
@@ -128,8 +130,8 @@ internal class RemotePairing(
                 require(reply.username.matches(Regex("sd-[a-f0-9]{16}")))
                 require(reply.password.matches(Regex("[A-Za-z0-9_-]{32}")))
                 require(HostKeys.parse(reply.key)?.let(HostKeys::fingerprint) == fingerprint)
-                pairedHost(id, reply.username, reply.key, previous).copy(deviceGroup = reply.group,
-                    relayEnabled = previous?.relayEnabled ?: true) to RemoteSecrets(password = reply.password, relay = reply.relay)
+                pairedHost(id, reply.username, reply.key, previous).copy(deviceGroup = reply.group) to
+                    RemoteSecrets(password = reply.password, relay = reply.relay)
             } finally {
                 timer.cancel()
             }

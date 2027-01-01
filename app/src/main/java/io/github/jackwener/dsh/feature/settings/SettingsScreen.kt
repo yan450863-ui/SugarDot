@@ -455,7 +455,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                 settingsIndexEntry(SettingsSection.SystemPresets, onOpen, keywords = "系统提示词 人设 角色 prompt"),
                 settingsIndexEntry(SettingsSection.ChatFolders, { folderTab = false }, keywords = "对话文件夹 工作区"),
                 settingsIndexEntry(SettingsSection.Remote, onOpen, keywords = "SSH 服务器 远程连接"),
-                SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = "忙时发送 排队 插话 繁忙 排队发送") {
+                SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = "忙时发送 排队 引导 插话 繁忙 排队发送") {
                     BusySendChoice(settings.busySend, vm::setBusySend)
                 },
         ),

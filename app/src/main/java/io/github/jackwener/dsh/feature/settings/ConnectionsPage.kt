@@ -134,7 +134,7 @@ internal fun RepositoryAccessSettings(
                         if (!visit(vm.github.beginWeb())) vm.github.cancelWeb(BrowserState.Failed)
                     }))
                 if (connected && account.first != RepositoryAccess.State.Temporary) SettingsRow(stringResource(R.string.conn_repos), onClick = {
-                    if (!visit("https://jian.sugardot.top/auth/github/install")) connectionFailed()
+                    if (!visit(RepositoryAccess.MANAGE_REPOS)) connectionFailed()
                 })
                 SettingsRow(stringResource(R.string.conn_other), onClick = { alternatives = !alternatives }, trailing = {
                     DIcon(if (alternatives) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline,

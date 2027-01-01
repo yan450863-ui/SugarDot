@@ -81,16 +81,14 @@ class JianBrowserClient @Inject constructor(
     }
 
     internal suspend fun automationOpen(task: JianBrowserTask, sessionId: String, url: String?, existing: Boolean,
-                                        selectSpace: suspend () -> JianSpace,
-                                        approve: suspend (JianSpace, String) -> Boolean,
+                                        requestGeneral: Boolean, approve: suspend (String) -> Boolean,
                                         choose: suspend (List<String>) -> Int?): JSONObject {
         requireAutomation()
-        val space = if (existing) null else selectSpace()
-        task.checkActive()
-        if (space != null) {
+        val space = if (existing) null else {
             val origin = jianOrigin(requireNotNull(url))
-            task.authorize(space, origin) { approve(space, origin) }
+            task.openSpace(origin, requestGeneral) { approve(origin) }
         }
+        task.checkActive()
         controlSnapshot(task, 2500, existing, url, space, choose)
         task.checkActive()
         val control = current(task.owner)

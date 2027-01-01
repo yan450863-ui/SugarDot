@@ -133,7 +133,6 @@ internal fun rememberSessionFolders(workspaceId: String?): Pair<Set<String>, (St
 internal fun SessionDrawer(
     onUpdate: (() -> Unit)?,
     layer: DrawerLayer,
-    onRemoteHost: (String?) -> Unit,
     sessions: List<SessionEntity>,
     tasks: List<SessionTask>,
     status: Map<String, RowStatus>,
@@ -394,7 +393,7 @@ internal fun SessionDrawer(
                 }
             }
         }
-        DrawerWorkspace(layer, motion, workspaceId, hosts, remoteStates, onSwitchWorkspace, onDisconnectHost, onRemoteHost)
+        DrawerWorkspace(layer, motion, workspaceId, hosts, remoteStates, onSwitchWorkspace, onDisconnectHost)
     }
     if (browsing && projectRepository != null) ProjectFilesDialog(browsingProject, projectRepository) { browsing = false }
 }

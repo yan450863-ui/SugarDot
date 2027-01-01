@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.animation.core.*
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -121,14 +122,16 @@ internal fun DrawerSearch(open: Boolean, motion: Boolean, query: String, change:
 
 @Composable
 internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: String?, hosts: List<RemoteHost>,
-    states: Map<String, RemoteState>, switch: (String?) -> Unit, disconnect: (String) -> Unit, edit: (String?) -> Unit) {
+    states: Map<String, RemoteState>, switch: (String?) -> Unit, disconnect: (String) -> Unit) {
     val open = layer.workspace
     val progress by animateFloatAsState(if (open) 1f else 0f, tween(if (!motion) 0 else if (open) 400 else 240), label = "workspace")
     if (!open && progress == 0f) return
     var manage by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
     var tall by remember { mutableStateOf(false) }
-    LaunchedEffect(open) { if (open) { manage = false; tall = false } }
-    androidx.activity.compose.BackHandler(open && manage) { manage = false }
+    LaunchedEffect(open) { if (open) { manage = false; editing = null; tall = false } }
+    fun back() { if (editing != null) editing = null else manage = false }
+    androidx.activity.compose.BackHandler(open && manage) { back() }
     val workspaceScroll = rememberScrollState()
     val managementScroll = rememberScrollState()
     val c = Dsh.colors
@@ -160,17 +163,57 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
                 Box(Modifier.width(38.dp).height(4.dp).background(c.labelTertiary.copy(alpha = .5f), CircleShape))
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (manage) IconBtn(R.drawable.dsw_chevron_right_outline, { manage = false }, Modifier.rotate(180f),
+                if (manage) IconBtn(R.drawable.dsw_chevron_right_outline, ::back, Modifier.rotate(180f),
                     size = 44.dp, contentDescription = stringResource(R.string.back))
-                Text(stringResource(if (manage) R.string.sidebar_manage else R.string.remote_workspace),
+                Text(stringResource(when {
+                    editing == "" -> R.string.remote_add
+                    editing != null -> R.string.remote_host_settings
+                    manage -> R.string.sidebar_manage
+                    else -> R.string.remote_workspace
+                }),
                     Modifier.weight(1f).padding(start = 8.dp), style = DshType.s14m, color = c.labelPrimary)
                 IconBtn(R.drawable.dsw_chevron_down_outline, { layer.dismiss() }, size = 44.dp,
                     contentDescription = stringResource(R.string.close))
             }
-            key(manage) {
-                Column(Modifier.weight(1f).verticalScroll(if (manage) managementScroll else workspaceScroll).padding(bottom = 8.dp),
+            Crossfade(editing, Modifier.weight(1f).fillMaxWidth(), tween(if (motion) 180 else 0), label = "workspace settings") { id ->
+                if (id != null) {
+                    SettingsTheme {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+                            RemoteHostPage(hiltViewModel(), id.ifEmpty { null }, onDone = { editing = null }, inWorkspace = true)
+                        }
+                    }
+                    return@Crossfade
+                }
+                Column(Modifier.fillMaxSize().verticalScroll(if (manage) managementScroll else workspaceScroll).padding(bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!manage) Box(Modifier.fillMaxWidth().background(if (selected == null) c.selectedFill else c.sidebar, Radius.md)) {
+                    if (manage) {
+                        val vm = hiltViewModel<RemoteViewModel>()
+                        val ordered = hosts.sortedBy { when (states[it.id]) {
+                            is RemoteState.Connected -> 0
+                            RemoteState.Connecting -> 1
+                            else -> 2
+                        } }
+                        ordered.forEach { host -> key(host.id) {
+                            val state = states[host.id] ?: RemoteState.Idle
+                            val settings = { editing = host.id }
+                            val detail = when {
+                                !host.desktopBridge -> null
+                                !vm.hasSecret(host, RemoteHost.Secret.Relay) -> R.string.device_unregistered
+                                state is RemoteState.Connected -> if (state.relayed) R.string.device_relay else R.string.device_lan
+                                else -> null
+                            }
+                            val status = remoteStateText(state) + if (detail == null) "" else " · " + stringResource(detail)
+                            Box(Modifier.fillMaxWidth().background(c.sidebar, Radius.md)) {
+                                MenuItem(host.displayName, settings, host.remoteIcon, status, trailing = {
+                                    IconBtn(R.drawable.dsw_settings_outline, settings, size = 48.dp, iconSize = 19.dp,
+                                        contentDescription = host.displayName + " · " + stringResource(R.string.remote_host_settings))
+                                })
+                            }
+                        } }
+                        ConnectComputer(vm, { editing = "" }) { hostId -> finish { switch(hostId) } }
+                        return@Column
+                    }
+                    Box(Modifier.fillMaxWidth().background(if (selected == null) c.selectedFill else c.sidebar, Radius.md)) {
                         MenuItem(stringResource(R.string.remote_this_phone), { finish { switch(null) } },
                             R.drawable.sugar_tetrahedron, stringResource(R.string.remote_this_phone_desc), selected = selected == null)
                     }
@@ -179,20 +222,15 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
                         Column(Modifier.fillMaxWidth().background(if (selected == host.id) c.selectedFill else c.sidebar, Radius.md)) {
                             val toggle = host.primaryAction(state, selected)
                             MenuItem(host.displayName, {
-                                if (manage) finish { edit(host.id) }
-                                else if (toggle != null) finish { disconnect(host.id) }
+                                if (toggle != null) finish { disconnect(host.id) }
                                 else finish { switch(host.id) }
                             }, host.remoteIcon, host.remoteSummary(state), selected = selected == host.id,
                                 trailing = {
-                                    if (manage) HostTrustSwitch(host, hiltViewModel())
-                                    else if (toggle != null) Text(stringResource(toggle), style = DshType.xs13, color = c.link)
+                                    if (toggle != null) Text(stringResource(toggle), style = DshType.xs13, color = c.link)
                                     else RemoteStateDot(state)
                                 })
                         }
                     } }
-                    if (manage) {
-                        ConnectComputer(hiltViewModel(), { finish { edit(null) } }) { id -> finish { switch(id) } }
-                    }
                 }
             }
             if (!manage) {

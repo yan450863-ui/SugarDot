@@ -42,4 +42,5 @@
     <string name="conn_code">Войти по коду устройства</string>
     <string name="conn_cancelled">Вход отменён</string>
     <string name="conn_repos">Доступ к репозиториям</string>
+    <string name="conn_repo_hint">Не удалось прочитать репозиторий. Если он приватный, разрешите доступ и вернитесь для повтора.</string>
 </resources>

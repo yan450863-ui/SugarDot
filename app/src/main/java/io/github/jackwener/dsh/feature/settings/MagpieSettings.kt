@@ -980,8 +980,7 @@ internal fun MagpieProviderForm(
         if (editingIcon) ServiceIconSheet(iconURL, name, fetchIcon, close = { editingIcon = false }, applyIcon = ::updateIcon)
         if (savedId.isEmpty() && initial.optString("icon").isBlank() && original.isEmpty()) {
             DButton("扫码连接电脑模型", {
-                shareScan.launch(com.journeyapps.barcodescanner.ScanOptions().setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
-                    .setBeepEnabled(false).setBarcodeImageEnabled(false).setOrientationLocked(false).setPrompt("扫描桌面助手的模型共享码"))
+                shareScan.launch(qrScanOptions("扫描桌面助手的模型共享码"))
             }, variant = BtnVariant.Outline, enabled = canEdit)
             if (scanError) Text("请扫描桌面助手的模型共享码", color = Dsh.colors.error)
         }
