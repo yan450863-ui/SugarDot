@@ -39,6 +39,7 @@ import io.github.jackwener.dsh.feature.settings.NotificationAppsScreen
 import io.github.jackwener.dsh.feature.settings.SetupStart
 import io.github.jackwener.dsh.feature.settings.SetupModel
 import io.github.jackwener.dsh.feature.settings.SetupPermissions
+import io.github.jackwener.dsh.feature.settings.SetupEnhancements
 import io.github.jackwener.dsh.feature.settings.SetupViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderScreen
 import io.github.jackwener.dsh.feature.settings.SettingsIndexScreen
@@ -64,14 +65,22 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
     }
     composable<OnboardingModelRoute> { entry ->
         val root = remember(entry) { nav.getBackStackEntry<OnboardingRoute>() }
-        SetupModel(hiltViewModel<SetupViewModel>(root), home().id, entry.toRoute<OnboardingModelRoute>().service,
+        SetupModel(hiltViewModel<SetupViewModel>(root), entry.toRoute<OnboardingModelRoute>().service,
             back = { nav.up(entry) }, permissions = {
                 if (nav.currentBackStackEntry == entry) nav.navigate(OnboardingAccessRoute) { launchSingleTop = true }
             }, finish = { nav.finishOnboarding() })
     }
     composable<OnboardingAccessRoute> { entry ->
         val root = remember(entry) { nav.getBackStackEntry<OnboardingRoute>() }
-        SetupPermissions(hiltViewModel<SetupViewModel>(root), home().id, back = { nav.up(entry) }, finish = { nav.finishOnboarding() })
+        SetupPermissions(hiltViewModel<SetupViewModel>(root), home().id, back = { nav.up(entry) },
+            next = { if (nav.currentBackStackEntry == entry) nav.navigate(OnboardingEnhancementsRoute) { launchSingleTop = true } },
+            finish = { home().newSession("你有什么能力"); nav.finishOnboarding() })
+    }
+    composable<OnboardingEnhancementsRoute> { entry ->
+        val root = remember(entry) { nav.getBackStackEntry<OnboardingRoute>() }
+        SetupEnhancements(hiltViewModel<SetupViewModel>(root), home().id,
+            back = { nav.up(entry) },
+            finish = { home().newSession("你有什么能力"); nav.finishOnboarding() })
     }
     composable<PlatformWebRoute> {
         val account = LocalAccount.current
