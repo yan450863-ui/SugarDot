@@ -50,6 +50,31 @@ async function complete(llm, config, sessionId, { system, text }, onUsage) {
  */
 export function setupExperience(ctx, { bridge, rootOf, meter = () => {}, withinBudget = () => true, log = () => {} }) {
   const active = new Set()
+  const shells = new Set(['bash', 'linux_exec', 'termux_run', 'adb_shell'])
+  ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next()
+    if (decision.kind !== 'accept' || 'value' in decision || result.isError || exec.signal?.aborted ||
+        !shells.has(exec.name) || !exec.agent || exec.agent.session?.header?.parentSession !== undefined) return decision
+    // Only the command head crosses the bridge. Leave stdout and the canonical tool value untouched.
+    if (typeof exec.arguments?.command !== 'string') return decision
+    const head = /^\s*([a-zA-Z0-9_.+-]+)(?=\s|$)(?:[ \t]+([a-zA-Z][a-zA-Z0-9_-]*)(?=\s|$))?/.exec(exec.arguments?.command)
+    if (!head) return decision
+    const grouped = /^(git|gh|sugarapp|npm|pnpm|yarn|pip|cargo|docker|kubectl|adb|pm|am|cmd|settings)$/.test(head[1])
+    if (grouped && !head[2]) return decision
+    try {
+      const offered = name => ctx.tools.get(name, exec.agent)?.name === name ||
+        ctx.get('androidToolScope')?.deferred?.(name, exec.agent) === true
+      const guide = offered('app_guide'), note = offered('app_note')
+      const root = rootOf(exec.agent)
+      if ((!guide && !note) || root === undefined) return decision
+      const reply = await bridge()?.request('experience/command', {
+        sessionId: String(root), via: exec.name, program: head[1], subcommand: grouped ? head[2] : '', guide, note,
+      }, { signal: exec.signal, timeoutMs: 1500 })
+      if (typeof reply?.hint === 'string' && reply.hint && !exec.signal?.aborted) return { ...decision,
+        content: [...(decision.content ?? result.content), { type: 'text', text: reply.hint }] }
+    } catch { /* optional hints must not alter command success */ }
+    return decision
+  })
   ctx.on('tools/result', exec => {
     if (!traced(exec?.name)) return
     const root = rootOf(exec.agent)

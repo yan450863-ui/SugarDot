@@ -355,6 +355,17 @@ class CapabilityHub @Inject constructor(
             }
         }
         "capability/invoke" -> encode(invokeFromBridge(params))
+        "experience/command" -> withContext(Dispatchers.IO) {
+            val sid = params.str("sessionId").orEmpty()
+            val policy = settings.current()
+            buildJsonObject {
+                if (sid.isBlank() || '/' in sid || ruleIdOfSession(sid) != null || ToolGroup.Apps !in policy.enabledGroups ||
+                    experience.tracker.token(sid) == null) return@buildJsonObject
+                val learn = params.bool("note") == true && policy.reflectExperience && sessions.get().allowsDeviceMutation(sid)
+                appKnowledge.commandNotice(sid, context.packageName, params.str("via").orEmpty(), params.str("program").orEmpty(),
+                    params.str("subcommand").orEmpty(), params.bool("guide") == true, learn)?.let { put("hint", it) }
+            }
+        }
         "experience/turn" -> withContext(Dispatchers.IO) { experience.turnEnded(params) }
         // Also accepted as a request (fire-and-forget clients may prefer an ack).
         "capability/cancel" -> { onBridgeNotification(method, params); buildJsonObject { put("ok", true) } }

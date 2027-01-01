@@ -24,6 +24,74 @@ import java.io.File
 class AppExperienceTest {
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun verifiedEditorSurvivesRestartAndHonorsUserChanges() = runBlocking {
+        val file = File(tmp.root, AppNotes.FILE)
+        var version = "1"
+        val pkg = "com.shop"
+        val spot = AppNotes.EditorSpot("main:1080x2400-420-r0", 460, 2120, 34L)
+        val call = CallContext("s1", "type", false, viaEngine = true)
+        val notes = AppNotes(file, { version })
+        val x = AppExperience(notes, { true }) { it }
+        x.newTurn("s1", "输入")
+        val turn = x.tracker.token("s1")
+        x.learnEditor(call, pkg, spot, turn)
+        val reopened = AppNotes(file, { version })
+        val saved = reopened.editors(pkg, spot.layout).single()
+        assertEquals(spot, saved.editor)
+        assertTrue(reopened.editors(pkg, "agent:1080x2400-420-r0").isEmpty())
+        assertTrue(reopened.editors("com.other", spot.layout).isEmpty())
+        assertNull(reopened.notice(listOf(pkg), pkg, id = saved.id))
+        val listed = reopened.managementList(pkg)
+        assertTrue(listed.contains(saved.id) && listed.contains("input"))
+        assertFalse(listed.contains("2120") || listed.contains(spot.layout))
+        val moved = spot.copy(x = 488)
+        reopened.learnEditor(pkg, moved, reopened.userRevision)
+        assertEquals(saved.id, reopened.all.value.single().id)
+        assertEquals(moved, reopened.get(saved.id)?.editor)
+        assertTrue(reopened.get(saved.id)!!.text.contains("488"))
+        version = "2"
+        assertEquals(moved, AppNotes(file, { version }).editors(pkg, spot.layout).single().editor)
+        assertTrue(AppNotes(file, { null }).editors(pkg, spot.layout).isEmpty())
+        reopened.learnEditor(pkg, moved, reopened.userRevision)
+        assertEquals(saved.id, reopened.editors(pkg, spot.layout).single().id)
+        val model = AppExperience(reopened, { true }) { it }
+        model.newTurn("s1", "停用这条经验")
+        assertTrue(model.editOne("s1", pkg, saved.id, "disable", null) is Outcome.Saved)
+        version = "3"
+        assertTrue(AppNotes(file, { version }).editors(pkg, spot.layout).isEmpty())
+        reopened.learnEditor(pkg, spot, reopened.userRevision)
+        assertTrue(reopened.editors(pkg, spot.layout).isEmpty())
+        reopened.setEnabled(saved.id, true)
+        assertEquals(moved, reopened.editors(pkg, spot.layout).single().editor)
+        val rev = reopened.userRevision
+        reopened.remove(saved.id)
+        reopened.learnEditor(pkg, spot, rev)
+        assertTrue(reopened.all.value.isEmpty())
+        reopened.learnEditor(pkg, spot, reopened.userRevision)
+        reopened.clear(pkg)
+        assertTrue(AppNotes(file, { version }).all.value.isEmpty())
+    }
+
+    @Test fun editorLearningRequiresCurrentInteractiveTurn() = runBlocking {
+        val notes = AppNotes(File(tmp.root, AppNotes.FILE), { "1" })
+        var learning = false
+        val x = AppExperience(notes, { learning }) { it }
+        val spot = AppNotes.EditorSpot("agent:720x1440-360-r0", 420, 1100, 4)
+        val call = CallContext("s1", "type", false, viaEngine = true)
+        x.newTurn("s1", "输入")
+        val turn = x.tracker.token("s1")
+        x.learnEditor(call, "com.shop", spot, turn)
+        learning = true
+        x.learnEditor(CallContext("s1", "type", true, viaEngine = true), "com.shop", spot, turn)
+        x.newTurn("s1", "输入")
+        x.learnEditor(call, "com.shop", spot, turn)
+        assertTrue(notes.all.value.isEmpty())
+        x.learnEditor(call, "com.shop", spot, x.tracker.token("s1"))
+        learning = false
+        x.learnEditor(call, "com.shop", spot.copy(x = 10), x.tracker.token("s1"))
+        assertEquals(spot, x.editors("com.shop", spot.layout).single().editor)
+    }
+
     private fun args(vararg kv: Pair<String, String>) = JsonObject(kv.associate { it.first to JsonPrimitive(it.second) })
     private fun RouteTracker.launch(pkg: String = "com.shop") = observe("s1", "app_launch", args("package" to pkg), true, null)
     private fun RouteTracker.tap(label: String?, effective: Boolean = true, vararg a: Pair<String, String> = arrayOf("node" to "e3")) =

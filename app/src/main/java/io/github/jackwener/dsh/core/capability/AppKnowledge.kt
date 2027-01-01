@@ -45,6 +45,8 @@ class AppKnowledge internal constructor(
         val hints = HashMap<String, Int>()
         val offered = HashMap<String, List<AppNotes.Note>>()
         val attempted = HashSet<String>()
+        val commands = HashSet<String>()
+        var prompted = false
         var turn = Any()
         var appended = 0
         var prompt: String? = null
@@ -70,6 +72,29 @@ class AppKnowledge internal constructor(
 
     fun firstVisitNotice(sessionId: String, packageName: String): String? {
         return provide(sessionId, forPackage(packageName), packageName, automatic = true)
+    }
+
+    internal fun commandNotice(sessionId: String, pkg: String, via: String, program: String, subcommand: String,
+                               guide: Boolean, learn: Boolean): String? {
+        if (via !in ExperienceMethod.shells || program.isBlank() || (!guide && !learn)) return null
+        val key = "$via $program $subcommand"
+        val turn = synchronized(visits) {
+            val v = visits(sessionId)
+            if (key in v.commands || v.appended >= MAX_PER_TURN) return null
+            v.turn
+        }
+        val hints = if (!guide) null else notes?.notice(listOf(pkg), "SugarDot", max = 2, brief = true,
+            methodMatch = { ExperienceMethod.matchesCommand(it, via, program, subcommand) })
+        return synchronized(visits) {
+            val v = visits(sessionId)
+            if (v.turn !== turn || v.appended >= MAX_PER_TURN || !v.commands.add(key)) return null
+            val reminder = if (learn && !v.prompted) {
+                v.prompted = true
+                "After verifying a reusable method, use app_note(app=\"sugardot\", action=\"add\", goal, steps) with command + via and " +
+                    "\$variables. For a stale method, list then correct the same id. Skip duplicates and private data."
+            } else null
+            listOfNotNull(hints, reminder).joinToString("\n").ifBlank { null }?.also { v.appended++ }
+        }
     }
 
     /** A display can remain in the same app while the next user request needs a different route. */
@@ -152,6 +177,8 @@ class AppKnowledge internal constructor(
             visit.excerpts.clear()
             visit.offered.clear()
             visit.attempted.clear()
+            visit.commands.clear()
+            visit.prompted = false
             visit.prompt = prompt?.take(4096)
         }
     }

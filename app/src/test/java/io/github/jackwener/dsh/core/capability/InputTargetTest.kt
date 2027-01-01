@@ -48,6 +48,20 @@ class InputTargetTest {
     private fun page(vararg nodes: AccessibilityNodeInfo) = ScreenSnapshot(7, nodes.first().packageName.toString(),
         nodes.map { UiElement("View", null, null, null, 0, 0) }, nodes.toList(), nodes.first().windowId)
 
+    @Test fun editorShapeRejectsBlankMovedAndOffScreenTargets() {
+        val image = Bitmap.createBitmap(192, 256, Bitmap.Config.ARGB_8888)
+        fun shape() = ScreenTools.editorShape(image, 90, 200)
+        assertNull(shape())
+        for (x in 20..164) for (y in 190..210) image.setPixel(x, y, -1)
+        val saved = shape()
+        assertNotNull(saved)
+        image.setPixel(90, 50, -1)
+        assertEquals(saved, shape())
+        assertNotEquals(saved, ScreenTools.editorShape(image, 90, 187))
+        assertNull(ScreenTools.editorShape(image, -1, 200))
+        assertNull(ScreenTools.editorShape(image, 90, image.height))
+    }
+
     @Test fun screenshotIgnoresCaretAndDistantChangesButStopsOnMovedRow() {
         val old = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val now = old.copy(Bitmap.Config.ARGB_8888, true)!!

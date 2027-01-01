@@ -29,6 +29,9 @@ import io.github.jackwener.dsh.core.capability.optionalDiveHint
 import io.github.jackwener.dsh.core.capability.ActionOutcome
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.BackgroundIme
+import io.github.jackwener.dsh.core.capability.AppExperience
+import io.github.jackwener.dsh.core.capability.AppNotes
+import io.github.jackwener.dsh.core.capability.HostDisplay
 import io.github.jackwener.dsh.core.capability.AppKnowledge
 import io.github.jackwener.dsh.core.capability.CallContext
 import io.github.jackwener.dsh.core.capability.DiveWait
@@ -92,12 +95,14 @@ class ScreenTools @Inject constructor(
     private val agent: AgentScreen,
     private val ocr: ScreenOcr,
     private val knowledge: AppKnowledge,
+    private val experience: AppExperience,
     private val lock: LockState,
     private val settings: SettingsRepository,
 ) : ToolSet {
     /** What the model has seen of one screen of one conversation. */
     private class View {
         val ids = StableIds()
+        @Volatile var editor: AppNotes.Note? = null
         @Volatile var capture: CaptureMap? = null
         @Volatile var preview: Bitmap? = null
         /** The last read sent to the model: the base of the next diff. */
@@ -143,6 +148,7 @@ class ScreenTools @Inject constructor(
         val lines = SugarDive.preview(Frame(frame.seq, frame.packageName, labelled, frame.ids, frame.windowId))
         if (lines.isEmpty() || !main && (agent.current(call.sessionId) != d || agent.userTookOver(call.sessionId)) ||
             service.launchPackage(d) != pkg) return null
+        v.editor = null
         v.shown = frame
         v.ocr = emptyList()
         v.complete = false
@@ -229,20 +235,42 @@ class ScreenTools @Inject constructor(
         v.shown = r.frame
         v.previewTurn = null
         v.complete = r.frame.windowId != null && !rendered.contains("…(truncated:")
-        return "${header(r.frame, t, g)}\n$rendered" + ocrSection(t, r.frame, v, forceOcr) + visit(call, t, r.frame)
+        return "${header(r.frame, t, g)}\n$rendered" + ocrSection(call, t, r.frame, v, forceOcr) + visit(call, t, r.frame)
     }
 
     /** Text recognition fallback (§3.3); also resets the `t` ids when not run. */
-    private suspend fun ocrSection(t: ScreenTarget, f: Frame, v: View, force: Boolean): String {
+    private suspend fun ocrSection(call: CallContext, t: ScreenTarget, f: Frame, v: View, force: Boolean): String {
+        v.editor = null
         if (!force && f.readableCount >= ScreenOcr.SPARSE) { v.ocr = emptyList(); return "" }
         val bmp = screenshot(t)
         if (bmp == null) { v.ocr = emptyList(); return if (force) "\n(text recognition unavailable: no screenshot of this screen)" else "" }
         if (isBlank(bmp)) { v.ocr = emptyList(); return if (force) "\n(text recognition skipped: the page is protected)" else "" }
-        val lines = runCatching { ocr.read(bmp) }.getOrElse { v.ocr = emptyList(); return "\n(text recognition failed: ${it.message})" }
+        v.editor = optionalDiveHint { savedEditor(call, t, f, bmp) }
+        val hint = if (v.editor != null) "\n[input] Saved empty field candidate. Use screen_type(node=\"input\") if relevant." else ""
+        val lines = runCatching { ocr.read(bmp) }.getOrElse { v.ocr = emptyList(); return "\n(text recognition failed)$hint" }
         v.ocrAt = SystemClock.elapsedRealtime()
         v.ocr = lines
-        if (lines.isEmpty()) return "\n-- text recognized from the screenshot: none --"
-        return "\n-- text recognized from the screenshot (tap with node \"t<n>\") --\n" + ScreenOcr.render(lines)
+        val text = if (lines.isEmpty()) "\n-- text recognized from the screenshot: none --"
+            else "\n-- text recognized from the screenshot (tap with node \"t<n>\") --\n" + ScreenOcr.render(lines)
+        return text + hint
+    }
+
+    private fun editorLayout(t: ScreenTarget, f: Frame, bmp: Bitmap): String? {
+        val d = t.displayId
+        val m = metrics(d)
+        if (bmp.width != m.widthPixels || bmp.height != m.heightPixels || f.windowId == null) return null
+        val screen = HostDisplay(bmp.width, bmp.height, m.densityDpi, rotation(d))
+        return (if (t.agent) "agent:" else "main:") + screen.key + screenRegions(d, f.windowId, bmp.width, bmp.height)
+    }
+
+    private fun savedEditor(call: CallContext, t: ScreenTarget, f: Frame, bmp: Bitmap): AppNotes.Note? {
+        if (!call.viaEngine || call.unattended || '/' in call.sessionId || f.readableCount >= ScreenOcr.SPARSE ||
+            f.elements.any { it.editable } || Build.VERSION.SDK_INT < 34) return null
+        val layout = editorLayout(t, f, bmp) ?: return null
+        return experience.editors(f.packageName ?: return null, layout).singleOrNull { note ->
+            val spot = note.editor ?: return@singleOrNull false
+            editorShape(bmp, spot.x, spot.y) == spot.shape
+        }
     }
 
     /** First time in an app: its usage knowledge, if any. The agent screen also mutes apps that arrive on it. */
@@ -372,6 +400,7 @@ class ScreenTools @Inject constructor(
                 (delta.length > 400 && delta.length >= r.frame.render().length)) null
             else {
                 val g = ++v.reads
+                v.editor = null
                 v.shown = r.frame
                 val stale = if (v.ocr.isNotEmpty()) "\nText ids (t…) from earlier reads are no longer valid; use screen_read with ocr: true for new ones." else ""
                 v.ocr = emptyList()
@@ -398,6 +427,23 @@ class ScreenTools @Inject constructor(
     }
 
     internal companion object {
+        // A coarse signature of the input row, without retaining its pixels or text.
+        fun editorShape(bmp: Bitmap, x: Int, y: Int): Long? {
+            if (x !in 0 until bmp.width || y !in 0 until bmp.height) return null
+            var hash = 17L
+            var min = 255
+            var max = 0
+            for (row in -6..6) for (column in 0 until 48) {
+                val px = bmp.getPixel((2 * column + 1) * bmp.width / 96,
+                    (y + row * bmp.width / 64).coerceIn(0, bmp.height - 1))
+                val gray = ((px shr 16 and 255) + (px shr 8 and 255) + (px and 255)) / 3
+                min = minOf(min, gray)
+                max = maxOf(max, gray)
+                hash = 31 * hash + gray / 32
+            }
+            return hash.takeIf { max - min >= 24 }
+        }
+
         // Compare the neighborhood of a tap, ignoring small differences such as a blinking caret.
         fun sameRegion(old: Bitmap, now: Bitmap, x: Int, y: Int): Boolean {
             var changed = 0
@@ -708,6 +754,7 @@ class ScreenTools @Inject constructor(
                 if (t.agent && agent.showsProtected(t.displayId)) return protectedScreen(call, t, name)
                 val r = read(call, t.displayId)
                 val v = view(call, t.displayId)
+                v.editor = null
                 v.shown = r.frame
                 v.complete = false
                 v.previewTurn = null
@@ -824,9 +871,9 @@ class ScreenTools @Inject constructor(
 
         },
         object : ScreenTool("screen_type", Risk.write, true,
-            "Type in a native or focused field. Without nodes, tap the field first or supply its pixel x,y.", {
+            "Type in an editor. Without nodes, use input if offered, or supply field pixels x,y.", {
                 string("text", "", required = true)
-                string("node", "Editor or OCR ID")
+                string("node", "Editor or OCR ID, or input when offered for a saved field")
                 int("x", "Field x"); int("y", "Field y")
                 string("frameId", "Screenshot pixels")
                 bool("append", "")
@@ -836,7 +883,18 @@ class ScreenTools @Inject constructor(
                 val d = t.displayId
                 val service = svc()
                 val r = observed(call, service.snapshot(d))
-                val hit = locate(call, d, args.only("node"), r)
+                val saved = if (args.str("node") == "input") {
+                    val v = view(call, d)
+                    val offered = v.editor ?: stale()
+                    v.editor = null
+                    if (v.lastTurn !== knowledge.turnToken(call.sessionId) || v.shown?.let { SugarDive.samePage(it, r.frame) } != true ||
+                        args.bool("submit") == true || args.keys.any { it in setOf("x", "y", "frameId") } ||
+                        r.snap.nodes.any { it.isEditable || it.isPassword }) stale()
+                    val image = screenshot(t) ?: stale()
+                    if (savedEditor(call, t, r.frame, image) != offered) stale()
+                    offered
+                } else null
+                val hit = saved?.editor?.let { Hit(null, it.x, it.y, null) } ?: locate(call, d, args.only("node"), r)
                 val text = args.reqStr("text")
                 val append = args.bool("append") == true
                 val point = hit?.takeIf { it.node == null }?.let { Point(it.x, it.y) }
@@ -855,9 +913,18 @@ class ScreenTools @Inject constructor(
                     r.snap.nodes.none { it.isPassword || it.isEditable }) {
                     val owner = BackgroundIme.Owner(d, r.snap.windowId ?: return changed(), r.snap.packageName ?: return changed())
                     val watch = if (t.agent) agent.watch(call.sessionId) else null
+                    val turn = experience.tracker.token(call.sessionId)
+                    val candidate = optionalDiveHint {
+                        if (point == null || saved != null || turn == null || r.frame.readableCount >= ScreenOcr.SPARSE ||
+                            !call.viaEngine || call.unattended || '/' in call.sessionId || !settings.current().reflectExperience) return@optionalDiveHint null
+                        val image = screenshot(t) ?: return@optionalDiveHint null
+                        val layout = editorLayout(t, r.frame, image) ?: return@optionalDiveHint null
+                        val shape = editorShape(image, point.x, point.y) ?: return@optionalDiveHint null
+                        AppNotes.EditorSpot(layout, point.x, point.y, shape)
+                    }
                     val previous = BackgroundIme.current(service)?.takeIf { point != null && it.owner == owner }
                     if (point != null) {
-                        if (!touch(call, t, point.x, point.y)) return changed()
+                        if (!sameWindow(service.snapshot(d)) || !touch(call, t, point.x, point.y)) return changed()
                         delay(80)
                     }
                     var bound = false
@@ -865,7 +932,7 @@ class ScreenTools @Inject constructor(
                         sameWindow(service.snapshot(d)) && activateEditor(owner, previous)
                     }) { ime ->
                         bound = true
-                        ime.write(service, owner, text, append) { allowIme() && sameWindow(service.snapshot(d)) }
+                        ime.write(service, owner, text, append, original = if (saved != null) "" else null) { allowIme() && sameWindow(service.snapshot(d)) }
                     } ?: return when {
                         !sameWindow(service.snapshot(d)) -> changed()
                         previous != null && BackgroundIme.current(service) === previous ->
@@ -877,6 +944,10 @@ class ScreenTools @Inject constructor(
                         else -> ToolResult.error("ime_timeout", "No matching editor connection after tap. Check text mode.")
                     }
                     if (out.fieldText == null) return unconfirmed(out.method)
+                    if (out.method != "unchanged" && text.isNotEmpty()) optionalDiveHint {
+                        if (saved != null) knowledge.used(saved)
+                        else if (candidate != null) experience.learnEditor(call, owner.pkg, candidate, turn)
+                    }
                     return after(call, t, r.frame, "Typed via " + out.method, watch)
                 }
                 val target = when (choice) {

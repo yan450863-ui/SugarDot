@@ -60,6 +60,32 @@ class ExperienceMethodTest {
         assertFalse(read(pkg, "query", "screen_find").contains("distancePct"))
     }
 
+    @Test fun commandHintsUseExactToolAndSubcommandOncePerTurn() = runBlocking {
+        x.newTurn("s", "版本")
+        k.newTurn("s", "版本")
+        val command = """[{"command":"git log --oneline","via":"linux_exec"}]"""
+        assertTrue(writer.invoke(method(command, "sugardot", "版本记录"), call).ok)
+        val note = store.all.value.single()
+        fun hint(sub: String = "log", via: String = "linux_exec", learn: Boolean = false) =
+            k.commandNotice("s", own, via, "git", sub, guide = true, learn = learn)
+        assertNull(hint("status"))
+        assertNull(hint(via = "bash"))
+        val first = hint(learn = true)!!
+        assertTrue(first.contains("git log --oneline") && first.contains(note.id) && first.contains("app_note"))
+        assertNull(hint(learn = true))
+        assertNull(hint("diff", learn = true))
+        k.newTurn("s", "再查一次")
+        val off = hint()!!
+        assertTrue(off.contains(note.id) && !off.contains("app_note"))
+        store.setEnabled(note.id, false)
+        k.newTurn("s", "版本")
+        assertNull(hint())
+        store.setEnabled(note.id, true)
+        store.remove(note.id)
+        k.newTurn("s", "版本")
+        assertNull(hint())
+    }
+
     @Test fun generalCommandsHaveScopeAndKeepParametersAndWhitespace() = runBlocking {
         x.newTurn("s", "版本")
         val command = """[{"command":"git log --format='%h  %s' -- ${'$'}path","via":"bash"},{"tool":"file_read","args":{"path":"${'$'}path","limit":20}}]"""

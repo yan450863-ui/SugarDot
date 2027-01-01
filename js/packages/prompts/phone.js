@@ -74,7 +74,7 @@ export function screenSection(descriptors = [], permissionPreset) {
 - Login, captcha, payment, a page that blocks screenshots, or a choice only the user can make: do not guess or type credentials. ${handoff}
 - "Effect: nothing changed on screen." only describes the visible result. Verify the outcome before proceeding, do not repeat the action. If the app says you are going too fast or hit a limit, stop and tell the user. "Effect: switched to <app>" means another app came to the front.
 - [Navigation hint] is advice. Recheck stale or ambiguous targets, then correct the next command. A page change alone does not prove success. Respect user takeover, denials and system restrictions.
-- Use screen_type for input. Without editable nodes, tap the input area or pass its pixel x,y to screen_type. Use screen_tap for buttons. For screenshot pixels include frameId. On input_unconfirmed, stop and inspect the draft. Do not retry or submit.
+- Use screen_type for input. For a matching empty field marked [input], use screen_type(node="input") directly. Otherwise without editable nodes, pass the field x,y to screen_type so a verified position can be reused. Use screen_tap for buttons. For screenshot pixels include frameId. On input_unconfirmed, stop and inspect the draft. Do not retry or submit.
 ${preview}${guide}${find}${wheel}${route}${notes}
 `
 }

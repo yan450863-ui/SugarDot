@@ -8,6 +8,17 @@ import kotlin.math.roundToInt
 internal object ExperienceMethod {
     private val directions = setOf("up", "down", "left", "right")
     private val verbs = setOf("command", "tool", "tap", "swipe", "scroll", "check")
+    val shells = setOf("bash", "linux_exec", "termux_run", "adb_shell")
+    private val commandHead = Regex("""^\s*([a-zA-Z0-9_.+-]+)(?=\s|$)(?:[ \t]+([a-zA-Z][a-zA-Z0-9_-]*)(?=\s|$))?""")
+
+    // Match a program and, when present, a literal subcommand. Never evaluate arguments.
+    fun matchesCommand(steps: JsonArray, via: String, program: String, subcommand: String): Boolean = steps.any { step ->
+        val obj = step as? JsonObject ?: return@any false
+        if ((obj.str("via") ?: "bash") != via) return@any false
+        val head = commandHead.find(obj.str("command") ?: return@any false) ?: return@any false
+        head.groupValues[1] == program && (subcommand.isEmpty() || head.groupValues[2] == subcommand)
+    }
+
     private val toolName = Regex("[a-zA-Z][a-zA-Z0-9_.-]*")
     private val slot = Regex("""\$[A-Za-z_][A-Za-z0-9_]*""")
     private val sensitiveKey = Regex("(?i)authorization|cookie|password|passwd|passcode|secret|token|api[_-]?key|credential|signature|sessionid|account|phone|address|recipient")
@@ -56,7 +67,7 @@ internal object ExperienceMethod {
                     (v !is JsonPrimitive || !v.isString || v.content.isBlank()) }) return "请核对步骤字段。"
             val valid = when (verb) {
                 "command" -> obj.keys.all { it == verb || it == "via" } && validText(target) &&
-                    (obj.str("via") ?: "bash") in setOf("bash", "linux_exec", "termux_run", "adb_shell")
+                    (obj.str("via") ?: "bash") in shells
                 "tool" -> obj.keys.all { it == verb || it == "args" } && toolName.matches(target) &&
                     target !in setOf("app_note", "app_guide", "screen_swipe") &&
                     (obj["args"]?.let { it is JsonObject && validValue(it) } ?: true)

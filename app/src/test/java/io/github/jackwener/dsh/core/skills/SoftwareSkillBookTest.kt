@@ -53,7 +53,7 @@ class SoftwareSkillBookTest {
         assertNull(reopened.guidance("methods", "", screen, true, true))
         assertNull(reopened.guidance("methods", "", lookup, true, true))
         val after = checkNotNull(reopened.guidance("methods", "compact-1", screen, true, true))
-        assertTrue("uncertain send" in after && "app_guide" in after && "app_note" in after)
+        assertTrue("distancePct" in after && "app_guide" in after && "app_note" in after && "[input]" in after)
         assertTrue(after.length < 1400)
         assertNull(reopened.guidance("methods", "compact-1", screen, true, true))
         val other = checkNotNull(reopened.guidance("other", "", screen))

@@ -28,6 +28,14 @@ class AppExperience internal constructor(
 
     val tracker = RouteTracker()
     internal suspend fun canCalibrate(sessionId: String) = reflectOn() && tracker.revision(sessionId) != null
+    internal suspend fun learnEditor(call: CallContext, pkg: String, spot: AppNotes.EditorSpot, turn: Any?) {
+        if (!call.viaEngine || call.unattended || '/' in call.sessionId || turn == null || !reflectOn()) return
+        val revision = tracker.revision(call.sessionId) ?: return
+        if (turn === tracker.token(call.sessionId)) notes.learnEditor(pkg, spot, revision)
+    }
+
+    internal fun editors(pkg: String, layout: String) = notes.editors(pkg, layout)
+
     private val reflections = LinkedHashMap<String, RouteTracker.End>()
 
     fun newTurn(sessionId: String, prompt: String) {
