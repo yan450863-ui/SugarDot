@@ -54,7 +54,7 @@ class HomeStarlightTest {
                     CompositionLocalProvider(LocalDensity provides Density(2f), LocalDshColors provides SugarDsh) {
                         Box {
                             HomeBackdrop(welcome = true)
-                            HomeStarlight(recent, RowStatus.Idle, { opened = it }, {}, animateHome = false)
+                            HomeStarlight(recent, RowStatus.Idle, { opened = it }, animateHome = false)
                         }
                     }
                 }
@@ -77,8 +77,8 @@ class HomeStarlightTest {
                 }.toMap()
             }
             val empty = render("home-empty")
-            assertEquals(2, empty.size)
-            assertTrue("快速开始" in empty)
+            assertEquals(1, empty.size)
+            assertFalse("快速开始" in empty)
             recent = last
             val shown = render("home-recent")
             val title = "继续上次 · ${last.title}"

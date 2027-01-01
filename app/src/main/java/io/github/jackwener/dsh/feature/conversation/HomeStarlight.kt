@@ -15,19 +15,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,7 +65,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
-import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -91,7 +87,6 @@ import kotlin.random.Random
 @Composable
 internal fun HomeStarlight(
     recent: SessionEntity?, recentStatus: RowStatus, onOpen: (String) -> Unit,
-    onQuickStart: (String) -> Unit,
     animateHome: Boolean = true,
 ) {
     val scene = remember { StarlightScene() }
@@ -99,9 +94,8 @@ internal fun HomeStarlight(
     val handoffOwner = remember { Any() }
     DisposableEffect(handoff) { onDispose { handoff?.clear(handoffOwner) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var quickStart by remember { mutableStateOf(false) }
     val motion = rememberHomeMotion() && handoff == null
-    val playing = motion && animateHome && !quickStart && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val playing = motion && animateHome && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(scene, lifecycle, playing) {
         // Don't animate two full-screen particle fields simultaneously during startup.
         if (playing) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -153,7 +147,7 @@ internal fun HomeStarlight(
                 scene.draw(this, width, height, center, mascotWidth.value, colors.isDark)
             }
         }
-        // The vertical layout keeps the greeting and quick actions out of the particle field.
+        // The vertical layout keeps the greeting and resume action out of the particle field.
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(if (compact) .42f else .73f))
             val ripple = stringResource(R.string.starlight_ripple)
@@ -190,18 +184,14 @@ internal fun HomeStarlight(
                     RowStatus.Approval, RowStatus.Question -> R.string.sugar_activity_attention
                     RowStatus.Idle -> R.string.sugar_home_continue
                 })
-                QuickStartRow("$label · ${session.title}", mark, resume = true,
+                ResumeTaskRow("$label · ${session.title}", mark,
                     modifier = Modifier.padding(top = if (compact) 6.dp else 14.dp).widthIn(max = 360.dp)) {
                     onOpen(session.id)
                 }
             }
-            TextButton(onClick = { quickStart = true }) {
-                Text(stringResource(R.string.sugar_home_quick), color = colors.labelSecondary)
-            }
             Spacer(Modifier.weight(if (compact) .04f else .12f))
         }
     }
-    if (quickStart) StarlightQuickStart(onDismiss = { quickStart = false }, onQuickStart)
 }
 
 private class StarlightLayout {
@@ -216,40 +206,16 @@ private class StarlightLayout {
 }
 
 @Composable
-private fun StarlightQuickStart(onDismiss: () -> Unit, onQuickStart: (String) -> Unit) {
-    val entries = remember {
-        listOf(
-            Triple(R.string.sugar_quick_files, R.string.sugar_quick_files_prompt, SugarCandy.File),
-            Triple(R.string.sugar_quick_research, R.string.sugar_quick_research_prompt, SugarCandy.Search),
-            Triple(R.string.sugar_quick_script, R.string.sugar_quick_script_prompt, SugarCandy.Tool),
-            Triple(R.string.sugar_quick_summary, R.string.sugar_quick_summary_prompt, SugarCandy.Context),
-        )
-    }
-    DDialog(onDismiss, stringResource(R.string.sugar_home_quick), buttons = {}) {
-        entries.forEach { (title, prompt, mark) ->
-            val text = stringResource(prompt)
-            QuickStartRow(stringResource(title), mark) {
-                onDismiss()
-                onQuickStart(text)
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickStartRow(
-    title: String, mark: SugarCandy, modifier: Modifier = Modifier, resume: Boolean = false, onClick: () -> Unit,
-) {
+private fun ResumeTaskRow(title: String, mark: SugarCandy, modifier: Modifier, onClick: () -> Unit) {
     val colors = Dsh.colors
-    val surface = if (resume) modifier.background(colors.bgLayer1, Radius.lg).border(Hairline, colors.borderL1, Radius.lg)
-        else modifier.fillMaxWidth()
-    Row(surface.pressable(onClick, shape = if (resume) Radius.lg else Radius.md, onClickLabel = title)
-        .heightIn(min = 48.dp).padding(horizontal = if (resume) 14.dp else 4.dp, vertical = 4.dp),
+    Row(modifier.background(colors.bgLayer1, Radius.lg).border(Hairline, colors.borderL1, Radius.lg)
+        .pressable(onClick, shape = Radius.lg, onClickLabel = title)
+        .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SugarCandyMark(mark, 18.dp)
         Text(title, Modifier.weight(1f, fill = false), style = DshType.s14m, color = colors.labelPrimary,
-            maxLines = if (resume) 1 else 2, overflow = TextOverflow.Ellipsis)
-        if (resume) DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary)
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary)
     }
 }
 

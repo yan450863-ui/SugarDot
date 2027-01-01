@@ -607,7 +607,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
-            ConversationBody(vm, currentId, live, conv, empty, composer, actions,
+            ConversationBody(vm, currentId, live, conv, empty, actions,
                 lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
                 animateHome = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser)
         }
@@ -681,7 +681,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
 @Composable
 private fun ConversationBody(
     vm: HomeViewModel, currentId: String, live: SessionLive, conv: Conversation?,
-    empty: Boolean, composer: ComposerState, actions: MessageActions,
+    empty: Boolean, actions: MessageActions,
     lineage: io.github.jackwener.dsh.core.session.Lineage, artifacts: WorkspaceArtifacts?,
     streams: androidx.compose.runtime.saveable.SaveableStateHolder, onSettings: (String?) -> Unit, modifier: Modifier,
     animateHome: Boolean,
@@ -696,10 +696,7 @@ private fun ConversationBody(
     Box(modifier) {
         when {
             conv == null -> Unit
-            empty -> EmptyHero(vm, animateHome, navigation.getString(recentKey, null), onQuickStart = { text ->
-                composer.text = text
-                composer.focusRequest++
-            })
+            empty -> EmptyHero(vm, animateHome, navigation.getString(recentKey, null))
             else -> streams.SaveableStateProvider("chat/$currentId") {
                 val mission by vm.mission.collectAsStateWithLifecycle()
                 val plan = mission?.takeIf { it.session == currentId && live.sessionId == currentId && live.hostId == null }
@@ -733,14 +730,14 @@ internal fun recentHomeTask(sessions: List<SessionEntity>, currentId: String, la
 }
 
 @Composable
-private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, lastId: String?, onQuickStart: (String) -> Unit) {
+private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, lastId: String?) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val recent = remember(sessions, currentId, lastId) { recentHomeTask(sessions, currentId, lastId) }
     val recentStatus = recent?.let { status[it.id] } ?: RowStatus.Idle
     androidx.compose.runtime.key(currentId) {
-        HomeStarlight(recent, recentStatus, animateHome = animateHome, onOpen = vm::open, onQuickStart = onQuickStart)
+        HomeStarlight(recent, recentStatus, animateHome = animateHome, onOpen = vm::open)
     }
 }
 
