@@ -1,0 +1,25 @@
+<svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="糖点">
+<defs>
+<linearGradient id="mb" x1="0.2" y1="0" x2="0.75" y2="1"><stop offset="0" stop-color="#5BE6FF"/><stop offset=".45" stop-color="#2BB8FF"/><stop offset="1" stop-color="#1366FF"/></linearGradient>
+<linearGradient id="mt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE3F4"/><stop offset=".45" stop-color="#E4F6FF"/><stop offset="1" stop-color="#8CEBFF"/></linearGradient>
+<linearGradient id="ml" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#C9FFB9"/><stop offset=".4" stop-color="#7AF5CF"/><stop offset="1" stop-color="#3ADDF0"/></linearGradient>
+<linearGradient id="mr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C5B4FF"/><stop offset="1" stop-color="#A57CF7"/></linearGradient>
+<radialGradient id="ms" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2E5BFF" stop-opacity=".45"/><stop offset="1" stop-color="#2E5BFF" stop-opacity="0"/></radialGradient>
+<clipPath id="mc"><path d="M99.2,80.3 L46.8,171.7 C27.6,205.2 37.3,222.0 76.0,222.0 L180.0,222.0 C218.7,222.0 228.4,205.2 209.2,171.7 L156.8,80.3 C137.6,46.8 118.4,46.8 99.2,80.3Z"/></clipPath><clipPath id="mi"><path d="M102.2,80.9 L48.8,174.0 C31.6,204.1 40.3,219.1 75.0,219.1 L181.1,219.1 C215.7,219.1 224.4,204.1 207.2,174.0 L153.8,80.9 C136.6,50.8 119.4,50.8 102.2,80.9Z"/></clipPath>
+</defs>
+<ellipse cx="128" cy="232" rx="104" ry="14" fill="url(#ms)"/>
+<path d="M99.2,80.3 L46.8,171.7 C27.6,205.2 37.3,222.0 76.0,222.0 L180.0,222.0 C218.7,222.0 228.4,205.2 209.2,171.7 L156.8,80.3 C137.6,46.8 118.4,46.8 99.2,80.3Z" fill="url(#mb)"/>
+<g clip-path="url(#mc)">
+<ellipse cx="128" cy="230" rx="90" ry="22" fill="#0A4BE0" opacity=".35"/>
+<ellipse cx="106" cy="120" rx="16" ry="70" transform="rotate(30 106 120)" fill="#fff" opacity=".16"/>
+</g>
+<g clip-path="url(#mi)">
+<circle cx="128" cy="18" r="84" fill="url(#mt)" opacity="0.95" stroke="#fff" stroke-opacity=".8" stroke-width="2.5"/>
+<circle cx="18" cy="236" r="78" fill="url(#ml)" opacity="0.95" stroke="#fff" stroke-opacity=".8" stroke-width="2.5"/>
+<circle cx="238" cy="236" r="78" fill="url(#mr)" opacity="0.95" stroke="#fff" stroke-opacity=".8" stroke-width="2.5"/>
+</g>
+<path d="M99.2,80.3 L46.8,171.7 C27.6,205.2 37.3,222.0 76.0,222.0 L180.0,222.0 C218.7,222.0 228.4,205.2 209.2,171.7 L156.8,80.3 C137.6,46.8 118.4,46.8 99.2,80.3Z" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2.5"/>
+<ellipse cx="120" cy="64" rx="12" ry="5" transform="rotate(-50 120 64)" fill="#fff" opacity=".9"/>
+<ellipse cx="44" cy="190" rx="9" ry="4" transform="rotate(-60 44 190)" fill="#fff" opacity=".75"/>
+<ellipse cx="214" cy="188" rx="8" ry="3.5" transform="rotate(60 214 188)" fill="#fff" opacity=".6"/>
+</svg>
