@@ -39,7 +39,7 @@ internal fun proseBlocks(text: String): List<String> {
 @Composable
 internal fun ReplyProse(text: String, offlinePreview: Boolean = false) {
     val blocks = remember(text) { proseBlocks(text) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(replyGap)) {
+    Column(replyContentWidth, verticalArrangement = Arrangement.spacedBy(replyGap)) {
         blocks.forEachIndexed { i, block ->
             DshMarkdown(block, Modifier.padding(top = when {
                 i == 0 -> 0.dp

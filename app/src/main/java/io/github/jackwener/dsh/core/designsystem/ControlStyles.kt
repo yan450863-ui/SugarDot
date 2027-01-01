@@ -49,7 +49,7 @@ internal fun Modifier.pressMotion(source: MutableInteractionSource, shape: Shape
 
 @Composable
 internal fun Modifier.choiceTile(
-    active: Boolean, shape: Shape = Radius.md, enabled: Boolean = true,
+    active: Boolean, shape: Shape = LocalSkin.current.controlShape(Radius.md), enabled: Boolean = true,
     role: Role = Role.RadioButton, idle: Color = Color.Transparent, selectedAlpha: Float = .73f, onClick: () -> Unit,
 ): Modifier {
     val c = Dsh.colors
@@ -96,16 +96,22 @@ internal fun ChoiceStrip(
     val spec = if (motion) tween<Float>(225, easing = SugarEase) else snap<Float>()
     val start = animateFloatAsState(widths.take(index).sum() / total, spec, label = "choice start")
     val fraction = animateFloatAsState(widths[index] / total, spec, label = "choice width")
-    val track = if (c.isDark) c.bgLayer3 else Color(0xFFE5EBF5)
+    val track = when {
+        c.controlTint != Color.Unspecified -> c.selectedFill
+        c.isDark -> c.bgLayer3
+        else -> Color(0xFFE5EBF5)
+    }
     val face = c.selectionAccent
-    val shape = Radius.lg
+    val skin = LocalSkin.current
+    val shape = skin.controlShape(Radius.lg)
+    val outer = (skin.controlRadius ?: 16).dp
     val style = if (compact || labels.size > 3) DshType.xs13m else if (tabs) DshType.base16m else DshType.s14m
     Row(modifier.height(IntrinsicSize.Min).graphicsLayer { alpha = if (labels.indices.any(enabled)) 1f else .58f }.selectableGroup().drawWithCache {
         val inset = 3.dp.toPx()
         val bar = 3.dp.toPx()
-        val radius = CornerRadius(13.dp.toPx())
+        val radius = CornerRadius((outer.toPx() - inset).coerceAtLeast(0f))
         onDrawBehind {
-            if (!tabs) drawRoundRect(track, cornerRadius = CornerRadius(16.dp.toPx()))
+            if (!tabs) drawRoundRect(track, cornerRadius = CornerRadius(outer.toPx()))
             if (!valid) return@onDrawBehind
             val cell = size.width * fraction.value
             val box = Size((cell - 2*inset).coerceAtLeast(0f), (size.height - 2*inset).coerceAtLeast(0f))

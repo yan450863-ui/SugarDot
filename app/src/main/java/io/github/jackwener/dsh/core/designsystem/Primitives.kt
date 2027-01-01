@@ -166,13 +166,14 @@ fun DButton(
     val sugar = LocalSugarSettings.current
     val minHeight = if (sugar) maxOf(44.dp, size.height) else size.height
     val source = remember { MutableInteractionSource() }
-    val buttonShape = if (sugar) Radius.lg else size.shape
+    val buttonShape = LocalSkin.current.controlShape(if (sugar) Radius.lg else size.shape)
     val buttonModifier = modifier.heightIn(min = maxOf(minHeight, if (sugar) 48.dp else minHeight))
         .pressMotion(source, buttonShape).clip(buttonShape)
     val padding = PaddingValues(horizontal = size.hPad, vertical = 6.dp)
     val enabledAlpha = if (enabled) 1f else .52f
     val contentColor = when (variant) {
-        BtnVariant.Primary, BtnVariant.Info -> if (enabled) c.labelOnPrimary else c.labelSecondary
+        BtnVariant.Primary -> if (enabled) c.labelOnPrimary else c.labelSecondary
+        BtnVariant.Info -> if (enabled) c.onSelectionAccent else c.labelSecondary
         BtnVariant.Danger -> c.error
         BtnVariant.Outline -> c.labelPrimary
         BtnVariant.Ghost -> c.labelSecondary
@@ -222,7 +223,7 @@ internal fun SwitchControl(checked: Boolean, change: ((Boolean) -> Unit)?, enabl
     val c = Dsh.colors
     val off = if (c.isDark) Color(0xFF58677F) else Color(0xFF737F95)
     MochiSwitch(checked, change, modifier, enabled, colors = MochiSwitchDefaults.colors(
-        checkedTrack = c.selectionAccent, uncheckedTrack = off, thumb = Color.White))
+        checkedTrack = c.selectionAccent, uncheckedTrack = off, thumb = if (checked) c.controlThumb else Color.White))
 }
 
 @Composable
@@ -246,7 +247,8 @@ internal fun DSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Mod
     val c = Dsh.colors
     MochiSlider(value, onValueChange, modifier, enabled = enabled, valueRange = valueRange, steps = steps,
         onValueChangeFinished = onValueChangeFinished,
-        colors = MochiSliderDefaults.colors(activeTrack = accent, inactiveTrack = c.borderL3, thumb = Color.White))
+        colors = MochiSliderDefaults.colors(activeTrack = accent, inactiveTrack = c.borderL3,
+            thumb = if (accent == c.selectionAccent) c.controlThumb else Color.White))
 }
 
 enum class DotKind { Done, Warn, Error, Idle, Info }
@@ -533,10 +535,11 @@ fun DInput(
     inputStyle: TextStyle = DshType.s14,
 ) {
     val c = Dsh.colors
+    val shape = LocalSkin.current.controlShape(Radius.md)
     if (expandedContent == null) {
         OutlinedTextField(value, onChange, modifier.fillMaxWidth().heightIn(min = minHeight),
             enabled = enabled, textStyle = inputStyle, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
-            isError = isError, shape = Radius.md, keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            isError = isError, shape = shape, keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             placeholder = { Text(placeholder, style = inputStyle, color = c.labelCaption) }, trailingIcon = trailing,
             colors = OutlinedTextFieldDefaults.colors(
@@ -564,8 +567,8 @@ fun DInput(
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         decorationBox = { inner ->
-            Column(Modifier.clip(Radius.md).background(c.bgModule)
-                .border(if (focused || isError) 1.dp else Hairline, edge, Radius.md)) {
+            Column(Modifier.clip(shape).background(c.bgModule)
+                .border(if (focused || isError) 1.dp else Hairline, edge, shape)) {
                 Row(Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing == null) 12.dp else 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).padding(vertical = 9.dp)) {

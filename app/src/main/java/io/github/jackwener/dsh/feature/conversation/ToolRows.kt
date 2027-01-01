@@ -39,13 +39,13 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.ExpandBody
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Hairline
+import io.github.jackwener.dsh.core.designsystem.LocalSkin
 import io.github.jackwener.dsh.core.designsystem.InOutCard
 import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Screenshot
 import io.github.jackwener.dsh.core.designsystem.pressable
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import io.github.jackwener.dsh.core.designsystem.processIndent
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.AUTO_CONTINUE
@@ -107,12 +107,7 @@ internal fun SugarActivity.label(): Int = when (this) {
 
 @Composable
 internal fun ProcessItem(grouped: Boolean = false, content: @Composable () -> Unit) {
-    val line = ChatPalette.processInk.copy(alpha = .3f)
-    val indent = if (!grouped) Modifier else Modifier.drawBehind {
-        val x = 8.dp.toPx()
-        drawLine(line, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-    }.padding(start = 22.dp)
-    Box(Modifier.fillMaxWidth().then(indent)) {
+    Box(Modifier.fillMaxWidth().processIndent(LocalSkin.current.timeline, grouped, ChatPalette.processInk)) {
         content()
     }
 }

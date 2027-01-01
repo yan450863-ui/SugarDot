@@ -9,6 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -87,6 +90,35 @@ class ThemeV3Test {
         assertNull(offer(one.copy(status = TurnStatus.Running)))
     }
 
+    @Test fun partialLayoutInheritsActiveSkinAndContinuesAfterSaveAs() {
+        val active = book.get("meadow").copy(id = "local", name = "Private", weight = 500)
+        val started = book.applied(active)
+        val first = turn(1, """{"name":"Paper","layout":"reading","header":"plain","timeline":true,"controlRadius":4}""")
+        val draft = offer(first, library = started)!!.skin
+        assertEquals(active.base, draft.base)
+        assertEquals(500, draft.weight)
+        assertFalse(draft.showUserBox || draft.showReplyBox)
+        assertTrue(draft.boxed && draft.timeline)
+        assertEquals("plain", draft.header)
+        assertEquals(4, draft.controlRadius)
+        assertEquals(DshType.chatInput.fontSize, draft.chatStyle(DshType.chatInput).fontSize)
+        assertEquals(active, started.current)
+        val installed = started.applied(draft)
+        val second = turn(2, """{"layout":"reverse","replyWidth":70,"replyFill":"#152535","input":"floating"}""")
+        val next = offer(first, second, library = installed)!!
+        assertTrue(next.skin.showReplyBox)
+        val copy = next.skin.copy(id = next.copyId)
+        val forked = installed.applied(copy)
+        val restored = ThemeLibrary.load(Json.encodeToString(ThemeLibrary.serializer(), forked), ThemeMode.System)
+        assertEquals(draft, restored.get(draft.id))
+        val edited = offer(first, second, turn(3, """{"gap":16}"""), library = restored)!!.skin
+        assertEquals(copy.copy(gap = 16, revision = 3), edited)
+        assertEquals("floating", edited.promptStyle()["input"]?.jsonPrimitive?.content)
+        assertTrue(edited.promptStyle().keys.intersect(setOf("id", "name", "revision", "photo")).isEmpty())
+        assertNull(offer(first, turn(2, """{"layout":"html"}""")))
+        assertNull(offer(first, turn(2, """{"replyWidth":4}""")))
+    }
+
     @Test fun imageOriginFollowsOnlyThisDesign() {
         val image = buildJsonObject { put("type", "image"); put("data", "YWJj") }
         val first = turn(1, """{"name":"Photo","wall":"photo"}""", image)
@@ -109,7 +141,17 @@ class ThemeV3Test {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "zh-rCN")
 class ThemeV3RenderTest {
-    @Test fun privatePhotoRoundTripAndConcurrentSave() = runBlocking {
+    // Keep Compose's frame clock and the app's DataStore in one Robolectric application.
+    @Test fun previewTrialUndoAndSave() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            realEditorAndReplyCard(controller.get())
+            trialMovesShortRepliesAndRecolorsSettingsUntilUndo(controller.get())
+            privatePhotoRoundTripAndConcurrentSave()
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    private fun privatePhotoRoundTripAndConcurrentSave() = runBlocking {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val initial = app.skinBooks().first()!!
         val skin = Skin(id = "private-photo", wall = "photo", name = "Private", size = 19)
@@ -123,6 +165,12 @@ class ThemeV3RenderTest {
         val toggled = app.skinBooks().first()!!.current
         assertEquals(restored.copy(mode = ThemeMode.Dark), toggled)
         assertTrue(file.exists())
+        val inherited = restored.copy(id = "new-chat", name = "Copy")
+        assertTrue(app.saveSkin(inherited, null))
+        val copy = app.skinBooks().first()!!.current
+        assertNotEquals(restored.photo, copy.photo)
+        assertTrue(File(app.filesDir, "theme-v3/" + copy.photo + ".jpg").readBytes().contentEquals(bytes))
+        app.changeSkin { toggled }
         assertTrue(runCatching { app.changeSkin { check(it.current == restored); restored } }.isFailure)
         assertEquals(toggled, app.skinBooks().first()!!.current)
         assertTrue(app.saveSkin(toggled.copy(wall = "plain"), toggled))
@@ -130,53 +178,135 @@ class ThemeV3RenderTest {
         app.changeSkin { initial.current }
     }
 
-    @Test fun realEditorAndReplyCard() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        try {
-            val activity = controller.get()
-            for (tag in listOf("editor", "card")) {
-                val view = ComposeView(activity)
-                activity.setContentView(view)
-                val book = ThemeLibrary(active = if (tag == "editor") "meadow" else "night")
-                view.setContent {
-                    CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                        DshTheme(book.current.mode) {
-                            CompositionLocalProvider(LocalThemeLibrary provides book, LocalSkin provides book.current) {
-                                if (tag == "editor") ThemeEditorContent({})
-                                else Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                    ThemeReplyCard(ThemeOffer(book.current.copy(id = "chat-1", name = "星海"), null), null)
+    private fun trialMovesShortRepliesAndRecolorsSettingsUntilUndo(activity: ComponentActivity) {
+        val view = ComposeView(activity)
+        activity.setContentView(view)
+        val skin = Skin(id = "chat-trial", name = "松绿", layout = "reverse", wall = "plain",
+            boxed = true, accent = "#1C634D", controlRadius = 6, mode = ThemeMode.Light)
+        var current: Skin? = null
+        var saved: Skin? = null
+        var settingsColor = 0
+        view.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                DshTheme {
+                    current = LocalSkin.current
+                    saved = LocalThemeLibrary.current?.current
+                    FeedbackHost {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            ThemeTrialBar()
+                            ReplySurface { ReplyProse("短回复") }
+                            SettingsTheme {
+                                settingsColor = Dsh.colors.selectionAccent.toArgb()
+                                ChoiceStrip(listOf("排队", "插话"), 0, Modifier.fillMaxWidth()) {}
+                            }
+                            ThemeReplyCard(ThemeOffer(skin, null), saved?.takeIf { it.id == skin.id })
+                        }
+                    }
+                }
+            }
+        }
+        view.createComposition()
+        val root = view.getChildAt(0) as RootForTest
+        fun waitForText(label: String): SemanticsNode {
+            repeat(40) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                view.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.EXACTLY))
+                view.layout(0, 0, 640, 1500)
+                root.measureAndLayoutForTest()
+                if (saved != null) root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                    .firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == label } == true }
+                    ?.let { return it }
+                Thread.sleep(10)
+            }
+            error("Missing $label")
+        }
+        fun click(label: String) = check(waitForText(label).config[SemanticsActions.OnClick].action!!.invoke())
+        val before = waitForText("短回复").boundsInRoot.left
+        val original = saved
+        val accent = settingsColor
+        click("试用")
+        waitForText("撤销")
+        assertEquals(skin, current)
+        assertEquals(original, saved)
+        assertEquals(skin.accent.skinColor().toArgb(), settingsColor)
+        assertTrue(waitForText("短回复").boundsInRoot.left > 320f)
+        click("撤销")
+        waitForText("试用")
+        assertEquals(original, current)
+        assertEquals(original, saved)
+        assertEquals(accent, settingsColor)
+        assertEquals(before, waitForText("短回复").boundsInRoot.left, 1f)
+        click("试用")
+        click("应用")
+        waitForText("已应用")
+        assertEquals(skin, saved)
+        view.disposeComposition()
+    }
+
+    private fun realEditorAndReplyCard(activity: ComponentActivity) {
+        for (tag in listOf("editor", "card", "reading")) {
+            val view = ComposeView(activity)
+            activity.setContentView(view)
+            val book = ThemeLibrary(active = if (tag == "editor") "meadow" else "night")
+            view.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                    DshTheme(book.current.mode) {
+                        val base = if (tag == "editor") SettingsDsh else NightSugar
+                        CompositionLocalProvider(LocalThemeLibrary provides book, LocalSkin provides book.current,
+                            LocalDshColors provides book.current.palette(base)) {
+                            if (tag == "editor") ThemeEditorContent({})
+                            else Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                val theme = if (tag == "reading") Skin(id = "chat-2", name = "纸页", mode = ThemeMode.Light,
+                                    layout = "reading", wall = "plain", base = "#F4DCAB", accent = "#825226",
+                                    face = "serif", input = "floating", header = "plain", timeline = true,
+                                    replyInk = "#50301E", controlRadius = 7, corner = 14)
+                                else book.current.copy(id = "chat-1", name = "星海")
+                                CompositionLocalProvider(LocalSkin provides theme,
+                                    LocalDshColors provides theme.palette(if (tag == "reading") SugarDsh else NightSugar)) {
+                                    ThemeReplyCard(ThemeOffer(theme, null), null)
                                 }
                             }
                         }
                     }
                 }
-                view.createComposition()
-                var captured: Bitmap? = null
-                for (attempt in 1..50) {
-                    view.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(1680, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, 780, view.measuredHeight)
-                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
-                    view.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(1680, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, 780, view.measuredHeight)
-                    val shot = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                    view.draw(Canvas(shot))
-                    // A placeholder has one flat color. Wait for the actual decoded landscape.
-                    fun textured(y: Int, left: Int, right: Int) = (left..right).map { shot.getPixel(it, y) }.distinct().size > 15
-                    val loaded = if (tag == "editor") textured(228, 90, 560) && listOf(183, 315, 447, 579).all { textured(670, it, it + 86) }
-                        else textured(110, 90, 560)
-                    if (loaded) { captured = shot; break }
-                    shot.recycle()
-                    Thread.sleep(30)
-                }
-                assertTrue(view.height in 360..1680)
-                if (tag == "card") assertTrue(view.height < 850)
-                val bitmap = requireNotNull(captured) { "Image not ready: $tag" }
-                val folder = File("build/theme-v3").apply { mkdirs() }
-                File(folder, "$tag.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                view.disposeComposition()
             }
-        } finally { controller.pause().stop().destroy() }
+            view.createComposition()
+            val root = view.getChildAt(0) as RootForTest
+            var captured: Bitmap? = null
+            for (attempt in 1..50) {
+                view.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1680, View.MeasureSpec.AT_MOST))
+                view.layout(0, 0, 780, view.measuredHeight)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                view.measure(View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1680, View.MeasureSpec.AT_MOST))
+                view.layout(0, 0, 780, view.measuredHeight)
+                root.measureAndLayoutForTest()
+                val shot = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(shot))
+                // A placeholder has one flat color. Wait for the actual decoded landscape.
+                fun textured(y: Int, left: Int, right: Int) = (left..right).map { shot.getPixel(it, y) }.distinct().size > 15
+                // Check unobscured wallpaper beside the greeting and all four photo thumbnails.
+                val loaded = when (tag) {
+                    "editor" -> (220..330 step 12).any { textured(it, 75, 260) } &&
+                        (650..780 step 12).any { y -> listOf(183, 315, 447, 579).all { textured(y, it, it + 86) } }
+                    "card" -> (124..200 step 12).any { textured(it, 55, 260) }
+                    else -> (60..280 step 6).any { textured(it, 80, 700) } &&
+                        (view.height - 160 until view.height step 4).any { y ->
+                            (450..710 step 4).any { shot.getPixel(it, y) == "#825226".skinColor().toArgb() }
+                        }
+                }
+                if (loaded) { captured = shot; break }
+                shot.recycle()
+                Thread.sleep(30)
+            }
+            assertTrue(view.height in 360..1680)
+            if (tag == "card") assertTrue(view.height < 850)
+            val bitmap = requireNotNull(captured) { "Image not ready: $tag" }
+            val folder = File("build/theme-v3").apply { mkdirs() }
+            File(folder, "$tag.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            view.disposeComposition()
+        }
     }
 }

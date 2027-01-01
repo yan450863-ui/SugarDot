@@ -72,6 +72,8 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.session.ApprovalOutcome
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.LocalSkin
+import io.github.jackwener.dsh.core.designsystem.composerPadding
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -598,6 +600,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         }
         androidx.compose.runtime.key(currentId) {
             SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
+            ThemeTrialBar()
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
@@ -735,7 +738,7 @@ private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, onQuickStart: (St
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueueDock(live.queue, onEdit = { q ->
             vm.editQueued(q.id)?.let { text ->
                 composer.restoreMessage(text)
@@ -746,7 +749,7 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
         if (live.running) Box(Modifier.padding(horizontal = 16.dp)) {
             RunningIndicator(live, conv.turns.lastOrNull(), docked = true)
         }
-        Box(Modifier.padding(horizontal = 12.dp)) {
+        Box(Modifier.composerPadding(LocalSkin.current, live.hasActionCard)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
                 sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)
         }

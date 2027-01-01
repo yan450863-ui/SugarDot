@@ -312,8 +312,11 @@ test('GitHub public feedback follows full, ask and read-only without duplicate a
 })
 
 test('profile budget, scope changes, disable and isolation', () => {
-  let render
-  const sp = { variable() {}, section() {}, context(item) { if (item.name === 'android:memory') render = item.text } }
+  let render, theme
+  const sp = { variable() {}, section() {}, context(item) {
+    if (item.name === 'android:memory') render = item.text
+    if (item.name === 'android:theme') theme = item.text
+  } }
   const budgets = []
   const { ctx, listeners } = fakeContext({ systemPrompt: sp, androidWorkspace: {
     progressSummary(_agent, root, left) {
@@ -349,8 +352,13 @@ test('profile budget, scope changes, disable and isolation', () => {
   assert.throws(() => update({sessionId:'a', readable:true, project:false, notes:['记'.repeat(1001)]}))
   assert.equal(read('a'), '')
   update({sessionId:'a', readable:true, project:false, notes:['old']})
-  update({sessionId:'a', readable:false, writable:true, notes:['stale']})
+  update({sessionId:'a', readable:false, writable:true, notes:['stale'], theme:{layout:'reading'}})
   assert.equal(read('a'), '')
+  const appearance = id => theme({agent:{session:{id}}})
+  assert.match(appearance('a'), /"layout":"reading"/)
+  assert.equal(appearance('b'), '')
+  update({sessionId:'a', readable:false})
+  assert.equal(appearance('a'), '')
 })
 
 test('device navigation skips Ask and browser and computer actions use their native review', async () => {

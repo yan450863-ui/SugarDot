@@ -49,8 +49,14 @@ class ThemeModeTest {
 
     @Test fun userAccentsRemainReadable() {
         for (accent in listOf("#ffffff", "#000000", "#ffff00", "#00ffff", "#425edd")) {
-            for (base in listOf(SettingsDsh, NightSugar)) with(Skin(accent = accent).palette(base)) {
+            for (base in listOf(SettingsDsh, NightSugar, SugarDsh)) with(Skin(id = "custom", accent = accent).palette(base)) {
                 checkPair(labelOnPrimary, brandPrimary)
+                checkPair(onSelectionAccent, selectionAccent)
+                checkPair(selectedInk, selectedFill)
+                if (accent != "#425edd") {
+                    assertEquals(brandPrimary, selectionAccent)
+                    checkPair(controlThumb, selectionAccent)
+                } else assertEquals(Color.White, controlThumb)
                 checkPair(link, bgLayer1)
                 checkPair(link, bgBase)
                 if (!isDark) {

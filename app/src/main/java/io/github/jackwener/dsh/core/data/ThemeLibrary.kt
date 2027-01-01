@@ -1,12 +1,44 @@
 package io.github.jackwener.dsh.core.data
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 import java.util.UUID
 
 internal val themeWalls = listOf("glow", "plain", "meadow", "lake", "dusk", "night", "coast", "photo")
 internal val themeFaces = listOf("system", "serif", "mono")
+internal val chatLayouts = listOf("chat", "reading", "reverse")
+internal val barStyles = listOf("capsule", "plain", "wide")
+internal val inputStyles = listOf("standard", "floating", "docked")
 internal val themeHex = Regex("#[a-fA-F0-9]{6}")
+private val styleFields = setOf(
+    "wall", "accent", "bubble", "base", "opacity", "blur", "position", "radius", "boxed", "face", "size",
+    "leading", "corner", "layout", "header", "input", "timeline", "userBox", "margin", "gap", "userWidth",
+    "replyWidth", "replyFill", "userInk", "replyInk", "userAlpha", "replyAlpha", "replyRadius", "weight",
+    "tracking", "paragraph", "inputAlpha", "inputRadius", "controlRadius",
+)
+
+// Only visual values cross the model boundary. In particular, never expose the name or private photo key.
+internal fun Skin.promptStyle() = buildJsonObject {
+    Json.encodeToJsonElement(this@promptStyle).jsonObject.forEach { (k, v) -> if (k in styleFields) put(k, v) }
+    if (mode != ThemeMode.System) put("mode", mode.name.lowercase())
+}
+
+internal fun Skin.mergeStyle(patch: JsonObject, seq: Long): Skin {
+    val changes = patch - setOf("name", "mode", "fresh")
+    require(changes.keys.all { it in styleFields })
+    val title = (patch["name"]?.jsonPrimitive?.also { require(it.isString) }?.content ?: name).trim()
+    require(title.isNotEmpty())
+    val nextMode = when (patch["mode"]?.jsonPrimitive?.content) {
+        null -> mode
+        "auto" -> ThemeMode.System
+        "light" -> ThemeMode.Light
+        "dark" -> ThemeMode.Dark
+        else -> error("mode")
+    }
+    val merged = JsonObject(Json.encodeToJsonElement(this).jsonObject + changes)
+    val next = Json.decodeFromJsonElement<Skin>(merged)
+    return next.copy(name = title, revision = seq, mode = nextMode, photo = if (next.wall == "photo") photo else "")
+}
 
 @Serializable
 internal data class Skin(
@@ -16,14 +48,31 @@ internal data class Skin(
     val base: String = "#e9e3fb", val opacity: Int = 62, val blur: Int = 0, val position: Int = 50,
     val radius: Int = 20, val boxed: Boolean = false, val face: String = "system",
     val size: Int = 16, val leading: Int = 165, val corner: Int = 26, val photo: String = "",
+    val layout: String = "chat", val header: String = "capsule", val input: String = "standard",
+    val timeline: Boolean = false, val userBox: Boolean = true,
+    val margin: Int = 16, val gap: Int = 8, val userWidth: Int = 82, val replyWidth: Int = 100,
+    val replyFill: String = "", val userInk: String = "", val replyInk: String = "",
+    val userAlpha: Int = 100, val replyAlpha: Int = 94, val replyRadius: Int? = null,
+    val weight: Int = 400, val tracking: Int = 0, val paragraph: Int = 5,
+    val inputAlpha: Int = 100, val inputRadius: Int? = null, val controlRadius: Int? = null,
 ) {
     init {
         require(name.length <= 48 && name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
         require(wall in themeWalls && face in themeFaces && listOf(accent, bubble, base).all(themeHex::matches))
         require(opacity in 0..100 && blur in 0..24 && position in 0..100 && radius in 0..28)
         require(size in 13..22 && leading in 130..210 && corner in 0..28)
+        require(layout in chatLayouts && header in barStyles && input in inputStyles)
+        require(margin in 4..32 && gap in 0..28 && userWidth in 50..100 && replyWidth in 50..100)
+        require(listOf(replyFill, userInk, replyInk).all { it.isEmpty() || themeHex.matches(it) })
+        require(userAlpha in 0..100 && replyAlpha in 0..100 && inputAlpha in 55..100)
+        require((replyRadius ?: radius) in 0..28 && (inputRadius ?: corner) in 0..28 && (controlRadius ?: 16) in 0..28)
+        require(weight in 300..800 && tracking in -1..4 && paragraph in 0..24)
         require(photo.isEmpty() || UUID.fromString(photo).toString() == photo)
     }
+
+    val reading get() = layout == "reading"
+    val showUserBox get() = userBox && !reading
+    val showReplyBox get() = boxed && !reading
 }
 
 internal val themePresets = listOf(

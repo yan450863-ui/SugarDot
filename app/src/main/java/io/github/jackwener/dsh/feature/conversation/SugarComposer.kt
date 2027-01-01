@@ -426,14 +426,10 @@ internal fun SugarComposerFrame(
         }
     }
 
-    Surface(
+    ComposerSurface(
         modifier = Modifier.onGloballyPositioned { outsideTap?.bounds = it.boundsInRoot() }
             .editorFlash(editing || focused, motion),
-        shape = LocalSkin.current.cardShape,
-        color = ChatPalette.composer,
-        contentColor = colors.labelPrimary,
-        shadowElevation = 2.dp,
-        border = androidx.compose.foundation.BorderStroke(Hairline, if (editing || focused) colors.info.copy(alpha = .4f) else colors.borderL1),
+        active = editing || focused,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             header()

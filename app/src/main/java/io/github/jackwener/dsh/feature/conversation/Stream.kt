@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +67,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -80,7 +80,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -328,8 +327,9 @@ internal fun ChatStream(
                 drawRect(mask, blendMode = BlendMode.DstIn)
             }
         } else Modifier
+        val skin = LocalSkin.current
         LazyColumn(Modifier.fillMaxSize().then(listModifier).nestedScroll(scrollIntent),
-            state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
+            state = listState, contentPadding = PaddingValues(horizontal = skin.margin.dp, vertical = 16.dp)) {
             if (!lineage.isEmpty) item(key = "lineage") { LineageRow(lineage, onOpenSession) }
             // Forking needs the conversation at rest (no turn running, no fork being made).
             val turnActions = actions?.takeIf { !live.running }
@@ -355,20 +355,19 @@ internal fun ChatStream(
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
                     }
-                    is ConversationRow.Text -> Column(Modifier
-                        .padding(vertical = 8.dp).replyBubble()) {
+                    is ConversationRow.Text -> Column(Modifier.padding(vertical = skin.gap.dp)) {
                         val raw = row.block.text
                         val localReply = live.hostId == null && row.isReply && !compact && live.sessionId.isNotBlank()
                         val hasMarker = localReply && THEME_TAG in raw && raw.takeLast(2049).trimEnd().substringAfterLast('\n').startsWith(THEME_TAG)
                         val visible = if (hasMarker) raw.trimEnd().substringBeforeLast('\n', "").trimEnd() else raw
-                        if (visible.isNotBlank()) ReplyLinkPreview {
+                        if (visible.isNotBlank()) ReplySurface { ReplyLinkPreview {
                             val reply: @Composable () -> Unit = {
                                 AssistantMarkdown(visible, row.block.streaming, canvas = conv.canvas, turn = turn, blockKey = row.block.key)
                             }
                             if (row.isReply && artifacts != null) {
                                 WorkspaceReplyLinks(artifacts, turn.endTime, row.directory, reply)
                             } else reply()
-                        }
+                        } }
                         if (hasMarker && turn.status == TurnStatus.Completed && turn.reply?.key == row.block.key) {
                             val book = LocalThemeLibrary.current
                             val session = live.sessionId
@@ -596,7 +595,8 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
 private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, local: Boolean, onDisclosure: () -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
-    val maxW = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
+    val skin = LocalSkin.current
+    val maxW = skin.userMaxWidth
     var menu by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val longPress = actions?.let { { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true } }
@@ -605,9 +605,9 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
     val copyLabel = remember(prompt, storedNames) {
         (storedNames + listOfNotNull(prompt.summary.takeIf { it.isNotBlank() })).joinToString(" · ")
     }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = skin.userAlignment) {
         Box {
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = skin.userAlignment) {
                 val imageBlocks = remember(u.attachments) { u.attachments.filter { (it["type"] as? JsonPrimitive)?.contentOrNull == "image" } }
                 if (imageBlocks.isNotEmpty()) {
                     SentImageGroup(imageBlocks, local, Modifier.widthIn(max = maxW).padding(bottom = 8.dp))
@@ -666,10 +666,11 @@ private fun Modifier.longPress(onLongPress: () -> Unit): Modifier =
 internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, offline: Boolean = false, onDisclosure: () -> Unit) {
     val c = Dsh.colors
     val skin = LocalSkin.current
-    val bubble = skin.bubble.skinColor()
-    val foreground = bubble.contrastInk()
-    val bubbleColors = remember(c, foreground) {
-        if (foreground == Color.Black) SugarDsh.copy(labelPrimary = foreground, link = foreground)
+    val bubble = skin.userFill()
+    val foreground = skin.messageInk(true, bubble, c)
+    val bubbleColors = remember(c, foreground, skin.showUserBox) {
+        if (!skin.showUserBox) c.copy(labelPrimary = foreground)
+        else if (foreground.luminance() < .5f) SugarDsh.copy(labelPrimary = foreground, link = foreground)
         else c.copy(labelPrimary = foreground, labelSecondary = Color(0xFFD4D3D9), link = Color(0xFFB5C7FF),
             codeBlock = Color(0xFF202127), inlineCode = Color(0xFF3C3F48), borderL2 = Color(0xFF52545C),
             bgModule = Color(0xFF353740))
@@ -680,8 +681,7 @@ internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress
     var long by remember(text) { mutableStateOf(false) }
     val folded = long && !expanded
     // With a message menu the long press opens it (复制 is there); text selection is for bubbles without one.
-    val shape = RoundedCornerShape(skin.radius.dp, skin.radius.dp, minOf(6, skin.radius).dp, skin.radius.dp)
-    Column(modifier.clip(shape).background(bubble).then(onLongPress?.let { Modifier.longPress(it) } ?: Modifier).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier.then(onLongPress?.let { Modifier.longPress(it) } ?: Modifier).userSurface(skin, c)) {
         Box(Modifier.clipToBounds()
             .drawWithContent {
                 drawContent()
@@ -712,14 +712,15 @@ private const val USER_FOLD_LINES = 5
 internal fun OutgoingBubble(text: String, failed: Boolean, onDisclosure: () -> Unit = {}, images: Int = 0,
     desktopFiles: List<String>? = null) {
     val label = stringResource(if (failed) R.string.outgoing_failed else R.string.outgoing_sending)
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.End,
+    val skin = LocalSkin.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = if (skin.layout == "chat") Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically) {
         if (failed) DIcon(R.drawable.dsw_warning_outline, size = 16.dp, tint = Dsh.colors.error, contentDescription = label)
         else if (!rememberHomeMotion()) DIcon(R.drawable.dsw_loading_outline, size = 15.dp, tint = ChatPalette.processInk, contentDescription = label)
         else androidx.compose.material3.CircularProgressIndicator(Modifier.size(15.dp).semantics { contentDescription = label },
             color = ChatPalette.processInk, strokeWidth = 1.5.dp)
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.widthIn(max = (LocalConfiguration.current.screenWidthDp * 0.82f).dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.widthIn(max = skin.userMaxWidth), horizontalAlignment = skin.userAlignment) {
             if (images > 0) Tag(stringResource(R.string.images_n, images), modifier = Modifier.padding(bottom = 4.dp))
             if (desktopFiles != null) {
                 desktopFiles.forEach { SentFileCard(it, Modifier.padding(bottom = 4.dp), desktop = true) }
@@ -739,10 +740,11 @@ private fun PendingUserContent(text: String, onDisclosure: () -> Unit, offline: 
 /** A message steered into the running turn that dsh has not logged yet: the user bubble, dimmed, with its state. */
 @Composable
 private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
-    val maxW = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).alpha(0.6f), horizontalAlignment = Alignment.End) {
+    val skin = LocalSkin.current
+    val maxW = skin.userMaxWidth
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).alpha(0.6f), horizontalAlignment = skin.userAlignment) {
         if (m.images > 0) Tag(stringResource(R.string.images_n, m.images), modifier = Modifier.padding(bottom = 8.dp))
-        Column(Modifier.widthIn(max = maxW), horizontalAlignment = Alignment.End) {
+        Column(Modifier.widthIn(max = maxW), horizontalAlignment = skin.userAlignment) {
             PendingUserContent(m.text, onDisclosure)
         }
         Spacer(Modifier.height(6.dp))
