@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -22,6 +23,16 @@ import io.github.jackwener.dsh.core.designsystem.*
 
 internal val drawingColors = listOf(0xff151515, 0xff77797c, 0xff916044, 0xffef4444, 0xffff8626, 0xffffc400,
     0xff16a34a, 0xff00afa3, 0xff00b8e8, 0xff1473ff, 0xff594be7, 0xffa746dc, 0xffea388c, 0xffffffff).map { it.toInt() }
+
+@Composable
+internal fun DrawingHistory(canUndo: Boolean, canRedo: Boolean, undo: () -> Unit, redo: () -> Unit) {
+    Row {
+        IconBtn(R.drawable.sugar_undo, undo, contentDescription = stringResource(R.string.sugar_photo_undo),
+            iconSize = 22.dp, tint = Dsh.colors.labelPrimary, enabled = canUndo)
+        IconBtn(R.drawable.sugar_undo, redo, Modifier.scale(-1f, 1f), stringResource(R.string.board_redo),
+            iconSize = 22.dp, tint = Dsh.colors.labelPrimary, enabled = canRedo)
+    }
+}
 
 @Composable
 internal fun DrawingToolbar(active: ImageTool, enabled: Boolean, shapes: Boolean, select: (ImageTool?) -> Unit) {

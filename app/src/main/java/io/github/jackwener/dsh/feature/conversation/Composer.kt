@@ -842,7 +842,7 @@ internal fun encodeImage(bmp: Bitmap): ImageAttachment {
 }
 
 /** Check the draft and the original attachment again after encoding. */
-suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, replace: ImageAttachment? = null,
+internal suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, replace: ImageAttachment? = null,
     boardId: String? = null,
     canAttach: () -> Boolean = { true }): Boolean {
     if (replace == null && state.images.size + state.pending >= MAX_IMAGES) return false
@@ -851,13 +851,13 @@ suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, repla
         val img = withContext(Dispatchers.Default) {
             val scale = COMPOSER_IMAGE_MAX_EDGE.toFloat() / maxOf(bmp.width, bmp.height)
             val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
-            protectImage(context, scaled)
+            protectImage(context, scaled).copy(boardId = boardId ?: replace?.boardId)
         }
         if (!canAttach()) return false
-        if (replace == null) state.images += img.copy(boardId = boardId) else {
+        if (replace == null) state.images += img else {
             val index = state.images.indexOfFirst { it === replace }
             if (index < 0) return false
-            state.images[index] = img.copy(boardId = boardId ?: replace.boardId)
+            state.images[index] = img
         }
         return true
     } catch (failure: CancellationException) {

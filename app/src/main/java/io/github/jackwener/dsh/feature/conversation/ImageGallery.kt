@@ -58,8 +58,21 @@ internal fun workspacePreviewBitmap(artifacts: WorkspaceArtifacts, path: String)
 }
 
 private class PhotoState {
-    val marks = mutableStateListOf<ImageMark>()
-    var region by mutableStateOf<ImageMark?>(null)
+    // A null step clears the crop. Selections and strokes share one chronological history.
+    private val steps = mutableStateListOf<ImageMark?>()
+    var cursor by mutableIntStateOf(0)
+        private set
+    val canRedo get() = cursor < steps.size
+    val marks by derivedStateOf { steps.take(cursor).filterNotNull().filter { it.tool != ImageTool.Region } }
+    val region by derivedStateOf { steps.take(cursor).lastOrNull { it == null || it.tool == ImageTool.Region } }
+    val changed get() = cursor > 0
+    fun add(mark: ImageMark?) {
+        steps.subList(cursor, steps.size).clear()
+        steps.add(mark)
+        cursor++
+    }
+    fun undo() { cursor-- }
+    fun redo() { cursor++ }
 }
 
 @Composable
@@ -142,8 +155,7 @@ private fun MarkupView(image: Bitmap, state: PhotoState, tool: ImageTool, color:
                         ImageTool.Arrow, ImageTool.Line -> (mark.from - mark.to).getDistance() > .01f
                         else -> mark.bounds.width > .01f && mark.bounds.height > .01f
                     }
-                    if (ok && tool == ImageTool.Region) state.region = mark
-                    else if (ok) state.marks += mark
+                    if (ok) state.add(mark)
                 } finally { drag = null }
             }
         }
@@ -167,7 +179,7 @@ private fun MarkupView(image: Bitmap, state: PhotoState, tool: ImageTool, color:
         var text by remember { mutableStateOf("") }
         DDialog({ labelAt = null }, stringResource(R.string.sugar_photo_text_place), buttons = {
             DButton(stringResource(R.string.cancel), { labelAt = null }, variant = BtnVariant.Ghost)
-            DButton(stringResource(R.string.menu_add), { state.marks += ImageMark(ImageTool.Label, at, at, color, text.trim()); labelAt = null }, enabled = text.isNotBlank())
+            DButton(stringResource(R.string.menu_add), { state.add(ImageMark(ImageTool.Label, at, at, color, text.trim())); labelAt = null }, enabled = text.isNotBlank())
         }) { DInput(text, { text = it.take(48) }, placeholder = stringResource(R.string.sugar_photo_text_label)) }
     }
 }
@@ -254,7 +266,7 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
     fun close() {
         if (busy) return
         if (shapes) { shapes = false; return }
-        if (pages.any { it.marks.isNotEmpty() }) discard = true else onClose()
+        if (pages.any { it.changed }) discard = true else onClose()
     }
     fun navigate(target: Int) {
         if (target !in pages.indices || busy) return
@@ -336,19 +348,16 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
             Row(Modifier.fillMaxWidth().padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val region = state.region?.bounds
+                if (!comparing) DrawingHistory(state.cursor > 0 && !busy, state.canRedo && !busy, state::undo, state::redo)
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (state.marks.isNotEmpty() && !comparing) {
-                        DButton(stringResource(R.string.sugar_photo_undo), { state.marks.removeAt(state.marks.lastIndex) },
-                            variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !busy)
-                    }
                     if (count > 1) {
                         DButton("‹", { navigate(page - 1) }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = page > 0 && !busy)
                         Text("${page + 1}/$count", style = DshType.xs13, color = c.labelSecondary)
                         DButton("›", { navigate(page + 1) }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = page + 1 < count && !busy)
                     }
                     if (!comparing && !drawing) {
-                        if (region != null) DButton(stringResource(R.string.mark_clear), { state.region = null }, size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !busy)
+                        if (region != null) DButton(stringResource(R.string.mark_clear), { state.add(null) }, size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !busy)
                         DButton(stringResource(R.string.mark_ocr), { if (image != null) runAction {
                             val source = if (region == null) image else withContext(Dispatchers.Default) { markedBitmap(image, emptyList(), region) }
                             val text = ocr.read(source).joinToString("\n") { it.text }
@@ -364,7 +373,7 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
                     }
                     DButton(stringResource(action), { if (image != null) runAction {
                         val marks = state.marks.toList()
-                        if (original != null && marks.isEmpty() && region == null) {
+                        if (original != null && !state.changed) {
                             onClose()
                             return@runAction
                         }

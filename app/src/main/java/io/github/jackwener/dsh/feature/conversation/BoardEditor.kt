@@ -80,10 +80,10 @@ private val boardColorNames = mapOf("default" to "墨色", "accent" to "蓝色",
     "warning" to "橙色", "error" to "红色", "muted" to "灰色")
 
 @Composable
-private fun BoardActionRow(activeId: String?, count: Int, actions: @Composable RowScope.() -> Unit) {
+private fun RowScope.BoardActionRow(activeId: String?, count: Int, actions: @Composable RowScope.() -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(activeId, count) { scroll.scrollTo(0) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 6.dp),
+    Row(Modifier.weight(1f).horizontalScroll(scroll),
         verticalAlignment = Alignment.CenterVertically, content = actions)
 }
 
@@ -131,15 +131,21 @@ private fun CanvasElement.hit(p: Offset): Boolean {
 }
 
 @Composable
-internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRegion?, canAttach: () -> Boolean, close: () -> Unit) {
+internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRegion?, canAttach: () -> Boolean,
+    aiRunning: Boolean = false, close: () -> Unit) {
     val colors = Dsh.colors
     val context = LocalContext.current
     val feedback = rememberFeedback()
     val prefs = remember { context.getSharedPreferences("board-drafts", 0) }
-    val key = "${composer.sessionId}/$id/${original?.revision ?: 0}"
+    val key = "${composer.sessionId}/$id"
+    val legacyKey = "${composer.sessionId}/$id/${original?.revision ?: 0}"
     var items by remember(key) { mutableStateOf(runCatching {
-        Json.decodeFromString<List<CanvasElement>>(prefs.getString(key, null)!!).also { list -> require(list.boardValid()) }
+        val raw = prefs.getString(key, null) ?: prefs.getString(legacyKey, null)
+        Json.decodeFromString<List<CanvasElement>>(requireNotNull(raw)).also { list -> require(list.boardValid()) }
     }.getOrNull() ?: original?.elements.orEmpty()) }
+    var appliedRevision by remember(key) {
+        mutableIntStateOf(prefs.getInt("$key/revision", original?.revision ?: 0))
+    }
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     val photoFile = remember(key) { boardPhoto(context,key) }
@@ -160,10 +166,12 @@ internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRe
         }
     }
     val undo = remember(key) { mutableStateListOf<List<CanvasElement>>().apply {
-        runCatching { Json.decodeFromString<List<List<CanvasElement>>>(prefs.getString("$key/history", null)!!).filter { it.boardValid() } }
+        val raw = prefs.getString("$key/history", null) ?: prefs.getString("$legacyKey/history", null)
+        runCatching { Json.decodeFromString<List<List<CanvasElement>>>(requireNotNull(raw)).filter { it.boardValid() } }
             .getOrNull()?.let { addAll(it.takeLast(12)) }
     } }
     val redo = remember(key) { mutableStateListOf<List<CanvasElement>>() }
+    var aiBatchOpen by remember(key) { mutableStateOf(false) }
     var selection by remember(key) { mutableStateOf(emptySet<String>()) }
     val active = items.firstOrNull { it.id in selection }
     val locked = items.any { it.id in selection && it.locked }
@@ -185,9 +193,10 @@ internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRe
     var moving by remember(key) { mutableStateOf<List<CanvasElement>?>(null) }
     var marquee by remember(key) { mutableStateOf<Rect?>(null) }
     fun notify(message: String) = android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-    fun save(next: List<CanvasElement>) {
+    fun save(next: List<CanvasElement>, revision: Int? = null) {
         items = next
-        prefs.edit().putString(key,Json.encodeToString(next)).putString("$key/history",Json.encodeToString(undo.takeLast(12))).apply()
+        prefs.edit().putString(key,Json.encodeToString(next)).putString("$key/history",Json.encodeToString(undo.takeLast(12)))
+            .apply { if (revision != null) putInt("$key/revision", revision) }.apply()
     }
     fun commit(next: List<CanvasElement>) {
         if (next == items) return
@@ -206,6 +215,28 @@ internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRe
         selection = emptySet()
     }
     fun updateSelected(update: (CanvasElement) -> CanvasElement) = commit(items.map { if (it.id in selection) update(it) else it })
+    LaunchedEffect(original?.revision, aiRunning) {
+        val incoming = original ?: return@LaunchedEffect
+        if (incoming.revision <= appliedRevision) {
+            if (!aiRunning) aiBatchOpen = false
+            return@LaunchedEffect
+        }
+        if (incoming.elements != items) {
+            if (!aiBatchOpen) {
+                undo.add(items)
+                if (undo.size > 48) undo.removeAt(0)
+                redo.clear()
+                aiBatchOpen = true
+            }
+            save(incoming.elements, incoming.revision)
+            selection = emptySet()
+        } else {
+            prefs.edit().putInt("$key/revision", incoming.revision).apply()
+            appliedRevision = incoming.revision
+        }
+        appliedRevision = incoming.revision
+        if (!aiRunning) aiBatchOpen = false
+    }
     val measurer = rememberTextMeasurer()
     val exportMeasurer = rememberTextMeasurer(cacheSize = 0)
     fun addToDraft(action: suspend () -> Boolean) {
@@ -408,9 +439,13 @@ internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRe
                     }
                 }
             }
-            BoardActionRow(active?.id, selection.size) {
-                TextButton({ redo.add(items); save(undo.removeAt(undo.lastIndex)); selection = emptySet(); fit() }, enabled = undo.isNotEmpty() && !saving) { Text(stringResource(R.string.sugar_photo_undo)) }
-                TextButton({ undo.add(items); save(redo.removeAt(redo.lastIndex)); selection = emptySet(); fit() }, enabled = redo.isNotEmpty() && !saving) { Text(stringResource(R.string.board_redo)) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                DrawingHistory(undo.isNotEmpty() && !saving && !aiRunning, redo.isNotEmpty() && !saving && !aiRunning,
+                    undo = { redo.add(items); save(undo.removeAt(undo.lastIndex)); selection = emptySet() },
+                    redo = { undo.add(items); save(redo.removeAt(redo.lastIndex)); selection = emptySet() })
+                if (active != null && !locked) IconBtn(R.drawable.dsw_trash_outline, { erase(selection) },
+                    contentDescription = stringResource(R.string.delete), iconSize = 19.dp, tint = colors.error, enabled = !saving)
+                BoardActionRow(active?.id, selection.size) {
                 if (active == null) {
                     TextButton({ if (photo == null) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         else confirmRemovePhoto = true },enabled=!saving) { Text(if (photo==null) "底图" else "移除底图") }
@@ -442,13 +477,13 @@ internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRe
                     if (!locked) {
                         TextButton({ copiedStyle = active; notify("已复制样式") }) { Text("复制样式") }
                         copiedStyle?.let { style -> TextButton({ updateSelected { it.copyAppearance(style) } }) { Text("应用样式") } }
-                        TextButton({ erase(selection) }) { Text("删除",color=colors.error) }
                     }
                 }
                 TextButton({ zoom = (zoom / 1.25f).coerceAtLeast(.25f) }) { Text("−") }
                 TextButton({ fit() }) { Text("${(zoom * 100).toInt()}%") }
                 TextButton({ zoom = (zoom * 1.25f).coerceAtMost(6f) }) { Text("+") }
                 Text("${items.size}/64",style=DshType.xs13,color=colors.labelSecondary)
+                }
             }
             if (styles && active != null) BoardStyleDialog(active, { styles = false }) { upsert(it); styles = false }
             BoardColors(palette, active?.color ?: color, !locked) { name ->
@@ -558,7 +593,7 @@ internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRe
                     addToDraft {
                         val previous = composer.images.find { it.boardId == id }
                         if (background != null) {
-                            if (!addBitmap(context, composer, background, previous, id, canAttach)) return@addToDraft false
+                            if (!addBitmap(context, composer, background, previous, id, canAttach = canAttach)) return@addToDraft false
                         } else if (previous != null) composer.images.remove(previous)
                         composer.attachComponent(context.getString(R.string.software_skill_canvas), message, id, request.trim())
                         true

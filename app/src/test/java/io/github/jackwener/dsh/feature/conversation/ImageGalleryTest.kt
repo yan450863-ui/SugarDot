@@ -62,20 +62,22 @@ class ImageGalleryTest {
             val flow = CanvasRegion(2, "把草图整理成流程图", listOf(left,
                 left.copy(id = "b", x = 218f, text = "流程图", color = "success"),
                 CanvasElement("ab", "arrow", from = "a", to = "b")), 0)
+            var board by mutableStateOf(flow)
+            var boardRunning by mutableStateOf(false)
             val host = ComposeView(activity)
             activity.setContentView(host)
             host.setContent {
                 DshTheme {
                     CompositionLocalProvider(LocalImageDraft provides draft, LocalBoard provides { opened = it }) {
                         commands = drawingCommands(draft) {}
-                        if (editing) BoardEditor(draft, "flow", flow, { true }) { editing = false }
+                        if (editing) BoardEditor(draft, "flow", board, { true }, boardRunning) { editing = false }
                         else if (boards) {
                             Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                UserBubble(boardMessage(boardPatch("flow", flow, listOf(left)), "把两个步骤连起来"),
+                                UserBubble(boardMessage(boardPatch("flow", board, listOf(left)), "把两个步骤连起来"),
                                     Modifier.fillMaxWidth(.82f).align(androidx.compose.ui.Alignment.End)) {}
-                                BoardMessageCard("flow", flow.fallback, flow)
-                                BoardSection(mapOf("flow" to flow)) { opened = it }
+                                BoardMessageCard("flow", board.fallback, board)
+                                BoardSection(mapOf("flow" to board)) { opened = it }
                             }
                         }
                         else if (external) PreviewBitmapLightbox(source.asImageBitmap()) { external = false }
@@ -230,7 +232,25 @@ class ImageGalleryTest {
             assertEquals(4, draft.images.size)
             assertNull(draft.images.last().boardId)
             assertTrue(draft.components.isEmpty())
+            repeat(10) { frame() }
             editing = true
+            repeat(4) { frame() }
+            boardRunning = true
+            val aiFirst = flow.elements.map { if (it.id == "a") it.copy(text = "AI 第一步") else it }
+            board = flow.copy(revision = 3, elements = aiFirst)
+            repeat(4) { frame() }
+            board = flow.copy(revision = 4, elements = aiFirst.map { if (it.id == "a") it.copy(text = "AI 第二步") else it })
+            repeat(4) { frame() }
+            boardRunning = false
+            repeat(4) { frame() }
+            click("撤销")
+            repeat(2) { frame() }
+            val boardPrefs = activity.getSharedPreferences("board-drafts", 0)
+            assertTrue(boardPrefs.getString("chat/flow", "<empty>"), boardPrefs.getString("chat/flow", "").orEmpty().contains("草图"))
+            assertFalse(boardPrefs.getString("chat/flow", "").orEmpty().contains("AI 第二步"))
+            click("重做")
+            repeat(2) { frame() }
+            assertTrue(boardPrefs.getString("chat/flow", "").orEmpty().contains("AI 第二步"))
             click("交给 AI")
             find("希望 AI 怎么修改？")
             click("加入输入栏")

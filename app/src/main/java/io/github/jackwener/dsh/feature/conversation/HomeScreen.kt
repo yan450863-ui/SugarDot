@@ -567,7 +567,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
     val boardContext = androidx.compose.ui.platform.LocalContext.current
     boardId?.let { id ->
         if (live.hostId == null && conv != null && composer.sessionId == currentId) androidx.compose.runtime.key(currentId, id) {
-            BoardEditor(composer, id, conv.canvas[id], { vm.id == currentId }) { boardId = null }
+            BoardEditor(composer, id, conv.canvas[id], { vm.id == currentId }, live.running) { boardId = null }
         }
     }
     CompositionLocalProvider(

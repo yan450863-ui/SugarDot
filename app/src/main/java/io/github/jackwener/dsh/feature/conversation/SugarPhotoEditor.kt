@@ -154,7 +154,7 @@ internal fun SugarPhotoEditor(
                         }
                     },
                     enabled = canEdit && (edits.isNotEmpty() || crop != appliedCrop),
-                ) { Icon(PhotoUndoIcon, stringResource(R.string.sugar_photo_undo)) }
+                ) { Icon(androidx.compose.ui.res.painterResource(R.drawable.sugar_undo), stringResource(R.string.sugar_photo_undo)) }
                 Button(onClick = { save() }, enabled = canEdit) {
                     Text(stringResource(if (busy) R.string.sugar_photo_saving else R.string.sugar_photo_done))
                 }
@@ -368,11 +368,6 @@ private fun photoToolLabel(tool: PhotoTool) = when (tool) {
     PhotoTool.Draw -> R.string.sugar_photo_draw
     PhotoTool.Mosaic -> R.string.sugar_photo_mosaic
     PhotoTool.Text -> R.string.sugar_photo_text
-}
-
-private val PhotoUndoIcon = photoIcon("Undo") {
-    moveTo(10f, 5f); lineTo(3f, 12f); lineTo(10f, 19f)
-    moveTo(4f, 12f); lineTo(15f, 12f); curveTo(19f, 12f, 21f, 14f, 21f, 18f)
 }
 
 private val photoToolIcons = mapOf(
