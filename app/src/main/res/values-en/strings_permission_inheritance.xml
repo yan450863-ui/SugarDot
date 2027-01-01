@@ -21,6 +21,7 @@
     <string name="tool_view_image">View image</string>
     <string name="process_image_count">Images</string>
     <string name="searches_run">Searches: %1$d</string>
+    <string name="web_searches_run">Web searches: %1$d</string>
     <string name="commands_ran">Commands run: %1$d</string>
     <string name="commands_running">Running %1$d commands</string>
     <string name="process_command_count">Commands</string>

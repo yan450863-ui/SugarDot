@@ -747,12 +747,15 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
             }
         }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
         DownloadChips(downloads, locateDownload)
-        if (live.running) Box(Modifier.padding(horizontal = 16.dp)) {
-            RunningIndicator(live, conv.turns.lastOrNull(), docked = true)
-        }
-        Box(Modifier.composerPadding(LocalSkin.current, live.hasActionCard)) {
-            ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
-                sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.composerPadding(LocalSkin.current, live.hasActionCard)) {
+                ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
+                    sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)
+            }
+            if (live.running) {
+                RunningIndicator(live, conv.turns.lastOrNull(), docked = true,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp).offset(y = (-22).dp).zIndex(1f))
+            }
         }
     }
 }

@@ -48,6 +48,10 @@ class CardRenderTest {
         val reads = List(6) { file("read", "./协作.md") }
         check(ToolPresentation.fileTitle(context, reads) == "已读取 协作.md")
         check(ToolPresentation.fileTitle(context, reads + file("file_read", "PROJECT.md")) == "已读取 2 个文件")
+        val commands = List(13) { file("bash", "") }
+        check(ToolPresentation.groupTitle(context, edits + commands) == "已编辑 1 个文件 · 已运行 13 条命令")
+        val calls = List(17) { file("mcp__magpie_artifacts__publish", "") } + List(4) { file("web_search", "") }
+        check(ToolPresentation.groupTitle(context, calls) == "已使用 Magpie Artifacts 集成 · 已运行 17 条命令 · 已搜索网页 4 次")
     }
 
     @Test fun narrowAndRegularCardsSkipOneQuestionAndNeverApproveAComment() {
@@ -138,7 +142,7 @@ class CardRenderTest {
                                     return@Column
                                 }
                                 blocks.forEach { block ->
-                                    TurnProcessRow(ConversationRow.Step(turn, block, live = false, grouped = false), "s", null, {}, { _, _ -> })
+                                    TurnProcessRow(ConversationRow.Step(turn, block, live = false, grouped = false), "s", null, {}) { _, _ -> }
                                 }
                                 Spacer(Modifier.height(24.dp))
                                 if (!approval) QuestionCard(qs, { sent++; answer=it }, { error("whole form skipped") })
