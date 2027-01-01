@@ -6,7 +6,7 @@
     <string name="privacy_personal">Personal information</string>
     <string name="privacy_personal_description">Also mask detected email addresses, phone numbers, identity numbers and bank card numbers.</string>
     <string name="privacy_level">Protection level</string>
-    <string name="privacy_level_description">Light waits up to 750 ms, then uses rules and available results. Balanced usually waits 2 seconds, or up to 15 seconds for a manually enabled model. Strict blocks sending if the local scan fails, times out or cannot finish.</string>
+    <string name="privacy_level_description">All levels check verification codes. With personal data protection on, Balanced adds labeled names, addresses and accounts. Strict adds conversational phrases and blocks Magpie requests if the local model cannot finish scanning.</string>
     <string name="privacy_level_basic">Light</string>
     <string name="privacy_level_balanced">Balanced</string>
     <string name="privacy_level_strict">Strict</string>

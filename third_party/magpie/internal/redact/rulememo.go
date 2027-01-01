@@ -36,6 +36,7 @@ func memoRules(s string, o Options, find func() []span) []span {
 		return find()
 	}
 	h := sha256.New()
+	fmt.Fprintf(h, "%d:", o.MobileLevel)
 	fmt.Fprintf(h, "%s\x00%t\x00%t\x00", dateClock().Format("2006-01-02"), o.Secrets, o.Personal)
 	kinds := make([]string, 0, len(o.Kinds))
 	for k, on := range o.Kinds {
@@ -60,6 +61,12 @@ func memoRules(s string, o Options, find func() []span) []span {
 		}
 	}
 	ruleMemo.Unlock()
+	if o.Metrics != nil {
+		o.Metrics.Lookups.Add(1)
+		if ok {
+			o.Metrics.Hits.Add(1)
+		}
+	}
 	if ok {
 		return slices.Clone(sp)
 	}

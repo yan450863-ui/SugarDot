@@ -63,7 +63,8 @@ test('public engine counts masked, unchanged and disabled requests without savin
   const snapshot = readdirSync(directory).find(name => name.startsWith('counts-' + epoch + '-'))
   const persisted = readFileSync(join(directory, snapshot), 'utf8')
   assert.ok(!persisted.includes(marker) && !persisted.includes('{{DSH_VALUE_'))
-  assert.deepEqual(JSON.parse(persisted).rows, [
-    { kind: 'search', providerId: 'ddg', checked: 2, maskedRequests: 1, maskedValues: 2, unchanged: 1, disabled: 1, failed: 0 },
-  ])
+  const [{ micros, ...counts }] = JSON.parse(persisted).rows
+  assert.ok(Number.isSafeInteger(micros) && micros >= 0)
+  assert.deepEqual(counts, { kind: 'search', providerId: 'ddg', checked: 2, maskedRequests: 1, maskedValues: 2,
+    unchanged: 1, disabled: 1, failed: 0, measured: 2, tokens: 2, reused: 1, lookups: 0, hits: 0 })
 })

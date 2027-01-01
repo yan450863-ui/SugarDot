@@ -124,6 +124,15 @@ export function createPrivacyStats({ directory = process.env.DSH_PRIVACY_STATS_D
                 if (replaced > 0) row.maskedRequests = add(row.maskedRequests)
                 else row.unchanged = add(row.unchanged)
                 row.maskedValues = add(row.maskedValues, replaced)
+                const metrics = outcome.metrics
+                if (metrics) {
+                  row.measured = add(row.measured ?? 0)
+                  for (const field of ['micros', 'tokens', 'reused', 'lookups', 'hits']) {
+                    row[field] = add(row[field] ?? 0, counter(metrics[field]))
+                  }
+                  if (metrics.model === 1 || metrics.model === 2) row.scans = add(row.scans ?? 0)
+                  if (metrics.model === 2) row.fallbacks = add(row.fallbacks ?? 0)
+                }
               }
               rows.set(key, row)
               save(generation)

@@ -1,11 +1,25 @@
 package masking
 
 import (
+	"context"
 	"testing"
 
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/settings"
 )
+
+func TestMobileFingerprintSeparatesLevels(t *testing.T) {
+	st := settings.Settings{Redact: true, RedactPersonal: true, RedactModelOff: true}
+	seen := map[string]bool{Fingerprint(st): true}
+	for level := 1; level <= 3; level++ {
+		ctx := WithMobilePrivacy(context.Background(), true, true, level)
+		fp := RequestFingerprint(ctx, st)
+		if fp == "" || seen[fp] || fp != RequestFingerprint(ctx, st) {
+			t.Fatalf("unstable or shared fingerprint at level %d", level)
+		}
+		seen[fp] = true
+	}
+}
 
 // Fingerprint is the same for settings that mask alike and differs for
 // any that change what is masked, and names nothing when nothing is.

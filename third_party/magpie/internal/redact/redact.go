@@ -41,9 +41,11 @@ import (
 
 // Options says what to mask.
 type Options struct {
-	Secrets  bool     // API keys, private keys, tokens, passwords
-	Personal bool     // emails, phone numbers, ID and bank card numbers
-	Words    []string // the user's own: names, codenames, hosts
+	MobileLevel int
+	Metrics     *MobileMetrics
+	Secrets     bool     // API keys, private keys, tokens, passwords
+	Personal    bool     // emails, phone numbers, ID and bank card numbers
+	Words       []string // the user's own: names, codenames, hosts
 	// WordsAnyCase matches Words in any case: Nightjar masks NIGHTJAR and
 	// nightjar too. Off, a word is matched as written.
 	WordsAnyCase bool
@@ -843,9 +845,15 @@ func keyedTag(k []byte, kind, v string) string {
 }
 
 func placeholder(kind, v string) string {
+	return countedPlaceholder(kind, v, nil)
+}
+
+func countedPlaceholder(kind, v string, metrics *MobileMetrics) string {
 	p := tag(kind, v)
 	mu.Lock()
-	if _, ok := values[p]; !ok {
+	old, ok := values[p]
+	metrics.replacement(ok && old == v)
+	if !ok {
 		makeRoom()
 		values[p] = v
 		kinds[kind] = true
@@ -887,10 +895,11 @@ func makeRoom() {
 // put is how o sends a value: as its placeholder, or as a made-up key of
 // its form (Shape).
 func (o Options) put() func(kind, v string) string {
+	put := countedPlaceholder
 	if o.Shape {
-		return standIn(shaped)
+		put = countedShape
 	}
-	return standIn(placeholder)
+	return standIn(put, o.Metrics)
 }
 
 // ---- masking --------------------------------------------------------------------
@@ -1165,10 +1174,13 @@ func ruleSpans(s string, o Options) []span {
 		}
 		var found []span
 		all := rules
+		if o.MobileLevel > 0 {
+			all = mobileRules[min(o.MobileLevel, 3)-1]
+		}
 		if o.Secrets && len(o.Rules) > 0 {
 			// the user's first: where one of theirs and one of magpie's find
 			// the same value, it goes by the name they gave it
-			all = append(customRules(o.Rules), rules...)
+			all = append(customRules(o.Rules), all...)
 		}
 		lower := ""
 		// split are matches a rule took apart into values of their own
@@ -1259,6 +1271,7 @@ func learnLate(raw string, now, kept []span, o Options, escaped bool) {
 	}
 	noteScores(raw, late)
 	o.Seen = nil
+	o.Metrics = nil
 	put := o.put()
 	if escaped {
 		put = unescapedPut(put)

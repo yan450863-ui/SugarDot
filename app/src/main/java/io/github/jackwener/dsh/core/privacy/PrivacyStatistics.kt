@@ -32,6 +32,14 @@ data class PrivacyStatsRow(
     val unchanged: Long,
     val disabled: Long,
     val failed: Long,
+    val measured: Long = 0,
+    val micros: Long = 0,
+    val tokens: Long = 0,
+    val reused: Long = 0,
+    val lookups: Long = 0,
+    val hits: Long = 0,
+    val scans: Long = 0,
+    val fallbacks: Long = 0,
 ) {
     internal fun merge(other: PrivacyStatsRow) = copy(
         checked = add(checked, other.checked),
@@ -40,6 +48,14 @@ data class PrivacyStatsRow(
         unchanged = add(unchanged, other.unchanged),
         disabled = add(disabled, other.disabled),
         failed = add(failed, other.failed),
+        measured = add(measured, other.measured),
+        micros = add(micros, other.micros),
+        tokens = add(tokens, other.tokens),
+        reused = add(reused, other.reused),
+        lookups = add(lookups, other.lookups),
+        hits = add(hits, other.hits),
+        scans = add(scans, other.scans),
+        fallbacks = add(fallbacks, other.fallbacks),
     )
 
     private fun add(first: Long, second: Long) = (first + second).coerceAtMost(PrivacyStatistics.MAX_COUNT)
@@ -182,7 +198,19 @@ class PrivacyStatistics @Inject constructor(@ApplicationContext private val cont
             val disabled = json.counter("disabled") ?: return null
             val failed = json.counter("failed") ?: return null
             if (checked != (masked + unchanged).coerceAtMost(MAX_COUNT) || values < masked) return null
-            return PrivacyStatsRow(PrivacyStatsKey(kind, provider), checked, masked, values, unchanged, disabled, failed)
+            val row = PrivacyStatsRow(PrivacyStatsKey(kind, provider), checked, masked, values, unchanged, disabled, failed)
+            if (!json.has("measured")) return row
+            val measured = json.counter("measured") ?: return row
+            val micros = json.counter("micros") ?: return row
+            val tokens = json.counter("tokens") ?: return row
+            val reused = json.counter("reused") ?: return row
+            val lookups = json.counter("lookups") ?: return row
+            val hits = json.counter("hits") ?: return row
+            val scans = if (json.has("scans")) json.counter("scans") ?: return row else 0L
+            val fallbacks = if (json.has("fallbacks")) json.counter("fallbacks") ?: return row else 0L
+            if (measured !in 1..checked || reused > tokens || hits > lookups || fallbacks > scans || scans > measured) return row
+            return row.copy(measured = measured, micros = micros, tokens = tokens, reused = reused,
+                lookups = lookups, hits = hits, scans = scans, fallbacks = fallbacks)
         }
 
         private fun JSONObject.counter(name: String): Long? = when (val value = opt(name)) {

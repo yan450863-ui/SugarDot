@@ -78,9 +78,13 @@ async function collect(adapter, model = 'privacy-test', provider = 'test') {
 function assertCounts(kind, providerId, { checked, maskedValues, failed = 0 }) {
   const shards = readdirSync(statsDirectory).filter(name => name.startsWith('counts-'))
   const rows = shards.flatMap(name => JSON.parse(readFileSync(join(statsDirectory, name), 'utf8')).rows)
-  assert.deepEqual(rows.filter(row => row.kind === kind && row.providerId === providerId), [{
-    kind, providerId, checked, maskedRequests: checked, maskedValues, unchanged: 0, disabled: 0, failed,
-  }])
+  const matches = rows.filter(row => row.kind === kind && row.providerId === providerId)
+  assert.equal(matches.length, 1)
+  const { micros, reused, ...counts } = matches[0]
+  assert.ok(Number.isSafeInteger(micros) && micros >= 0)
+  assert.ok(reused >= 0 && reused <= maskedValues)
+  assert.deepEqual(counts, { kind, providerId, checked, maskedRequests: checked, maskedValues,
+    unchanged: 0, disabled: 0, failed, measured: checked, tokens: maskedValues, lookups: 0, hits: 0 })
 }
 
 test('Chat adapter masks the request and restores split text and JSON tool arguments', async () => {
@@ -194,8 +198,8 @@ test('DeepSeek Messages adapter uses the protected boundary with its native tool
   try {
     const options = deepseek.resolveAdapterOptions({ baseURL: fixture.url + '/anthropic', models: [{ id: 'privacy-test' }] })
     const adapter = new deepseek.DeepSeekAdapter({ options: () => options, resolveAuth: async () => ({ headers: { 'x-api-key': secret } }), resolveUserId: () => 'privacy-test', resolveFiles: () => ({}), prepareExtensions: async () => ({ fields: {}, accept: async () => {} }) })
-    assertRestored(await collect(adapter, 'privacy-test', 'deepseek-account'))
-    assertCounts('model', 'deepseek-account', { checked: 1, maskedValues: 2 })
+    assertRestored(await collect(adapter, 'privacy-test', 'deepseek-fixture'))
+    assertCounts('model', 'deepseek-fixture', { checked: 1, maskedValues: 2 })
     assert.deepEqual(fixture.failures, [])
   } finally { await fixture.close() }
 })

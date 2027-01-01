@@ -87,6 +87,7 @@ func TestMobilePrivacyAppliesAtModelBoundary(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		bodies <- string(body)
 		w.Header().Set(privacyResult, "9999")
+		w.Header().Set(privacyDetails, "9999")
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, "data: {\"id\":\"c\",\"model\":\"sample\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
@@ -119,6 +120,14 @@ func TestMobilePrivacyAppliesAtModelBoundary(t *testing.T) {
 		}
 		if got := w.Result().Header.Get(privacyResult); got != report {
 			t.Fatalf("%s privacy result %q, want %q", path, got, report)
+		}
+		details := w.Result().Header.Get(privacyDetails)
+		if report == "" || report == "disabled" {
+			if details != "" {
+				t.Fatalf("unexpected metrics %q", details)
+			}
+		} else if fields := strings.Fields(details); len(fields) != 6 || fields[1] != report {
+			t.Fatalf("bad metrics %q for %s", details, report)
 		}
 		if expected == http.StatusOK && !strings.Contains(w.Body.String(), "ok") {
 			t.Fatal("missing stream content")
@@ -173,6 +182,7 @@ func TestMobilePrivacyNoReportCannotBeForged(t *testing.T) {
 	w := httptest.NewRecorder()
 	serveMobileModel(w, httptest.NewRequest("POST", "/v1/responses", nil), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header()["x-dsh-local-privacy"] = []string{"42"}
+		w.Header()["x-dsh-privacy-metrics"] = []string{"1 2 3 4 5 1"}
 		w.(http.Flusher).Flush()
 		io.WriteString(w, "data: [DONE]\n\n")
 	}))

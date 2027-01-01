@@ -20,6 +20,13 @@
     <string name="privacy_stats_unchanged">检查后未命中</string>
     <string name="privacy_stats_disabled">关闭脱敏时原样发送</string>
     <string name="privacy_stats_failed">失败或被阻止的请求</string>
+    <string name="privacy_stats_scan_complete">模型扫描完成率</string>
+    <string name="privacy_stats_fallback">模型降级率</string>
+    <string name="privacy_stats_reuse">占位词复用率</string>
+    <string name="privacy_stats_rule_hits">规则缓存命中率</string>
+    <string name="privacy_stats_average">平均脱敏耗时</string>
+    <string name="privacy_stats_ms">%1$.2f 毫秒</string>
+    <string name="privacy_stats_percent">%1$.1f%%</string>
     <string name="privacy_stats_count">%1$,d</string>
     <string name="privacy_stats_numbered_provider">%1$s（%2$d）</string>
     <string name="privacy_stats_total_values">替换的敏感值</string>

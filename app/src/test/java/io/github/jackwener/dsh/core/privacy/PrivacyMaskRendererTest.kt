@@ -19,6 +19,21 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PrivacyMaskRendererTest {
     @Test
+    fun wrappedFieldsUseSeparateBoxesAndKeepLabels() {
+        fun boxes(top: String, bottom: String, y: Int = 24): List<Rect> {
+            val lines = listOf(top, bottom).mapIndexed { i, text ->
+                OcrLine(text, 0, y * i, Rect(0, y * i, text.length * 10, y * i + 20))
+            }
+            return PrivacyMaskRenderer.areas(lines, listOf(emptyList(), emptyList()))
+        }
+        assertEquals(listOf(Rect(30, 0, 110, 20), Rect(0, 24, 40, 44)), boxes("电话：138 0013", "8000 备注"))
+        assertEquals(listOf(Rect(0, 24, 60, 44)), boxes("验证码：", "481293，勿转发"))
+        assertEquals(listOf(Rect(30, 0, 70, 20), Rect(0, 24, 110, 44)), boxes("邮箱：abc@", "example.org 备注"))
+        assertTrue(boxes("订单号：1380013", "8000").isEmpty())
+        assertTrue(boxes("电话：1380013", "8000", 100).isEmpty())
+    }
+
+    @Test
     fun fakePersonalDataMatchesOnDeviceRules() {
         val bounds = Rect(4, 4, 30, 12)
         val fakeLines = listOf(

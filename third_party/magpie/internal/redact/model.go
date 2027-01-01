@@ -32,7 +32,7 @@ type Model func(texts []string) [][]Found
 // ImageRanges supplements the model with the built-in text rules for OCR. The Android
 // renderer converts these byte offsets to UTF-16 before locating glyphs.
 func ImageRanges(text string, hits []Found, minimum float64) [][2]int {
-	spans := noIDs(text, ruleSpans(text, Options{Secrets: true, Personal: true}))
+	spans := noIDs(text, ruleSpans(text, Options{Secrets: true, Personal: true, MobileLevel: 3}))
 	ranges := make([][2]int, 0, len(spans)+len(hits))
 	for _, s := range spans {
 		ranges = append(ranges, [2]int{s.start, s.end})

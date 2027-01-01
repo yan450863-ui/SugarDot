@@ -130,10 +130,7 @@ class PrivacyRepository @Inject constructor(@ApplicationContext private val cont
             if (lines.isEmpty()) return bitmap
             val scan = io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).scanPrivateImageText(model, lines.map { it.text })
             if (scan.size != lines.size) throw IOException("Incomplete local privacy scan")
-            val areas = lines.flatMapIndexed { index, line ->
-                (scan[index] + ScreenOcr.sensitiveSpans(line.text)).distinct()
-                    .flatMap { line.redactionRects(it.first, it.last + 1) }
-            }
+            val areas = PrivacyMaskRenderer.areas(lines, scan)
             if (areas.isEmpty()) return bitmap
             return PrivacyMaskRenderer.render(bitmap, areas, config.imageMaskCellSize)
         }
@@ -239,6 +236,39 @@ class PrivacyRepository @Inject constructor(@ApplicationContext private val cont
 }
 
 internal object PrivacyMaskRenderer {
+    fun areas(lines: List<OcrLine>, scan: List<List<IntRange>>): List<Rect> {
+        val ranges = lines.mapIndexed { index, line ->
+            (scan[index] + ScreenOcr.sensitiveSpans(line.text)).toMutableList()
+        }
+        // Recheck nearby wrapped fields locally without a second model pass.
+        for (i in 0 until lines.lastIndex) {
+            val a = lines[i].bounds
+            val b = lines[i + 1].bounds
+            val height = maxOf(a.height(), b.height())
+            if (b.top - a.bottom !in -height / 4..height || b.left >= a.right || b.right <= a.left) continue
+            val top = lines[i].text
+            val bottom = lines[i + 1].text
+            if (bottom.firstOrNull()?.isDigit() != true && !top.endsWith('@') && !bottom.startsWith('@') &&
+                !('@' in top && top.endsWith('.'))) continue
+            val split = top.length
+            for (span in ScreenOcr.sensitiveSpans(top + bottom)) {
+                if (span.first > split || span.last < split) continue
+                if (span.first < split) ranges[i] += span.first until split
+                ranges[i + 1] += 0..(span.last - split)
+            }
+        }
+        return lines.flatMapIndexed { index, line ->
+            val merged = mutableListOf<IntRange>()
+            for (span in ranges[index].sortedBy { it.first }) {
+                val last = merged.lastOrNull()
+                if (last != null && span.first <= last.last) {
+                    merged[merged.lastIndex] = last.first..maxOf(last.last, span.last)
+                } else merged += span
+            }
+            merged.flatMap { line.redactionRects(it.first, it.last + 1) }
+        }
+    }
+
     fun render(source: Bitmap, areas: List<Rect>, cellSize: Int): Bitmap {
         require(cellSize in PrivacyRepository.IMAGE_MASK_CELL_SIZES)
         val output = source.copy(Bitmap.Config.ARGB_8888, true)

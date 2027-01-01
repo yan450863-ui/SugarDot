@@ -353,6 +353,7 @@ func sentSpans(what byte, s string, o Options, find func() []span) []span {
 		return find()
 	}
 	h := sha256.New()
+	fmt.Fprintf(h, "%d:", o.MobileLevel)
 	fmt.Fprintf(h, "%d\x00%q\x00%t\x00%t\x00", what, o.Route, o.Secrets, o.Personal)
 	if what == sentModel {
 		fmt.Fprintf(h, "%t\x00%t\x00%g\x00%q\x00", o.Model != nil, o.NamesByModel, o.MinScore, o.ModelGeneration)

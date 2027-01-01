@@ -60,6 +60,30 @@ func TestModelThreshold(t *testing.T) {
 	}
 }
 
+func TestMobileMetricsIncompleteScan(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		metrics := &redact.MobileMetrics{}
+		ctx := WithMobileMetrics(context.Background(), metrics)
+		scan := model(ctx, scored{}, 0.8, strict, 0, strict)
+		if len(scan([]string{"a b c"})) != 1 || !metrics.Model.Load() || metrics.Fallback.Load() {
+			t.Fatal("complete scan")
+		}
+		func() {
+			defer func() {
+				if (recover() != nil) != strict {
+					t.Fatal("incomplete scan policy", strict)
+				}
+			}()
+			if len(scan([]string{"a b c", "next"})) != 2 {
+				t.Fatal("missing rule fallback")
+			}
+		}()
+		if !metrics.Fallback.Load() {
+			t.Fatal("missing fallback signal")
+		}
+	}
+}
+
 func TestMobileProtectionLevels(t *testing.T) {
 	for _, test := range []struct {
 		level            int
@@ -218,7 +242,7 @@ func TestDefaultModelFailingIsTheRules(t *testing.T) {
 
 func TestStrictMobileModelFailureAndTimeoutHoldRequest(t *testing.T) {
 	for name, detector := range map[string]pii.Model{
-		"failed": fake{installed: true, fails: true},
+		"failed":    fake{installed: true, fails: true},
 		"timed out": slow{fake{installed: true}},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -453,6 +453,14 @@ private fun PrivacyStatisticsCard(row: PrivacyStatsRow, name: String) {
         PrivacyStatisticsLine(R.string.privacy_stats_unchanged, row.unchanged)
         PrivacyStatisticsLine(R.string.privacy_stats_disabled, row.disabled)
         PrivacyStatisticsLine(R.string.privacy_stats_failed, row.failed)
+        if (row.scans > 0) {
+            PrivacyRate(R.string.privacy_stats_scan_complete, row.scans - row.fallbacks, row.scans)
+            PrivacyRate(R.string.privacy_stats_fallback, row.fallbacks, row.scans)
+        }
+        if (row.tokens > 0) PrivacyRate(R.string.privacy_stats_reuse, row.reused, row.tokens)
+        if (row.lookups > 0) PrivacyRate(R.string.privacy_stats_rule_hits, row.hits, row.lookups)
+        if (row.measured > 0) PrivacyStatisticsLine(R.string.privacy_stats_average,
+            stringResource(R.string.privacy_stats_ms, row.micros / 1000.0 / row.measured))
     }
 }
 
@@ -468,12 +476,21 @@ private fun PrivacyStatMetric(label: Int, count: Long, modifier: Modifier = Modi
 
 @Composable
 private fun PrivacyStatisticsLine(label: Int, count: Long, primary: Boolean = false) {
+    PrivacyStatisticsLine(label, stringResource(R.string.privacy_stats_count, count), primary)
+}
+
+@Composable
+private fun PrivacyRate(label: Int, value: Long, total: Long) {
+    PrivacyStatisticsLine(label, stringResource(R.string.privacy_stats_percent, value * 100.0 / total))
+}
+
+@Composable
+private fun PrivacyStatisticsLine(label: Int, value: String, primary: Boolean = false) {
     val colors = Dsh.colors
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), Modifier.weight(1f), style = DshType.xs13, color = colors.labelSecondary)
-        Text(stringResource(R.string.privacy_stats_count, count),
-            style = if (primary) DshType.s14m else DshType.xs13m,
+        Text(value, style = if (primary) DshType.s14m else DshType.xs13m,
             color = if (primary) colors.actionInk else colors.labelPrimary)
     }
 }

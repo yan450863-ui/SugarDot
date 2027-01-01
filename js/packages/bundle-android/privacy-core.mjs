@@ -23,10 +23,24 @@ const builtinRules = [
   { kind: 'SECRET', expression: new RegExp(fieldStart + '(?:"((?:\\\\.|[^"\\\\\\r\\n])+)"|\'((?:\\\\.|[^\'\\\\\\r\\n])+)\')', 'gi'), group: [1, 2] },
   { kind: 'SECRET', expression: new RegExp(fieldStart + '([^\\s"\'`,;<>]+)', 'gi'), group: 1 },
 ]
+const labelSeparator = /["']?[ \t　]*(?:[:：=]|是|为)?[ \t　]*["']?/.source
+const code = /(?:验证码|校验码|动态码|短信码|一次性密码|\botp\b|\bverification[ _-]*code\b)/.source
+builtinRules.push({ kind: 'SECRET', group: 1, expression: new RegExp(code + labelSeparator + /(?:#\s*)?(\d{4,8}|\d{3}[ -]\d{3})(?!\w)/.source, 'gi') })
+
+const idLabel = /(?:订单号?|订单编号|编号|工单号?|运单号|流水号|快递单号|\b(?:order|user)[_ -]?id\b|\b(?:id|uid|order)\b)\s*(?:是|为|[:：=#])?\s*$/i
+const address = /([\p{Script=Han}A-Za-z0-9-]{2,48}(?:路|街|巷|弄|村|小区|大道)[\p{Script=Han}A-Za-z0-9-]{1,26}(?:号|栋|幢|楼|室|单元|层))/.source
+const person = /([\p{Script=Han}]{2,4})(?!\p{Script=Han})/.source
+const surname = /^(?:欧阳|司马|上官|诸葛|东方|皇甫|尉迟|公孙|慕容|令狐|司徒|夏侯|长孙|宇文|轩辕|端木|独孤|南宫|西门|钟离|呼延|申屠|闻人|澹台|拓跋|万俟|[王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖萧田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付傅方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤常温康施文牛樊葛邢安齐易乔伍庞颜倪庄聂章鲁岳翟殷詹申欧耿关兰焦俞左柳甘祝包宁尚符舒阮柯纪梅童凌毕单季裴霍涂成苗谷盛曲翁冉骆蓝路游辛靳管柴蒙鲍华喻祁蒲房滕屈饶解牟艾尤阳时穆农司卓古吉缪简车项连芦麦褚娄窦戚岑景党宫费卜冷晏席卫米柏宗瞿桂全佟应臧闵苟邬边卞姬师仇栾隋商刁沙荣巫寇桑郎甄丛仲虞敖巩佘池查麻苑迟邝])/
+const validName = value => surname.test(value) && !/^(?:[红橙黄绿蓝紫黑白灰褐棕粉赤]+|关键字|关键词|白名单|用户名|尚未设置)$/.test(value)
 const personalRules = [
   { kind: 'EMAIL', expression: /(?<![A-Za-z0-9.!#$%&'*+/=?^_`{|}~-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}(?![A-Za-z0-9.-])/g,
     valid: value => !/(?:@|\.)(?:example\.(?:com|org|net)|test|invalid|localhost)$/i.test(value) },
-  { kind: 'PHONE', expression: /(?<![\dA-Za-z])(?:\+86[ -]?)?1[3-9]\d{9}(?![\dA-Za-z])/g },
+  { kind: 'PHONE', expression: /(?<![\dA-Za-z])(?:\+86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?![\dA-Za-z])/g },
+  { kind: 'PERSON', level: 2, group: 1, expression: new RegExp('(?:姓名|联系人|收件人|收货人)' + labelSeparator + person, 'gu'), valid: validName },
+  { kind: 'ADDRESS', level: 2, group: 1, expression: new RegExp('(?:地址|住址|收货地)' + labelSeparator + address, 'gu') },
+  { kind: 'ACCOUNT', level: 2, group: 1, expression: new RegExp('(?:账号|帐号|账户|微信号|QQ号)' + labelSeparator + /([A-Za-z0-9][\w.-]{4,31})(?![\w.@-])/.source, 'g'), valid: value => /\d/.test(value) },
+  { kind: 'PERSON', level: 3, group: 1, expression: new RegExp(/(?:我叫|他叫|她叫|名叫|我的名字是)[ \t]*/.source + person, 'gu'), valid: validName },
+  { kind: 'ADDRESS', level: 3, group: 1, expression: new RegExp(/(?:住在|住址在|寄到|送到|家在)[ \t]*/.source + address, 'gu') },
   { kind: 'IDENTITY', expression: /(?<![\dA-Za-z])[1-9]\d{16}[\dXx](?![\dA-Za-z])/g, valid: validIdentity },
   { kind: 'CARD', expression: /(?<![\dA-Za-z])(?:\d[ -]?){12,18}\d(?![\dA-Za-z])/g, valid: validCard },
 ]
@@ -77,7 +91,7 @@ function meaningfulSecret(value) {
 
 function settings(options) {
   if (options === null || typeof options !== 'object') throw new PrivacyMaskError('Invalid privacy settings', 'PRIVACY_MASK_CONFIG')
-  const result = { enabled: true, secrets: true, personal: false, words: [], ...options }
+  const result = { enabled: true, secrets: true, personal: false, protectionLevel: 2, words: [], ...options }
   if (!Array.isArray(result.words) || result.words.length > 64 || result.words.some(word => typeof word !== 'string' || word.length < 2 || word.length > 256)) {
     throw new PrivacyMaskError('Invalid privacy words', 'PRIVACY_MASK_CONFIG')
   }
@@ -145,19 +159,23 @@ export function createVault(seed, limits = {}) {
         if (!knownAllowed(entry, options, value)) continue
         let position = part.text.indexOf(value)
         while (position !== -1) {
-          addSpan({ start: part.offset + position, end: part.offset + position + value.length, token: entry.token })
+          if (entry.kind !== 'PHONE' || !idLabel.test(part.text.slice(0, position))) {
+            addSpan({ start: part.offset + position, end: part.offset + position + value.length, token: entry.token })
+          }
           position = part.text.indexOf(value, position + value.length)
         }
       }
       if (knownOnly) continue
       const rules = [...options.secrets ? builtinRules : [], ...options.personal ? personalRules : []]
       for (const rule of rules) {
+        if (rule.level > options.protectionLevel) continue
         for (const match of part.text.matchAll(rule.expression)) {
           const groups = Array.isArray(rule.group) ? rule.group : [rule.group ?? 0]
           const group = groups.find(index => match[index] !== undefined)
           const value = match[group]
           if (!value || rule.valid && !rule.valid(value) || isPlaceholder(value) || rule.kind === 'SECRET' && !meaningfulSecret(value)) continue
           const local = match.index + (group === 0 ? 0 : match[0].lastIndexOf(value))
+          if (rule.kind === 'PHONE' && idLabel.test(part.text.slice(0, local))) continue
           addSpan({ start: part.offset + local, end: part.offset + local + value.length, value, kind: rule.kind, category: options.personal && personalRules.includes(rule) ? 'personal' : 'secrets' })
         }
       }
@@ -280,7 +298,9 @@ export function createVault(seed, limits = {}) {
     },
     maskJSONWithCount(value, options = {}) {
       const tally = { maskedValues: 0 }
-      return { masked: maskJSON(value, options, tally), maskedValues: tally.maskedValues }
+      const before = values.size
+      const masked = maskJSON(value, options, tally)
+      return { masked, maskedValues: tally.maskedValues, reused: tally.maskedValues - (values.size - before) }
     },
     restoreJSON(value) { return walkJSON(value, settings({}), true) },
     rememberSecret(value) { checkText(value); return put(value) },

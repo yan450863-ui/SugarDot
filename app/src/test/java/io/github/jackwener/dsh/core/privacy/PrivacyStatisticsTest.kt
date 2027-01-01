@@ -86,6 +86,21 @@ class PrivacyStatisticsTest {
             PrivacyStatistics.read(context).single())
     }
 
+    @Test
+    fun mergesMeasuredRequestsWithoutCountingLegacyOrInvalidSamples() {
+        val directory = directory()
+        val epoch = generation(directory)
+        fun sample() = row(checked = 1, masked = 1, values = 3).put("measured", 1).put("micros", 1420)
+            .put("tokens", 3).put("reused", 2).put("lookups", 2).put("hits", 1).put("scans", 1)
+        writeShard(directory, epoch, 1, sample())
+        writeShard(directory, epoch, 2, sample().put("fallbacks", 1))
+        writeShard(directory, epoch, 3, row(checked = 1, unchanged = 1))
+        writeShard(directory, epoch, 4, sample().put("hits", 3))
+        writeShard(directory, epoch, 5, sample().put("micros", Long.MAX_VALUE))
+        assertEquals(PrivacyStatsRow(PrivacyStatsKey(PrivacyDestination.Model, "magpie"),
+            5, 4, 12, 1, 0, 0, 2, 2840, 6, 4, 4, 2, 2, 1), PrivacyStatistics.read(context).single())
+    }
+
     private fun directory() = File(PrivacyStatistics.environment(context).getValue("DSH_PRIVACY_STATS_DIR"))
 
     private fun generation(directory: File) = File(directory, "epoch").readText()

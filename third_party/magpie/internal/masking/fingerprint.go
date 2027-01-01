@@ -1,6 +1,7 @@
 package masking
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,6 +22,12 @@ import (
 // pass finds nothing the first left, and costs the request another run of
 // the rules and of the local model (YeYaka88 on X). It starts no download.
 func Fingerprint(st settings.Settings) string {
+	return RequestFingerprint(context.Background(), st)
+}
+
+func RequestFingerprint(ctx context.Context, st settings.Settings) string {
+	st = RequestSettings(ctx, st)
+	p, _ := ctx.Value(mobilePrivacyKey{}).(mobilePrivacy)
 	if !Wanted(st) {
 		return ""
 	}
@@ -30,6 +37,7 @@ func Fingerprint(st settings.Settings) string {
 		Generation string  `json:"generation,omitempty"`
 	}
 	f := struct {
+		Level    int               `json:"mobileLevel,omitempty"`
 		Secrets  bool              `json:"secrets"`
 		Personal bool              `json:"personal"`
 		Kinds    map[string]bool   `json:"kinds,omitempty"`
@@ -42,11 +50,11 @@ func Fingerprint(st settings.Settings) string {
 		Shape    bool              `json:"shape,omitempty"`
 		Model    *modelPart        `json:"model,omitempty"`
 	}{
-		Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords,
+		Level: p.level, Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords,
 		AnyCase: st.RedactWordsAnyCase, Whole: st.RedactWordsWhole, Rules: st.RedactRules,
 		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape,
 	}
-	if (st.Redact || st.RedactPersonal) && ModelWanted(st) {
+	if (st.Redact || st.RedactPersonal) && (ModelWanted(st) || p.level == 3) {
 		// the model optionsCtx asks, without picked's download: one not
 		// on disk masks nothing yet, so it isn't part of it
 		if m := chosen(st); m.Installed() {
