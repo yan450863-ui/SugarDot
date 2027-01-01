@@ -495,3 +495,19 @@ func TestLegacyAutoVendor(t *testing.T) {
 		t.Fatal("legacy direct provider mistaken for a group")
 	}
 }
+
+func TestMobileKeyRateManagementOnly(t *testing.T) {
+	useFixtureStore(t)
+	core := gateway.New()
+	handler := surface(startup{Management: "manage", Model: "model"}, core.Handler(), http.HandlerFunc(core.MobileSearch))
+	for token, want := range map[string]int{"manage": 200, "model": 401} {
+		req := httptest.NewRequest("POST", "http://dsh-magpie.internal/android/key-rate", strings.NewReader(`{"id":"missing"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != want || (want == 200 && strings.TrimSpace(res.Body.String()) != "{}") {
+			t.Fatalf("unexpected key-rate response: %d %s", res.Code, res.Body.String())
+		}
+	}
+}

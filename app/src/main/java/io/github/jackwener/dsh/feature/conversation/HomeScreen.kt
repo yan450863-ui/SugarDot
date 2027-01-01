@@ -324,7 +324,10 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
             left = {
                 ProjectPicker(vm) { createProject, _, projectFeedback ->
                     val local = host == null
+                    val update by vm.updater.state.collectAsStateWithLifecycle()
+                    val newer = update.manifest?.let { it.versionCode > vm.updater.installedVersionCode } == true
                     SessionDrawer(
+                        onUpdate = if (newer && !vm.updater.localOnly) vm.updater::showPrompt else null,
                         sessions = if (webFeed != null) emptyList() else sessions, status = status, currentId = currentId,
                         tasks = if (local) visibleTasks else emptyList(),
                         layer = drawerLayer,
