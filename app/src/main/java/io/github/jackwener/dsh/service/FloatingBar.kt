@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -49,12 +51,19 @@ private fun StatusMark(label: Int) {
 @Composable
 private fun StatusLabel(label: Int) {
     AnimatedContent(label, label = "status") { value ->
-        val ink = when (value) {
-            R.string.float_question, R.string.float_approval, R.string.float_access, R.string.float_takeover -> Color(0xFFFFC26B)
-            R.string.float_fail -> Color(0xFFFF8989)
-            else -> Color.White
+        val kind = when (value) {
+            R.string.float_question, R.string.float_approval, R.string.float_access,
+            R.string.float_takeover, R.string.sidebar_paused -> DotKind.Warn
+            R.string.float_fail, R.string.float_error -> DotKind.Error
+            R.string.float_done, R.string.float_idle -> DotKind.Done
+            R.string.float_stop -> DotKind.Idle
+            else -> DotKind.Info
         }
-        Text(stringResource(value), color = ink, style = DshType.xs13m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(value), Modifier.weight(1f, fill = false), color = Color.White,
+                style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            StateDot(kind)
+        }
     }
 }
 
@@ -119,7 +128,8 @@ internal fun FloatingBar(
                 }, CircleShape, !draft.busy).padding(start = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusMark(label)
-                    Text(title, Modifier.weight(1f, fill = false), color = Color.White, style = DshType.s14m,
+                    Text(title, Modifier.weight(1f, fill = false).widthIn(max = 110.dp),
+                        color = Color.White, style = DshType.xs13m,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BarArrow(choosing)
                 }
@@ -150,12 +160,12 @@ internal fun FloatingBar(
                     }
                     return@CompositionLocalProvider
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     val image = draft.composer.images.firstOrNull()
                     IconBtn(R.drawable.sugar_screenshot, {
                         manager.clearFocus()
                         tools = !tools
-                    }, iconSize = 22.dp, tint = if (tools) NightSugar.selectionAccent else Color.White,
+                    }, iconSize = 19.dp, tint = if (tools) NightSugar.selectionAccent else Color.White,
                         enabled = !draft.busy, contentDescription = stringResource(R.string.screenshot))
                     if (image != null) {
                         Image(image.thumb.asImageBitmap(), stringResource(R.string.quick_draft_image_preview),
@@ -163,12 +173,22 @@ internal fun FloatingBar(
                         IconBtn(R.drawable.dsw_close_outline, { draft.removeImage(image) }, size = 32.dp, tint = Color.White,
                             enabled = !draft.busy, contentDescription = stringResource(R.string.remove_attachment))
                     }
-                    DInput(draft.composer.text, { draft.composer.text = it }, Modifier.weight(1f).focusRequester(focus),
-                        placeholder = stringResource(if (image == null) R.string.send_message else R.string.quick_draft_question),
-                        enabled = !draft.busy, trailing = {
-                            IconBtn(R.drawable.sugar_send_arrow, onSend, tint = Color.White, iconSize = 20.dp,
-                                enabled = canSend && !draft.busy && draft.composer.text.isNotBlank(),
-                                contentDescription = stringResource(R.string.quick_draft_send))
+                    val text = draft.composer.text
+                    BasicTextField(text, { draft.composer.text = it }, Modifier.weight(1f).focusRequester(focus),
+                        enabled = !draft.busy, singleLine = true, textStyle = DshType.xs13.copy(color = NightSugar.labelPrimary),
+                        cursorBrush = SolidColor(NightSugar.business), decorationBox = { inner ->
+                            Row(Modifier.background(NightSugar.bgModule, CircleShape).heightIn(min = 38.dp)
+                                .padding(start = 14.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                    if (text.isEmpty()) Text(
+                                        stringResource(if (image == null) R.string.send_message else R.string.quick_draft_question),
+                                        style = DshType.xs13, color = NightSugar.labelCaption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    inner()
+                                }
+                                IconBtn(R.drawable.sugar_send_arrow, onSend, size = 34.dp, iconSize = 17.dp, tint = Color.White,
+                                    enabled = canSend && !draft.busy && text.isNotBlank(),
+                                    contentDescription = stringResource(R.string.quick_draft_send))
+                            }
                         })
                 }
                 if (tools) ScreenDraftActions(onAsk = {
