@@ -4,73 +4,51 @@
 <p align="center">应用制作、APK 打包、安装与更新<br>增强视觉脱敏 · 内置搜索与多图源<br>多供应商接入 · 手机自动化 · 电脑互联</p>
 <p align="center"><a href="https://github.com/yan450863-ui/SugarDot/releases/latest"><strong>下载 Android 版</strong></a>　·　<a href="#安装">快速开始</a>　·　<a href="https://jian.sugardot.top/">官网</a></p>
 
-## 可视化交流｜图表、表单与画布
+## [可视化交流｜图表、表单与画布](docs/features/visual.md)
 
-**交互计算** · 趋势图 · 对比表 · 表单 · 思维导图
+[交互计算](docs/features/visual.md#交互计算) · [趋势图](docs/features/visual.md#趋势图) · [表单与导图](docs/features/visual.md#表单与导图)
 
 <p align="center"><img src="docs/demo420/camping-4.2.1.png" width="46%" alt="露营预算调到 6 人，合计 780 元"> <img src="docs/demo420/traffic-4.2.1.png" width="46%" alt="交通费折线图，12 月多花 140 元"></p>
 
-## 随身编程｜制作与打包 APK
+## [随身编程｜制作与打包 APK](docs/features/android.md)
+
+[手机开发环境](docs/features/android.md#手机开发环境) · [安卓应用构建](docs/features/android.md#安卓应用构建) · [覆盖安装](docs/features/android.md#覆盖安装)
 
 **制作 → 打包 APK → 安装 → 修改后覆盖安装**
 
-> 做个背单词的 App，点卡片看释义。下一版加个「只复习错词」。
+## [增强视觉脱敏](docs/features/privacy.md)
 
-- **手机开发环境**　Linux、Bash、Git、Python
-- **安卓应用构建**　Java、Kotlin、Gradle、Android SDK、APK 签名
+[图片与屏幕](docs/features/privacy.md#图片与屏幕) · [文本与通知](docs/features/privacy.md#文本与通知)
 
-## 增强视觉脱敏
+## [内置联网搜索与多图源](docs/features/search.md)
 
-- **图片与屏幕**　开启后，在本机识别并遮盖截图和照片中的敏感文字。
-- **文本与通知**　密钥、密码、个人信息、自定义脱敏词、验证码通知保护。
+[网页与新闻](docs/features/search.md#网页与新闻) · [图片搜索](docs/features/search.md#图片搜索)
 
-## 内置联网搜索与多图源
+## [多供应商模型接入](docs/features/models.md)
 
-- **网页与新闻**　搜索、阅读、跨站对比，保留来源链接。
-- **图片搜索**　多图源检索，对话内画廊预览。网页和图片搜索无需另配搜索密钥。
+[按用途选模型](docs/features/models.md#按用途选模型) · [多模型管理](docs/features/models.md#多模型管理)
 
-> 找三座周一开放的博物馆，列出预约入口，配上展厅照片。
+## [手机自动化与后台屏](docs/features/phone.md)
 
-## 多供应商模型接入
+[跨应用操作](docs/features/phone.md#跨应用操作) · [示范学习](docs/features/phone.md#示范学习) · [定时任务](docs/features/phone.md#定时任务) · [后台屏操作](docs/features/phone.md#后台屏操作)
 
-**DeepSeek 登录 · ChatGPT · 兼容 OpenAI 的 API · 自定义供应商**
+## [做一个能直接用的网页](docs/features/web.md)
 
-- **按用途选模型**　对话、识图、生图、视频生成和子代理可分别配置。纯文字模型也能借助识图模型读图。
-- **多模型管理**　多密钥管理、供应商优先级、自动切换或锁定首选。
-
-## 手机自动化与后台屏
-
-**跨应用操作 · 示范学习 · 定时任务 · 后台屏操作**
-
-> 看看这页咖啡豆，再往下翻一屏。按每 100 克的价格排个序，不要下单。
-
-| 规格 | 每 100 克 |
-| --- | ---: |
-| 500 克 | **17.80 元** |
-| 250 克 | 19.20 元 |
-
-## 做一个能直接用的网页
-
-> 做个记账网页，收入和支出分开统计，再用环形图显示钱花在哪儿了。
+[网页制作](docs/features/web.md#网页制作) · [记账演示](docs/features/web.md#记账演示)
 
 <p align="center"><img src="docs/demo420/ledger.gif" width="420" alt="糖点提问、DeepSeek 生成网页与浏览器记账演示"></p>
 
-## 子代理协作与持续任务
+## [子代理协作与持续任务](docs/features/agents.md)
 
-- **并行分工**　多个子代理分别查资料、核对数据、整理结果，独立显示进度。
-- **持续目标**　确认计划后逐项执行和核验，支持暂停、恢复与重新规划。
+[并行分工](docs/features/agents.md#并行分工) · [持续目标](docs/features/agents.md#持续目标)
 
-## 文件、录音与数据分析
+## [文件、录音与数据分析](docs/features/files.md)
 
-| 功能 | 可以做什么 |
-| --- | --- |
-| 文件预览 | 在工作区查看 PDF、PPTX 和 SVG |
-| 录音转写 | 本机转写中文录音，提取负责人、待办和截止日期 |
-| 账单分析 | 对比 CSV 账单，按类别统计支出、绘制趋势图 |
+[文件预览](docs/features/files.md#文件预览) · [录音转写](docs/features/files.md#录音转写) · [账单分析](docs/features/files.md#账单分析)
 
-## 电脑互联｜Codex 与 DSH NEXT
+## [电脑互联｜Codex 与 DSH NEXT](docs/features/remote.md)
 
-**扫码配对 · 接续电脑对话 · 手机上传文件 · 远程项目预览**
+[扫码配对](docs/features/remote.md#扫码配对) · [接续电脑对话](docs/features/remote.md#接续电脑对话) · [手机上传文件](docs/features/remote.md#手机上传文件) · [远程项目预览](docs/features/remote.md#远程项目预览)
 
 > 仅配对可信手机。已配对手机可将 Codex 对话切换到完全访问，执行命令和修改共享文件夹以外的文件。升级前请检查电脑上的配对设备，按需限制或移除。
 
