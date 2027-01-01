@@ -56,6 +56,8 @@ type vendor struct {
 	Name            string                               `json:"name"`
 	Icon            *string                              `json:"icon,omitempty"`
 	IconData        string                               `json:"iconData,omitempty"`
+	IconURL         string                               `json:"iconURL,omitempty"`
+	Abilities       map[string][]string                  `json:"abilities,omitempty"`
 	Headers         map[string]string                    `json:"headers,omitempty"`
 	Chat            string                               `json:"chat"`
 	Responses       string                               `json:"responses"`

@@ -92,20 +92,37 @@ internal fun ServiceLabeledInput(label: String, value: String, hint: String = la
 }
 
 @Composable
-internal fun ServiceIdentity(name: String, icon: String, amount: String?, checking: Boolean,
-                             enabled: Boolean, canEdit: Boolean, toggle: (Boolean) -> Unit) {
+internal fun ServiceIdentity(name: String, icon: String, enabled: Boolean, canEdit: Boolean,
+                             signedIn: Boolean? = null, connected: Boolean? = null, editIcon: (() -> Unit)? = null,
+                             toggle: (Boolean) -> Unit) {
     val label = name.ifBlank { stringResource(R.string.ms_detail) }
     val c = Dsh.colors
-    val edge = lerp(c.bgLayer1, serviceBlue, if (c.isDark) .32f else .16f)
-    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.bgLayer1, edge)), RoundedCornerShape(21.dp))
-        .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProviderMark(icon, label, 36.dp)
-            Text(label, Modifier.weight(1f), style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val status = when {
+        !enabled -> R.string.magpie_provider_stopped
+        signedIn == true -> R.string.deepseek_official_signed_in
+        signedIn == false -> R.string.ms_signed_out
+        connected == false -> R.string.ms_issues
+        connected == true -> R.string.conn_connected
+        else -> R.string.ms_enabled
+    }
+    ServiceCard(tinted = true) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(50.dp).then(if (editIcon == null) Modifier else Modifier.pressable(editIcon,
+                enabled = canEdit, onClickLabel = stringResource(R.string.svc_icon))), contentAlignment = Alignment.Center) {
+                ProviderMark(icon, label, 43.dp)
+                if (editIcon != null) DIcon(R.drawable.dsw_edit_outline, Modifier.align(Alignment.BottomEnd)
+                    .background(c.bgLayer1, CircleShape).padding(3.dp), size = 13.dp, tint = serviceBlue,
+                    contentDescription = stringResource(R.string.svc_icon))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(label, style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ServiceDot(when { !enabled || signedIn == false -> serviceMuted; connected == false -> c.error; else -> c.success })
+                    Text(stringResource(status), style = DshType.xxs12, color = serviceMuted)
+                }
+            }
             ServiceToggle(label, enabled, canEdit, toggle)
         }
-        Spacer(Modifier.height(10.dp))
-        Text(stringResource(R.string.svc_balance), style = DshType.xxs12, color = serviceMuted)
-        if (checking) Spinner(21.dp) else Text(amount ?: "?", style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

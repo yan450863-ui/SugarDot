@@ -1,5 +1,23 @@
 <resources>
-    <string name="svc_official">官方</string>
+    <string name="svc_official">官方账号</string>
+    <string name="svc_summary">%1$d 个模型，%2$d 个启用</string>
+    <string name="svc_multi">多选</string>
+    <string name="svc_picked">已选 %1$d</string>
+    <string name="svc_test">测试连接</string>
+    <string name="svc_free">免费</string>
+    <string name="svc_thinking">思考</string>
+    <string name="svc_filter">筛选</string>
+    <string name="svc_supported">支持%1$s</string>
+    <string name="svc_unsupported">不支持%1$s</string>
+    <string name="svc_follow_vendor">跟随供应商</string>
+    <string name="svc_icon">图标设置</string>
+    <string name="svc_icon_edit">修改图标</string>
+    <string name="svc_icon_url">网站图标地址</string>
+    <string name="svc_icon_upload">本地上传</string>
+    <string name="svc_icon_error">获取图标失败</string>
+    <string name="svc_icon_ok">图标已更新</string>
+    <string name="svc_updated">已更新 %1$d 个模型</string>
+    <string name="svc_chats">对话 %1$d</string>
     <string name="svc_third">第三方</string>
     <string name="svc_models">%1$d 个模型</string>
     <string name="svc_untested">未检测</string>

@@ -739,6 +739,8 @@ type Provider struct {
 	// A non-nil list makes Models an explicit selection, including for drawing.
 	ModelChoices      *[]string                   `json:"modelChoices,omitempty"`
 	MobileManual      []string                    `json:"mobileManual,omitempty"`
+	MobileIconURL     string                      `json:"mobileIconUrl,omitempty"`
+	MobileAbilities   map[string][]string         `json:"mobileAbilities,omitempty"`
 	MobileMissing     []string                    `json:"mobileMissing,omitempty"`
 	MobileModelLimits map[string]MobileModelLimit `json:"mobileModelLimits,omitempty"`
 	// NoModels is the user's Select none (#1818): with no Models picked,
@@ -1142,6 +1144,7 @@ func (p Provider) clone() Provider {
 	p.Models = slices.Clone(p.Models)
 	p.PickedFrom = slices.Clone(p.PickedFrom)
 	p.MobileManual = slices.Clone(p.MobileManual)
+	p.MobileAbilities = maps.Clone(p.MobileAbilities)
 	p.MobileMissing = slices.Clone(p.MobileMissing)
 	if p.ModelChoices != nil {
 		choices := slices.Clone(*p.ModelChoices)

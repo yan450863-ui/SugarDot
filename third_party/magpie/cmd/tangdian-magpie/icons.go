@@ -13,7 +13,7 @@ import (
 // Reuse Magpie's guarded fetcher, content validation and content-addressed cache.
 // The management socket serves image data, never arbitrary local file paths.
 func mobileProviderIcon(w http.ResponseWriter, r *http.Request) {
-	var in struct{ URL, Name, Data string }
+	var in struct{ URL, Name, Data, IconURL string }
 	if !decodeInputSize(w, r, &in, 2<<20) {
 		return
 	}
@@ -24,6 +24,13 @@ func mobileProviderIcon(w http.ResponseWriter, r *http.Request) {
 		data, err = base64.StdEncoding.DecodeString(in.Data)
 		if err == nil {
 			icon, err = provider.StoreIcon(data)
+		}
+	} else if in.IconURL != "" {
+		var failed string
+		icon, failed, err = provider.IconFromURL(r.Context(), in.IconURL, in.Name, in.URL)
+		if failed != "" {
+			http.Error(w, "icon unavailable", http.StatusBadRequest)
+			return
 		}
 	} else {
 		icon, err = provider.FaviconFor(r.Context(), in.URL, in.Name)
