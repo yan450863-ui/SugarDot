@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.core.ecosystem
 
 import io.github.jackwener.dsh.core.browser.BrowserFailure
 import java.util.UUID
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -48,6 +49,34 @@ internal class JianBrowserTask(initial: JianSpace?) {
     @Volatile var used = false
     private val lock = Mutex()
     @Volatile private var selected = initial
+    private var source: String? = null
+    private val approved = mutableSetOf<String>()
+    suspend fun authorize(space: JianSpace, origin: String, ask: suspend () -> Boolean) = lock.withLock {
+        checkActive()
+        if (!accepts(space)) deny()
+        if (origin !in approved) {
+            if (!ask()) deny()
+            checkActive()
+            approved.add(origin)
+        }
+    }
+
+    suspend fun resolve(request: String?, useDefault: suspend () -> Boolean): String = lock.withLock {
+        checkActive()
+        route(request, source == null && selected == null && request == null && useDefault())
+    }
+
+    @Synchronized fun route(request: String?, gecko: Boolean): String {
+        checkActive()
+        val backend = source ?: if (selected != null) "jian_browser" else request ?: if (gecko) "jian_browser" else "built_in"
+        if (request != null && request != backend) throw BrowserFailure("browser_source_changed", "本次任务不能切换浏览器。")
+        source = backend
+        return backend
+    }
+    fun deny(): Nothing {
+        finish()
+        throw BrowserFailure("user_declined", "未授权，已停止本次浏览。")
+    }
     @Volatile private var declined = false
     @Volatile private var ended = false
 
@@ -73,11 +102,13 @@ internal class JianBrowserTask(initial: JianSpace?) {
     fun accepts(space: JianSpace) = !ended && !declined && selected == space
 }
 
-internal fun validSpaceReceipt(space: JianSpace, modern: Boolean, returned: String?): Boolean =
-    if (modern) returned == space.wire else space == JianSpace.GENERAL && (returned == null || returned == space.wire)
-
-internal fun useSpaceBridge(space: JianSpace, supported: Boolean): Boolean {
-    if (!supported && space != JianSpace.GENERAL) throw BrowserFailure("jian_browser_update_required",
-        "当前简浏览器不支持专用 AI 空间，请更新简浏览器。未打开网页。")
-    return supported
+internal fun jianOrigin(raw: String): String {
+    val url = raw.toHttpUrlOrNull()
+    if (url == null || !url.isHttps || url.username.isNotEmpty() ||
+        !raw.startsWith("https://", true) || '\\' in raw || raw.any { it.isWhitespace() || it.isISOControl() } ||
+        '@' in raw.substring(8).takeWhile { it !in "/?#" })
+        throw BrowserFailure("invalid_url", "请使用不含账号信息的 HTTPS 网址。")
+    return url.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().dropLast(1)
 }
+
+internal fun validSpaceReceipt(space: JianSpace, returned: String?): Boolean = returned == space.wire

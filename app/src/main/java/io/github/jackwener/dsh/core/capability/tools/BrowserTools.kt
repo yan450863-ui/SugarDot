@@ -134,9 +134,13 @@ class BrowserTools @Inject constructor(
 
     private suspend fun jianOwner(call: CallContext) = sessions.get().browserTask(call.browserSession).owner
 
-    private fun source(args: JsonObject, call: CallContext): String {
-        val source = args.str("source") ?: "built_in"
-        if (source !in setOf("built_in", "jian_browser")) throw InvalidArgsException("source")
+    private suspend fun source(args: JsonObject, call: CallContext): String {
+        val requested = args.str("source") ?: "jian_browser".takeIf { args.bool("selectExistingTab") == true }
+        if (requested != null && requested !in setOf("built_in", "jian_browser")) throw InvalidArgsException("source")
+        val source = if (call.isLocalConversation) sessions.get().browserTask(call.browserSession).resolve(requested) {
+            jianBrowser.defaultGecko()
+        }
+            else requested ?: "built_in"
         if (source == "jian_browser" && !call.isLocalConversation) throw BrowserFailure("not_authorized", "Use Jian Browser from the local conversation that owns the task.")
         return source
     }
@@ -149,7 +153,7 @@ class BrowserTools @Inject constructor(
     override val tools = listOf(
         object : Tool("browser_open", ToolGroup.Browser, Risk.read, false,
             "Keep source throughout task. Jian uses user-selected space. Never choose or request a space. Existing tab only by explicit request. Stop on cancellation. Returns snapshot or pending. Offered files are unsaved.", {
-                string("source", "Browser backend, default built_in", enum = listOf("built_in", "jian_browser"))
+                string("source", "Omit for user default. Specify only when requested.", enum = listOf("built_in", "jian_browser"))
                 string("url", "Page URL; HTTPS is required for jian_browser")
                 bool("selectExistingTab", "Select an already open Jian Browser tab only when requested")
             }) {
@@ -161,15 +165,29 @@ class BrowserTools @Inject constructor(
                     val task = sessions.get().browserTask(call.browserSession)
                     val url = if (existing) null else args.reqStr("url")
                     task.checkActive()
-                    preparePeer(call, "cn.jianbrowser.smartcookielab")
+                    if (existing || args.str("source") != null || task.currentChoice() != null)
+                        preparePeer(call, "cn.jianbrowser.smartcookielab")
                     task.checkActive()
-                    val page = jianBrowser.automationOpen(task, url, existing,
-                        selectSpace = { call.waitFor("选择简浏览器空间") { sessions.get().chooseBrowserSpace(call.browserSession, task) } },
-                        choose = { chooseTab(call, it) })
+                    val page = try {
+                        jianBrowser.automationOpen(task, call.browserSession, url, existing,
+                            selectSpace = {
+                                if (jianBrowser.gecko.value) task.choose { io.github.jackwener.dsh.core.ecosystem.JianSpace.AI }
+                                else call.waitFor("选择简浏览器空间") { sessions.get().chooseBrowserSpace(call.browserSession, task) }
+                            },
+                            approve = { space, origin -> call.waitFor("授权网站") {
+                                sessions.get().pickJianOption(call.browserSession, origin,
+                                    listOf("允许本次读取", "取消"), "简浏览器 · " + space.label) == 0
+                            } }, choose = { chooseTab(call, it) })
+                    } catch (failure: BrowserFailure) {
+                        task.finish()
+                        runCatching { jianBrowser.revoke(task.owner) }
+                        throw failure
+                    }
                     return@result ToolResult.text(page.toString())
                 }
                 if (existing) throw InvalidArgsException("selectExistingTab requires jian_browser")
                 sessions.get().checkBrowserOpen(call.browserSession)
+                if (call.isLocalConversation) jianBrowser.showBuiltIn(call.browserSession, sessions.get().browserTask(call.browserSession))
                 ToolResult.text(browser.agentOpen(call.browserSession, args.reqStr("url")).toString())
             }
         },
@@ -318,7 +336,11 @@ class BrowserTools @Inject constructor(
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
                 val source = source(args, call)
-                if (source == "jian_browser") jianBrowser.revoke(jianOwner(call)) else browser.agentRelease(call.browserSession)
+                if (source == "jian_browser") {
+                    val task = sessions.get().browserTask(call.browserSession)
+                    task.finish()
+                    jianBrowser.revoke(task.owner)
+                } else browser.agentRelease(call.browserSession)
                 ToolResult.text(JSONObject().put("source", source).put("status", "released").toString())
             }
         },
@@ -427,6 +449,12 @@ class BrowserTools @Inject constructor(
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
                 val owner = call.browserSession
                 if (owner.isBlank()) throw BrowserFailure("browser_session_required", "Open a local conversation to show its AI browser.")
+                val preview = jianBrowser.previews.value[owner]
+                if (preview != null && !preview.builtIn) {
+                    if (preview.token == null) throw BrowserFailure("manual_browser_required", "请在简浏览器查看当前页面。")
+                    browser.requestPanel(owner)
+                    return@result ToolResult.text("Gecko task preview requested. This view is read-only.")
+                }
                 browser.requestPanel(owner)
                 ToolResult.text("AI browser popup requested. It appears when this conversation is open on the phone. Control changes only when the user taps Take over or Return control.")
             }

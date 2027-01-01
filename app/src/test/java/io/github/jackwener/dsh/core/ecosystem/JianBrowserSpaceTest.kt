@@ -88,18 +88,54 @@ class JianBrowserSpaceTest {
         assertFalse(task.specify(JianSpace.GENERAL))
     }
     @Test fun receiptMustConfirmRequestedSpace() {
-        assertFalse(validSpaceReceipt(JianSpace.AI, true, null))
-        assertFalse(validSpaceReceipt(JianSpace.AI, true, "general"))
-        assertTrue(validSpaceReceipt(JianSpace.AI, true, "ai"))
-        assertTrue(validSpaceReceipt(JianSpace.GENERAL, false, null))
-        assertFalse(validSpaceReceipt(JianSpace.GENERAL, false, "ai"))
+        assertFalse(validSpaceReceipt(JianSpace.AI, null))
+        assertFalse(validSpaceReceipt(JianSpace.AI, "general"))
+        assertTrue(validSpaceReceipt(JianSpace.AI, "ai"))
+        assertFalse(validSpaceReceipt(JianSpace.GENERAL, null))
+        assertTrue(validSpaceReceipt(JianSpace.GENERAL, "general"))
     }
-    @Test fun oldBridgeCannotSilentlyChooseGeneral() {
-        assertTrue(useSpaceBridge(JianSpace.GENERAL, true))
-        assertTrue(useSpaceBridge(JianSpace.AI, true))
-        assertFalse(useSpaceBridge(JianSpace.GENERAL, false))
-        assertEquals("jian_browser_update_required", assertThrows(BrowserFailure::class.java) {
-            useSpaceBridge(JianSpace.AI, false)
-        }.code)
+    @Test fun originIsCanonicalAndCredentialsAreNotForwarded() {
+        assertEquals("https://example.org", jianOrigin("https://EXAMPLE.ORG:443/a?q=1#b"))
+        assertEquals("https://example.org:8443", jianOrigin("https://example.org:8443/login"))
+        for (url in listOf("http://example.org", "https://name@example.org", "https://@example.org", "https://:@example.org", ""))
+            assertThrows(BrowserFailure::class.java) { jianOrigin(url) }
+    }
+    @Test fun consentIsScopedToOneTaskAndOrigin() = runBlocking {
+        val task = JianBrowserTask(null)
+        assertEquals("jian_browser", task.route(null, true))
+        val space = task.choose { JianSpace.AI }
+        var asks = 0
+        repeat(2) { task.authorize(space, "https://example.org") { asks++; true } }
+        assertEquals(1, asks)
+        val denied = runCatching { task.authorize(space, "https://other.org") { false } }.exceptionOrNull()
+        assertEquals("user_declined", (denied as BrowserFailure).code)
+        assertThrows(BrowserFailure::class.java) { task.route(null, true) }
+        val next = JianBrowserTask(space)
+        next.authorize(space, "https://example.org") { asks++; true }
+        assertEquals(2, asks)
+        assertEquals("built_in", JianBrowserTask(null).route("built_in", true))
+        assertEquals("jian_browser", JianBrowserTask(null).route("jian_browser", false))
+    }
+    @Test fun onlyNewOrdinaryTasksUseAvailability() = runBlocking {
+        val offline = JianBrowserTask(null)
+        assertEquals("built_in", offline.resolve(null) { false })
+        assertEquals("built_in", offline.resolve(null) { error("already selected") })
+        val connected = JianBrowserTask(null)
+        assertEquals("jian_browser", connected.resolve(null) { true })
+        assertEquals("jian_browser", connected.resolve(null) { error("no switch during login") })
+        assertEquals("jian_browser", JianBrowserTask(null).resolve("jian_browser") { error("explicit") })
+        for (space in JianSpace.entries) {
+            assertEquals("jian_browser", JianBrowserTask(space).resolve(null) { error("explicit space") })
+        }
+    }
+    @Test fun taskKeepsSourceAndStopsAfterDenial() {
+        val task = JianBrowserTask(null)
+        assertEquals("jian_browser", task.route(null, true))
+        assertEquals("jian_browser", task.route(null, false))
+        assertThrows(BrowserFailure::class.java) { task.route("built_in", false) }
+        assertThrows(BrowserFailure::class.java) { task.deny() }
+        assertThrows(BrowserFailure::class.java) { task.route(null, true) }
+        assertEquals("built_in", JianBrowserTask(null).route(null, false))
+        assertEquals("jian_browser", JianBrowserTask(JianSpace.GENERAL).route(null, false))
     }
 }

@@ -102,11 +102,13 @@ internal class BrowserAttachmentApproval(
 class BrowserController private constructor(
     private val context: Context,
     private val workspaces: WorkspaceRepository,
+    internal val jian: io.github.jackwener.dsh.core.ecosystem.JianBrowserClient,
     private val replyViewer: Boolean,
 ) {
-    @Inject constructor(@ApplicationContext context: Context, workspaces: WorkspaceRepository) : this(context, workspaces, false)
+    @Inject constructor(@ApplicationContext context: Context, workspaces: WorkspaceRepository,
+        jian: io.github.jackwener.dsh.core.ecosystem.JianBrowserClient) : this(context, workspaces, jian, false)
 
-    internal val replyLinks: BrowserController by lazy { BrowserController(context, workspaces, true) }
+    internal val replyLinks: BrowserController by lazy { BrowserController(context, workspaces, jian, true) }
     private val pendingPanels = MutableStateFlow<Set<String>>(emptySet())
     internal val panelRequests = pendingPanels.asStateFlow()
 

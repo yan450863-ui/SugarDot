@@ -264,6 +264,23 @@ private fun BrowserPrivacySection(viewModel: PrivacySettingsViewModel) {
     val error by viewModel.browserError.collectAsStateWithLifecycle()
     var browserDataOpen by rememberSaveable { mutableStateOf(false) }
     SettingsCard(Modifier.padding(top = 8.dp)) {
+        val client = browser.jian
+        val linked by client.linked.collectAsStateWithLifecycle()
+        val gecko by client.gecko.collectAsStateWithLifecycle()
+        val feedback = rememberFeedback()
+        var available by androidx.compose.runtime.remember(linked) { mutableStateOf(false) }
+        androidx.lifecycle.compose.LifecycleResumeEffect(linked) {
+            val check = viewModel.viewModelScope.launch { available = linked && client.supportsView() }
+            onPauseOrDispose { check.cancel() }
+        }
+        val choices = listOf(stringResource(R.string.browser_light), stringResource(R.string.browser_gecko))
+        SettingsRow(stringResource(R.string.browser_engine), stacked = true, divider = false) {
+            ChoiceStrip(choices, if (gecko) 1 else 0, Modifier.fillMaxWidth(), enabled = { it == 0 || available }, onSelect = { index ->
+                client.setGecko(index == 1)
+                feedback.show(choices[index])
+            })
+        }
+        HDivider(Modifier.padding(start = 18.dp))
         PrivacySwitchRow(stringResource(R.string.privacy_browser_sharing),
             stringResource(if (shared) R.string.privacy_browser_shared else R.string.privacy_browser_separate),
             shared, !saving, viewModel::setBrowserSharing)
