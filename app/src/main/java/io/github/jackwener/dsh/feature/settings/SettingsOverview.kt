@@ -40,8 +40,13 @@ import io.github.jackwener.dsh.core.remote.RemoteState
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.feature.conversation.rememberHomeMotion
 import io.github.jackwener.dsh.feature.runtime.LinuxSetupViewModel
-import io.github.jackwener.dsh.nav.Route
-import io.github.jackwener.dsh.nav.SectionRoute
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -53,11 +58,13 @@ private val ease = CubicBezierEasing(.2f, .85f, .3f, 1f)
 @Composable
 internal fun HeaderSearch(open: Boolean, query: String, hint: Int, motion: Boolean, close: () -> Unit, change: (String) -> Unit) {
     val requester = remember { FocusRequester() }
-    AnimatedVisibility(open,
+    val keyboard = LocalSoftwareKeyboardController.current
+    val visible = remember { MutableTransitionState(false) }.apply { targetState = open }
+    AnimatedVisibility(visible,
         enter = expandHorizontally(tween(if (motion) 310 else 0, easing = ease), expandFrom = Alignment.End) + fadeIn(tween(if (motion) 180 else 0)),
         exit = shrinkHorizontally(tween(if (motion) 150 else 0), shrinkTowards = Alignment.End) + fadeOut(tween(if (motion) 120 else 0))) {
         SettingsSearch(query, Modifier.focusRequester(requester), close, hint, change)
-        LaunchedEffect(open) { if (open) requester.requestFocus() }
+        LaunchedEffect(open) { if (open) { requester.requestFocus(); keyboard?.show() } }
     }
 }
 
@@ -76,36 +83,19 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
     CompositionLocalProvider(LocalOverview provides true, LocalMotion provides motion, LocalSugarSettings provides true,
         LocalDshColors provides c) {
         MaterialTheme(colorScheme = schemeOf(c)) {
-            val collapse = with(LocalDensity.current) { 52.dp.toPx() }
-            val compact by remember(collapse) { derivedStateOf { scroll.value >= collapse } }
             val overscroll = rememberMochiOverscrollEffect()
             Column(Modifier.fillMaxSize().background(c.bgBase).background(Brush.verticalGradient(
                 0f to c.kindMessages.copy(if (c.isDark) .055f else .11f), .38f to Color.Transparent))
                 .statusBarsPadding().imePadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val surface by animateFloatAsState(if (compact || searching) 1f else 0f,
-                    tween(if (motion) 170 else 0), label = "overviewBar")
-                Row(Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                    .heightIn(min = 60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OverviewButton(R.drawable.dsw_chevron_left_outline, R.string.back) { if (searching) close() else back() }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        if (!searching) {
-                            if (compact) Text(stringResource(R.string.settings), Modifier.fillMaxWidth().padding(end = 48.dp)
-                                .graphicsLayer { alpha = surface }, color = c.labelPrimary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            OverviewButton(R.drawable.sugar_line_search, R.string.settings_search_hint) { searching = true }
-                        }
-                        HeaderSearch(searching, query, R.string.settings_search_hint, motion, ::close) { query = it.take(160) }
-                    }
+                SettingsTitle(stringResource(R.string.settings), back, scroll, depth = 1,
+                    search = if (searching) ({
+                        HeaderSearch(true, query, R.string.settings_search_hint, motion, ::close) { query = it.take(160) }
+                    }) else null) {
+                    TitleSearchButton(R.string.settings_search_hint) { searching = true }
                 }
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)
                     .verticalScroll(if (query.isBlank()) scroll else results, overscrollEffect = if (motion) overscroll else null)
                     .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)) {
-                    if (query.isBlank()) Text(stringResource(R.string.settings), Modifier.padding(start = 4.dp, bottom = 14.dp)
-                        .graphicsLayer {
-                            val progress = (scroll.value / collapse).coerceAtMost(1f)
-                            alpha = 1f - progress
-                            if (motion) { scaleX = 1f - .16f * progress; scaleY = scaleX; transformOrigin = TransformOrigin(0f, .5f) }
-                        }, color = c.labelPrimary, style = DshType.xl24.copy(fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold))
                     content(query)
                 }
             }
@@ -122,11 +112,75 @@ private fun Modifier.homeClick(scale: Float, label: String? = null, onClick: () 
         .then(if (motion) Modifier.mochiPressDeform(scale) else Modifier)
 }
 
+internal val LocalSettingsDepth = compositionLocalOf { 2 }
+
 @Composable
-private fun OverviewButton(icon: Int, label: Int, click: () -> Unit) {
-    Box(Modifier.size(48.dp).homeClick(.9f, onClick = click),
-        contentAlignment = Alignment.Center) {
-        DIcon(icon, size = 22.dp, tint = Dsh.colors.labelPrimary, contentDescription = stringResource(label))
+internal fun SettingsTitle(title: String, back: () -> Unit, scroll: ScrollState,
+    depth: Int = LocalSettingsDepth.current, search: (@Composable () -> Unit)? = null,
+    actions: @Composable () -> Unit) {
+    val c = Dsh.colors
+    val motion = rememberHomeMotion()
+    Box(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp), contentAlignment = Alignment.CenterEnd) {
+        if (search != null) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterEnd) { search() }
+        } else {
+            var actionWidth by remember { mutableIntStateOf(0) }
+            val start = 36.dp + 2.5.dp * (depth - 1)
+            Box(Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) {
+                TitleButton(R.string.back, back, arrow = true) {
+                    Row(horizontalArrangement = Arrangement.spacedBy((-19).dp)) {
+                        repeat(depth) { DIcon(R.drawable.dsw_chevron_left_outline, size = 24.dp, tint = c.labelSecondary) }
+                    }
+                }
+            }
+            Text(title, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = DshType.xl24.copy(fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold),
+                modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
+                    val width = constraints.maxWidth
+                    val left = start.roundToPx()
+                    val right = width - actionWidth - 8.dp.roundToPx()
+                    val text = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (right - left).coerceAtLeast(0)))
+                    layout(width, text.height) {
+                        val t = (scroll.value / 92.dp.toPx()).coerceIn(0f, 1f)
+                        val fraction = if (motion) t*t*(3-2*t) else if (t > .5f) 1f else 0f
+                        val scale = 1f - (10f / 32f) * fraction
+                        val centered = ((width - text.width * scale) / 2).coerceAtMost(right - text.width * scale).coerceAtLeast(left.toFloat())
+                        text.placeRelativeWithLayer(left, 0) {
+                            transformOrigin = TransformOrigin(0f, .5f)
+                            translationX = (centered - left) * fraction
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    }
+                })
+            Row(Modifier.padding(end = 6.dp).onSizeChanged { actionWidth = it.width },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
+        }
+    }
+}
+
+@Composable
+internal fun TitleSearchButton(label: Int, click: () -> Unit) {
+    TitleButton(label, click) { DIcon(R.drawable.sugar_line_search, size = 25.dp, tint = Dsh.colors.labelPrimary) }
+}
+
+@Composable
+private fun TitleButton(label: Int, click: () -> Unit, arrow: Boolean = false, content: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
+    val motion = rememberHomeMotion()
+    val amount by animateFloatAsState(if (pressed) 1f else 0f,
+        if (!motion) snap() else if (pressed) tween(65, easing = ease) else spring(.62f, 540f), label = "settingsPress")
+    val description = stringResource(label)
+    Box(Modifier.size(48.dp).semantics { contentDescription = description }
+        .then(if (focused) Modifier.border(2.dp, Dsh.colors.info, CircleShape) else Modifier)
+        .clickable(source, indication = null, role = Role.Button, onClick = click), contentAlignment = Alignment.Center) {
+        Box(Modifier.graphicsLayer {
+            alpha = 1f - .28f * amount.coerceIn(0f, 1f)
+            if (motion && arrow) translationX = -3.dp.toPx() * amount
+            if (motion && !arrow) { scaleX = 1f - .12f * amount; scaleY = scaleX }
+        }) { content() }
     }
 }
 
@@ -161,7 +215,7 @@ internal fun installationSummary(): Installation {
 }
 
 @Composable
-internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Route) -> Unit) {
+internal fun RuntimeCard(home: HomeViewModel, installed: Installation, vm: SettingsViewModel) {
     val remote by home.remote.collectAsStateWithLifecycle()
     val engine by home.engineState.collectAsStateWithLifecycle()
     val model by home.model.collectAsStateWithLifecycle()
@@ -178,7 +232,7 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Ro
             is EngineState.Failed -> R.string.overview_error
         }
     }
-    val hostLabel = if (remote == null) stringResource(R.string.remote_this_phone) else host?.displayName.orEmpty().ifBlank { stringResource(R.string.overview_unknown) }
+    val hostLabel = if (remote == null) stringResource(R.string.remote_this_phone) + " · " + android.os.Build.MODEL else host?.displayName.orEmpty().ifBlank { stringResource(R.string.overview_unknown) }
     val modelName = if (remote != null) host?.model.orEmpty() else model.choice.let { it.provider?.modelNames?.get(it.model) ?: it.model }
     val env = when {
         remote != null -> stringResource(R.string.set_remote)
@@ -187,36 +241,152 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Ro
         else -> stringResource(installed.message ?: R.string.overview_unknown)
     }
     val displayModel = if (modelName == io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL) "—" else modelName
-    RuntimePanel(hostLabel, status, displayModel.ifBlank { stringResource(R.string.overview_unknown) }, env, remote != null, open)
+    var panel by remember { mutableStateOf<RuntimePanelKind?>(null) }
+    RuntimePanel(hostLabel, status, displayModel.ifBlank { stringResource(R.string.overview_unknown) }, env, remote != null) { panel = it }
+    panel?.let { kind ->
+        RuntimeDetails(kind, home, vm, hostLabel, status, env, installed, remote, model) { panel = null }
+    }
+}
+
+internal enum class RuntimePanelKind { Device, State, Model, Environment }
+
+@Composable
+private fun RuntimeDetails(kind: RuntimePanelKind, home: HomeViewModel, vm: SettingsViewModel,
+    device: String, status: Int, env: String, installed: Installation,
+    remote: io.github.jackwener.dsh.feature.conversation.RemoteView?,
+    model: io.github.jackwener.dsh.core.session.ResolvedModel, close: () -> Unit) {
+    val c = Dsh.colors
+    val choice = model.choice
+    val local = remote == null
+    val available = local && choice.model != io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL
+    val title = when (kind) {
+        RuntimePanelKind.Device -> stringResource(R.string.runtime_devices)
+        RuntimePanelKind.State -> stringResource(if (local) R.string.runtime_state else R.string.runtime_connection)
+        RuntimePanelKind.Model -> if (available) choice.model else remote?.host?.model ?: stringResource(R.string.overview_model)
+        RuntimePanelKind.Environment -> stringResource(R.string.overview_env)
+    }
+    DDialogFrame(close) {
+        Row(Modifier.padding(start = 20.dp, top = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), color = c.labelPrimary, style = DshType.base16m.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold))
+            IconBtn(R.drawable.dsw_close_outline, close, contentDescription = stringResource(R.string.close), size = 48.dp, iconSize = 20.dp)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)) {
+            when (kind) {
+                RuntimePanelKind.Device -> {
+                    val hosts by home.hosts.collectAsStateWithLifecycle()
+                    val options = listOf(null to stringResource(R.string.remote_this_phone)) + hosts.filter { it.workspaceHost }.map { it.id to it.displayName }
+                    options.forEach { (id, name) ->
+                        val selected = id == remote?.hostId
+                        SettingsRow(name, divider = false, onClick = {
+                            if (!selected) home.setWorkspace(id)
+                            close()
+                        }) { if (selected) DIcon(R.drawable.dsw_check_outline, size = 20.dp, tint = c.info) }
+                    }
+                }
+                RuntimePanelKind.Model -> {
+                    val settings by vm.settings.collectAsStateWithLifecycle()
+                    val provider = if (available) choice.provider?.name ?: "DeepSeek" else remote?.host?.provider ?: "—"
+                    RuntimeValue(R.string.prov_title, provider)
+                    RuntimeValue(R.string.provider_unified_context, if (available) Fmt.tokens(choice.contextWindow) + " tokens" else "—")
+                    val tools = when {
+                        !available -> null
+                        choice.isDeepSeek || choice.provider?.verified?.contains(choice.model) == true -> true
+                        else -> null
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                        RuntimeCapability(R.drawable.sugar_runtime_image, R.string.ms_vision, if (available) choice.acceptsImages else null)
+                        RuntimeCapability(R.drawable.sugar_runtime_tool, R.string.desktop_tools, tools)
+                        RuntimeCapability(R.drawable.sugar_runtime_think, R.string.think, if (available) choice.isDeepSeek || model.reasoning(settings.reasoningCatalog) != null else null)
+                    }
+                }
+                RuntimePanelKind.Environment -> {
+                    RuntimeValue(R.string.runtime_device, device)
+                    if (local) {
+                        RuntimeValue(R.string.skin_system, "Android " + android.os.Build.VERSION.RELEASE)
+                        RuntimeValue(R.string.runtime_arch, android.os.Build.SUPPORTED_ABIS.first())
+                        RuntimeValue(R.string.overview_env, env)
+                        if (installed.linux) RuntimeValue(R.string.overview_kit, stringResource(installed.message ?: if (installed.kit) R.string.module_installed else R.string.overview_none))
+                    } else RuntimeValue(R.string.runtime_connection, stringResource(status))
+                }
+                RuntimePanelKind.State -> {
+                    RuntimeValue(R.string.runtime_device, device)
+                    RuntimeValue(if (local) R.string.runtime_engine else R.string.adb_connect, stringResource(status))
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when {
+                            status == R.string.overview_starting -> Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) { Spinner(20.dp, c.info) }
+                            remote != null -> {
+                                val connected = remote.state is RemoteState.Connected
+                                DButton(stringResource(if (connected) R.string.remote_disconnect else R.string.pc_reconnect), {
+                                    if (connected) home.disconnectRemote(remote.hostId) else home.connectRemote(remote.hostId)
+                                    close()
+                                }, Modifier.weight(1f), if (connected) BtnVariant.Danger else BtnVariant.Primary)
+                            }
+                            status == R.string.engine_ready -> {
+                                DButton(stringResource(R.string.restart_engine), { vm.restartEngine(); close() }, Modifier.weight(1f), BtnVariant.Outline)
+                                DButton(stringResource(R.string.stop), { vm.stopEngine(); close() }, Modifier.weight(1f), BtnVariant.Danger)
+                            }
+                            else -> DButton(stringResource(R.string.runtime_start), { vm.startEngine(); close() }, Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env: String, remote: Boolean, open: (Route) -> Unit) {
+private fun RuntimeValue(label: Int, value: String) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(label), color = Dsh.colors.labelSecondary, style = DshType.s14)
+        Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, color = Dsh.colors.labelPrimary, style = DshType.base16m)
+    }
+    HDivider(Modifier.padding(horizontal = 14.dp))
+}
+
+@Composable
+private fun RuntimeCapability(icon: Int, name: Int, supported: Boolean?) {
+    val feedback = LocalFeedback.current
+    val tint = if (supported == true) Dsh.colors.info else Dsh.colors.labelSecondary
+    val label = stringResource(when (supported) { true -> R.string.runtime_yes; false -> R.string.runtime_no; null -> R.string.runtime_unknown }, stringResource(name))
+    Box(Modifier.size(48.dp).background(tint.copy(.08f), Radius.lg), contentAlignment = Alignment.Center) {
+        IconBtn(icon, { feedback?.show(label) }, contentDescription = label, size = 48.dp, iconSize = 22.dp, tint = tint, shape = Radius.lg)
+        if (supported == false) Canvas(Modifier.size(22.dp)) {
+            drawLine(tint, androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, size.height), 2.dp.toPx())
+        }
+    }
+}
+
+@Composable
+internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env: String, remote: Boolean, open: (RuntimePanelKind) -> Unit) {
     val c = Dsh.colors
     val ready = status == R.string.engine_ready || status == R.string.overview_connected
     val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
         status == R.string.overview_starting -> c.info; else -> c.labelSecondary }
-    val engineTitle = stringResource(R.string.engine)
+    val engineTitle = stringResource(if (remote) R.string.runtime_connection else R.string.runtime_state)
     val sky = Color(0xFF299DD8)
     Column(Modifier.fillMaxWidth().shadow(2.dp, homeShape, ambientColor = sky.copy(.13f), spotColor = sky.copy(.1f))
         .clip(homeShape).crystalSurface(c, sky, startTone = Color(0xFF72D9E9))
         .border(1.dp, sky.copy(.28f), homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(SectionRoute(SettingsSection.Remote)) },
+            Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(RuntimePanelKind.Device) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(48.dp))
                 Column(Modifier.weight(1f)) {
                     Text("SugarDot", style = DshType.base16m.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold), color = c.labelPrimary)
-                    Text(hostLabel, style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(hostLabel, Modifier.weight(1f, fill = false), style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        DIcon(R.drawable.dsw_chevron_right_outline, tint = c.labelSecondary)
+                    }
                 }
             }
             Box(Modifier.heightIn(min = 48.dp).widthIn(max = 138.dp).homeClick(.94f, engineTitle) {
-                open(if (remote) SectionRoute(SettingsSection.Remote) else SectionRoute(SettingsSection.About, target = engineTitle, panel = engineTitle))
+                open(RuntimePanelKind.State)
             }, contentAlignment = Alignment.Center) {
                 Row(Modifier.background(tone.copy(.12f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     when {
-                        ready -> DIcon(R.drawable.dsw_check_outline, size = 17.dp, tint = c.positiveInk)
+                        ready -> Box(Modifier.size(13.dp).background(tone.copy(.18f), CircleShape).padding(3.dp).background(c.positiveInk, CircleShape))
                         status == R.string.overview_starting -> Spinner(14.dp, tone)
                         status == R.string.overview_error -> DIcon(R.drawable.dsw_warning_triangle_outline, size = 16.dp, tint = tone)
                         else -> StateDot(DotKind.Idle)
@@ -228,10 +398,11 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
         HDivider(Modifier.padding(vertical = 9.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             RuntimeMetric(Modifier.weight(1.15f), R.string.overview_model, modelName) {
-                open(SectionRoute(if (remote) SettingsSection.Remote else SettingsSection.Model))
+                open(RuntimePanelKind.Model)
             }
+            Spacer(Modifier.padding(horizontal = 9.dp).size(1.dp, 40.dp).background(c.borderL2))
             RuntimeMetric(Modifier.weight(1f), R.string.overview_env, env) {
-                if (remote) open(SectionRoute(SettingsSection.Remote)) else LinuxExtension.requestManage()
+                open(RuntimePanelKind.Environment)
             }
         }
     }
@@ -242,7 +413,10 @@ private fun RuntimeMetric(modifier: Modifier, label: Int, value: String, open: (
     Column(modifier.heightIn(min = 48.dp).homeClick(.96f, onClick = open).padding(horizontal = 4.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
         Text(stringResource(label), color = Dsh.colors.labelSecondary, style = DshType.xxs12)
-        Text(value, color = Dsh.colors.labelPrimary, style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(value, Modifier.weight(1f), color = Dsh.colors.labelPrimary, style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
+        }
     }
 }
 

@@ -1138,10 +1138,12 @@ class SessionStore @Inject constructor(
 
     private suspend fun stopEngine() = stopRuntime(engine)
 
-    private suspend fun stopRuntime(target: SdkEngine) {
+    suspend fun stopManually() = stopRuntime(engine, engine::stopManually)
+
+    private suspend fun stopRuntime(target: SdkEngine, stop: suspend () -> Unit = target::stop) {
         val running = states.values.map { it.value }.filter { it.running && it.hostId == target.hostId }.toList()
         stopping = true
-        try { target.stop() } finally { stopping = false }
+        try { stop() } finally { stopping = false }
         cancelPending(target.hostId)
         running.forEach { live ->
             val id = live.sessionId
