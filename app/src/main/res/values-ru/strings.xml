@@ -7,7 +7,7 @@
     <string name="a11y_description">Разреши SugarDot читать содержимое экрана, когда ты запускаешь задачу, и нажимать, вводить текст и свайпать за тебя. Данные отправляются только твоей настроенной модели в рамках запущенной тобой задачи и никуда не собираются и не передаются.</string>
     <string name="engine_running">Движок агента работает</string>
     <string name="monitor_running">Жду условий запуска автоматизаций</string>
-    <string name="ball_running">Плавающий шар включён</string>
+    <string name="ball_running">Панель включена</string>
     <string name="ball_working">Агент работает</string>
     <string name="ball_needs_you">Есть сессия, требующая твоего участия</string>
     <string name="ball_screen_needs_a11y">Чтобы отправить текущий экран, включи службу специальных возможностей SugarDot</string>
@@ -445,10 +445,10 @@
     <string name="busy_queue">В очередь</string>
     <string name="busy_steer">Вклиниться и отправить</string>
     <string name="set_entry_points">Способы вызова</string>
-    <string name="floating_ball">Плавающий шар</string>
-    <string name="floating_ball_desc">Касание открывает SugarDot, двойное касание — быструю панель.</string>
-    <string name="ball_status_setting">Показывать статус во время работы</string>
-    <string name="ball_status_setting_desc">Рядом с плавающим шаром видно, что делает агент; когда он управляет твоим экраном, край экрана подсвечивается</string>
+    <string name="floating_ball">Плавающая панель</string>
+    <string name="floating_ball_desc">Нажмите для открытия</string>
+    <string name="ball_status_setting">Статус и рамка</string>
+    <string name="ball_status_setting_desc">Показывать статус во время работы</string>
     <string name="default_assistant">Сделать помощником по умолчанию</string>
     <string name="default_assistant_desc">Открывай помощника кнопкой питания или жестом. Включи службу специальных возможностей для чтения текущей страницы</string>
     <string name="key_connected">Подключено</string>

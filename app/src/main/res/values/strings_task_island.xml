@@ -1,6 +1,19 @@
 <resources>
-    <string name="task_position">状态显示位置</string>
-    <string name="task_beside">球旁</string>
+    <string name="task_position">显示方式</string>
+    <string name="task_beside">悬浮球</string>
     <string name="task_island">灵动岛</string>
-    <string name="island_status_desc">在屏幕顶部显示糖点任务，轻点返回对话。操作手机时优先显示控制条。</string>
+    <string name="float_idle">待命中</string>
+    <string name="float_think">思考中</string>
+    <string name="float_reply">回答中</string>
+    <string name="float_execute">执行中</string>
+    <string name="float_control">操作中</string>
+    <string name="float_approval">待确认</string>
+    <string name="float_access">待授权</string>
+    <string name="float_takeover">待接管</string>
+    <string name="float_question">待回复</string>
+    <string name="float_done">已完成</string>
+    <string name="float_stop">已停止</string>
+    <string name="float_fail">任务失败</string>
+    <string name="float_error">操作失败</string>
+    <string name="float_busy">处理中</string>
 </resources>

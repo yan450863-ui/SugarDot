@@ -8,6 +8,12 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
+import android.view.WindowInsets
+import android.view.WindowManager
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.feature.conversation.ComposerState
+import io.github.jackwener.dsh.feature.conversation.ImageAttachment
+import io.github.jackwener.dsh.feature.conversation.addBitmap
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.RequiresApi
 import io.github.jackwener.dsh.service.DshAccessibilityService
@@ -157,5 +163,45 @@ internal fun quickWindowState(
         AccessibilityWindowInfo.TYPE_APPLICATION -> SourceState.APPLICATION
         AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> SourceState.ACCESSIBILITY
         else -> SourceState.OTHER
+    }
+}
+
+@RequiresApi(30)
+internal fun WindowManager.captureSystemBars(): List<Rect> {
+    val inset = currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+    val bounds = currentWindowMetrics.bounds
+    return buildList {
+        if (inset.top > 0) add(Rect(bounds.left, bounds.top, bounds.right, bounds.top + inset.top))
+        if (inset.bottom > 0) add(Rect(bounds.left, bounds.bottom - inset.bottom, bounds.right, bounds.bottom))
+        if (inset.left > 0) add(Rect(bounds.left, bounds.top, bounds.left + inset.left, bounds.bottom))
+        if (inset.right > 0) add(Rect(bounds.right - inset.right, bounds.top, bounds.right, bounds.bottom))
+    }
+}
+
+@RequiresApi(30)
+internal suspend fun captureScreenAttachment(
+    a11y: DshAccessibilityService,
+    source: DshAccessibilityService.QuickSource,
+    systemBars: List<Rect>,
+    reportFailure: (Int) -> Unit,
+): ImageAttachment? {
+    val image = when (val capture = captureBehindPanel(a11y, source, systemBars)) {
+        is QuickCapture.Image -> capture.bitmap
+        is QuickCapture.Failure -> {
+            reportFailure(when (capture) {
+                QuickCapture.Failure.NO_SOURCE -> R.string.quick_capture_no_source
+                QuickCapture.Failure.OBSCURED -> R.string.quick_capture_obscured
+                QuickCapture.Failure.PROTECTED -> R.string.quick_capture_protected
+                QuickCapture.Failure.NO_FRAME -> R.string.quick_capture_failed
+            })
+            return null
+        }
+    }
+    val converted = ComposerState()
+    try { addBitmap(a11y.applicationContext, converted, image) }
+    finally { if (converted.images.none { it.thumb === image }) image.recycle() }
+    return converted.images.firstOrNull() ?: run {
+        reportFailure(R.string.quick_capture_failed)
+        return null
     }
 }

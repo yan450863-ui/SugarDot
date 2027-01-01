@@ -1,19 +1,58 @@
 package io.github.jackwener.dsh.service
 
-import io.github.jackwener.dsh.feature.conversation.ToolPresentation
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.capability.ScreenRoute
+import io.github.jackwener.dsh.core.session.Mission
+import io.github.jackwener.dsh.core.session.MissionPhase
+import io.github.jackwener.dsh.core.session.SessionLive
+import io.github.jackwener.dsh.core.session.b
 
-/** Keep arguments, questions and screen contents out of the top-of-screen overlay. */
-internal fun CapsuleStatus.islandLabel(title: (Int) -> String): String = when (this) {
-    is CapsuleStatus.Working -> step?.let { "糖点 · ${title(ToolPresentation.info(it.name).title)}" } ?: "糖点 · 思考中"
+/** Never show tool arguments, app names or question text over another app. */
+internal fun CapsuleStatus?.islandLabel(replying: Boolean = false): Int = when (this) {
+    null -> R.string.float_idle
+    is CapsuleStatus.Working -> when {
+        route == ScreenRoute.Main || route == ScreenRoute.Agent -> R.string.float_control
+        step != null -> R.string.float_execute
+        replying -> R.string.float_reply
+        else -> R.string.float_think
+    }
     is CapsuleStatus.NeedsYou -> when (need) {
-        CapsuleStatus.Need.Approval -> "糖点 · 等待确认"
-        CapsuleStatus.Need.Permission -> "糖点 · 等待授权"
-        CapsuleStatus.Need.Takeover -> "糖点 · 请接手操作"
-        CapsuleStatus.Need.Question -> "糖点 · 等待回复"
+        CapsuleStatus.Need.Approval -> R.string.float_approval
+        CapsuleStatus.Need.Permission -> R.string.float_access
+        CapsuleStatus.Need.Takeover -> R.string.float_takeover
+        CapsuleStatus.Need.Question -> R.string.float_question
     }
     is CapsuleStatus.Ended -> when (end) {
-        CapsuleStatus.End.Done -> "糖点 · 已完成"
-        CapsuleStatus.End.Stopped -> "糖点 · 已停止"
-        CapsuleStatus.End.Failed -> "糖点 · 任务失败"
+        CapsuleStatus.End.Done -> R.string.float_done
+        CapsuleStatus.End.Stopped -> R.string.float_stop
+        CapsuleStatus.End.Failed -> R.string.float_fail
     }
+}
+
+internal val SessionLive.wasPaused: Boolean get() = !running && events.lastOrNull {
+    it.type in setOf("app/stopped", "turn/start", "turn/end", "app/error")
+}?.let { it.type == "app/stopped" && it.data.b("paused") == true } == true
+
+internal enum class FloatAction { Pause, Resume }
+
+internal fun SessionLive.floatAction(mission: Mission?): FloatAction? = when {
+    hostId != null -> null
+    running -> FloatAction.Pause
+    mission != null && !mission.terminal -> if (mission.phase == MissionPhase.Paused && !mission.reviewing &&
+        !mission.uncertain && mission.used < mission.limit) FloatAction.Resume else null
+    wasPaused -> FloatAction.Resume
+    else -> null
+}
+
+internal fun SessionLive.floatLabel(route: ScreenRoute): Int {
+    if (wasPaused) return R.string.sidebar_paused
+    return AgentStatus.of(this, route).islandLabel(assistantPreview?.let { !it.thinking && it.text.isNotBlank() } == true)
+}
+
+internal enum class FloatingEntry { Ball, Island }
+
+internal fun floatingEntry(visible: Boolean, expanded: Boolean, island: Boolean): FloatingEntry? = when {
+    !visible || expanded -> null
+    island -> FloatingEntry.Island
+    else -> FloatingEntry.Ball
 }

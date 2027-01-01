@@ -7,7 +7,7 @@
     <string name="a11y_description">Lets the SugarDot agent read the screen and tap, type and swipe for you when you ask it to. Nothing is collected or sent anywhere except to the model you configured, as part of a task you started.</string>
     <string name="engine_running">Agent engine running</string>
     <string name="monitor_running">Watching for automation triggers</string>
-    <string name="ball_running">Floating button active</string>
+    <string name="ball_running">Floating controls active</string>
     <string name="ball_working">The agent is working</string>
     <string name="ball_needs_you">A conversation needs you</string>
     <string name="ball_screen_needs_a11y">Turn on SugarDot\'s accessibility service to send the current screen</string>
@@ -453,10 +453,10 @@
     <string name="busy_queue">Queue message</string>
     <string name="busy_steer">Steer</string>
     <string name="set_entry_points">Entry points</string>
-    <string name="floating_ball">Floating button</string>
-    <string name="floating_ball_desc">Tap to open SugarDot, or double-tap for the quick panel.</string>
-    <string name="ball_status_setting">Show status while working</string>
-    <string name="ball_status_setting_desc">Shows what the agent is doing next to the ball; the screen edges light up while it operates your screen</string>
+    <string name="floating_ball">Floating controls</string>
+    <string name="floating_ball_desc">Tap to expand</string>
+    <string name="ball_status_setting">Status and screen border</string>
+    <string name="ball_status_setting_desc">Show status and the screen control border</string>
     <string name="default_assistant">Set as default assistant</string>
     <string name="default_assistant_desc">Open the assistant with the power button or gesture. Enable the accessibility service to read the current page</string>
     <string name="key_connected">Connected</string>
