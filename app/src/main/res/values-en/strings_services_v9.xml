@@ -12,6 +12,7 @@
     <string name="svc_follow_vendor">Provider default</string>
     <string name="svc_icon">Icon settings</string>
     <string name="svc_icon_edit">Change icon</string>
+    <string name="svc_icon_change">Change</string>
     <string name="svc_icon_url">Website icon URL</string>
     <string name="svc_icon_upload">Upload image</string>
     <string name="svc_icon_error">Couldn’t load icon</string>

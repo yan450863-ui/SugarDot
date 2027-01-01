@@ -94,6 +94,7 @@ internal fun ServiceLabeledInput(label: String, value: String, hint: String = la
 @Composable
 internal fun ServiceIdentity(name: String, icon: String, enabled: Boolean, canEdit: Boolean,
                              signedIn: Boolean? = null, connected: Boolean? = null, editIcon: (() -> Unit)? = null,
+                             refreshIcon: (() -> Unit)? = null,
                              toggle: (Boolean) -> Unit) {
     val label = name.ifBlank { stringResource(R.string.ms_detail) }
     val c = Dsh.colors
@@ -108,12 +109,18 @@ internal fun ServiceIdentity(name: String, icon: String, enabled: Boolean, canEd
     ServiceCard(tinted = true) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(50.dp).then(if (editIcon == null) Modifier else Modifier.pressable(editIcon,
+            var menu by remember { mutableStateOf(false) }
+            Box(Modifier.size(50.dp).then(if (editIcon == null) Modifier else Modifier.pressable({ menu = true },
                 enabled = canEdit, onClickLabel = stringResource(R.string.svc_icon))), contentAlignment = Alignment.Center) {
                 ProviderMark(icon, label, 43.dp)
                 if (editIcon != null) DIcon(R.drawable.dsw_edit_outline, Modifier.align(Alignment.BottomEnd)
                     .background(c.bgLayer1, CircleShape).padding(3.dp), size = 13.dp, tint = serviceBlue,
                     contentDescription = stringResource(R.string.svc_icon))
+                if (editIcon != null) DMenu(menu, { menu = false }) {
+                    MenuItem(stringResource(R.string.svc_icon_change), { menu = false; editIcon() }, R.drawable.dsw_edit_outline)
+                    MenuItem(stringResource(R.string.magpie_refresh), { menu = false; refreshIcon?.invoke() },
+                        R.drawable.dsw_refresh_outline, enabled = refreshIcon != null)
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(label, style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)

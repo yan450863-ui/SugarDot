@@ -31,6 +31,12 @@ internal fun websiteIconAddress(input: String): String {
         else url.toString()
 }
 
+internal suspend fun JSONObject.checkedIcon(context: android.content.Context): String {
+    val data = getString("iconData")
+    require(withContext(Dispatchers.IO) { decodeProviderIcon(context, data) != null })
+    return data
+}
+
 private val iconPresets = listOf("openai" to "OpenAI", "deepseek-color" to "DeepSeek", "qwen-color" to "Qwen",
     "claude-color" to "Claude", "gemini-color" to "Gemini", "grok" to "Grok", "kimi" to "Kimi",
     "doubao-color" to "Doubao", "zhipu-color" to "GLM", "magpie" to "Magpie")
@@ -67,8 +73,7 @@ internal fun ServiceIconSheet(initial: String, name: String, fetch: suspend (JSO
                     request.put("data", data)
                 }
                 val result = fetch(request)
-                val data = result.getString("iconData")
-                require(withContext(Dispatchers.IO) { decodeProviderIcon(context, data) != null })
+                val data = result.checkedIcon(context)
                 applyIcon(result.getString("icon"), data, url)
             } catch (cancelled: CancellationException) {
                 throw cancelled

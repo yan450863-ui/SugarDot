@@ -12,6 +12,7 @@
     <string name="svc_follow_vendor">Как у провайдера</string>
     <string name="svc_icon">Настройки значка</string>
     <string name="svc_icon_edit">Изменить значок</string>
+    <string name="svc_icon_change">Заменить</string>
     <string name="svc_icon_url">Адрес значка сайта</string>
     <string name="svc_icon_upload">Загрузить изображение</string>
     <string name="svc_icon_error">Не удалось загрузить значок</string>

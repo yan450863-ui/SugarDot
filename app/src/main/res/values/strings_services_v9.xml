@@ -12,6 +12,7 @@
     <string name="svc_follow_vendor">跟随供应商</string>
     <string name="svc_icon">图标设置</string>
     <string name="svc_icon_edit">修改图标</string>
+    <string name="svc_icon_change">更换</string>
     <string name="svc_icon_url">网站图标地址</string>
     <string name="svc_icon_upload">本地上传</string>
     <string name="svc_icon_error">获取图标失败</string>
