@@ -86,6 +86,41 @@ class ExperienceMethodTest {
         assertNull(hint())
     }
 
+    @Test fun sameCommandPicksUpNewAndCorrectedStepsWithinTheTurn() = runBlocking {
+        x.newTurn("s", "版本记录")
+        k.newTurn("s", "版本记录")
+        fun hint() = k.commandNotice("s", own, "linux_exec", "git", "log", guide = true, learn = false)
+        assertNull(hint())
+        val steps = """[{"command":"git log --oneline","via":"linux_exec"}]"""
+        assertTrue(writer.invoke(method(steps, "sugardot", "版本记录"), call).ok)
+        val id = store.all.value.single().id
+        assertTrue(hint()!!.contains("--oneline"))
+        assertNull(hint())
+        val correction = buildJsonObject {
+            put("app", "sugardot"); put("id", id); put("action", "correct")
+            put("steps", json(steps.replace("--oneline", "--stat")))
+        }
+        assertTrue(writer.invoke(correction, call).ok)
+        val updated = hint()!!
+        assertTrue(updated.contains(id) && updated.contains("--stat") && !updated.contains("--oneline"))
+        assertNull(hint())
+        store.setEnabled(id, false)
+        assertNull(hint())
+        assertFalse(read("sugardot", "id", id).contains("--stat"))
+    }
+
+    @Test fun repeatedCommandDoesNotPageThroughOlderMethods() = runBlocking {
+        x.newTurn("s", "版本记录")
+        k.newTurn("s", "版本记录")
+        for (flag in listOf("--oneline", "--stat", "--name-only")) {
+            val steps = """[{"command":"git log $flag","via":"linux_exec"}]"""
+            assertTrue(writer.invoke(method(steps, "sugardot", "版本记录"), call).ok)
+        }
+        fun hint() = k.commandNotice("s", own, "linux_exec", "git", "log", guide = true, learn = true)
+        assertEquals(2, hint()!!.lines().count { it.startsWith("{") })
+        assertNull(hint())
+    }
+
     @Test fun oneMethodAcrossLookupAndMultipleCommandsIsShownOnlyOncePerTurn() = runBlocking {
         val steps = """[{"tool":"linux_exec","args":{"command":"git status --short"}},{"command":"git diff --stat","via":"linux_exec"}]"""
         x.newTurn("s", "检查变更")

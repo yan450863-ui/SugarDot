@@ -45,7 +45,6 @@ class AppKnowledge internal constructor(
         val hints = HashMap<String, Int>()
         val offered = HashMap<String, List<AppNotes.Note>>()
         val attempted = HashSet<String>()
-        val commands = HashSet<String>()
         val shownMethods = HashMap<String, AppNotes.Note>()
         fun remember(shown: List<AppNotes.Note>) {
             for (note in shown) if (note.method != null) shownMethods[note.id] = note
@@ -81,19 +80,19 @@ class AppKnowledge internal constructor(
     internal fun commandNotice(sessionId: String, pkg: String, via: String, program: String, subcommand: String,
                                guide: Boolean, learn: Boolean): String? {
         if (via !in ExperienceMethod.shells || program.isBlank() || (!guide && !learn)) return null
-        val key = "$via $program $subcommand"
-        val turn = synchronized(visits) {
+        // A miss can become a hit after app_note adds or corrects a method in this turn.
+        val (turn, shown) = synchronized(visits) {
             val v = visits(sessionId)
-            if (key in v.commands || v.appended >= MAX_PER_TURN) return null
-            v.turn
+            if (v.appended >= MAX_PER_TURN || (!guide && v.prompted)) return null
+            v.turn to v.shownMethods.toMap()
         }
         var offered = emptyList<AppNotes.Note>()
         val hints = if (!guide) null else notes?.notice(listOf(pkg), "SugarDot", max = 2, brief = true,
-            methodMatch = { note -> note.method != null && ExperienceMethod.matchesCommand(note.method, via, program, subcommand) &&
-                synchronized(visits) { visits(sessionId).shownMethods[note.id] != note } }) { offered = it }
+            methodMatch = { note -> note.method != null && ExperienceMethod.matchesCommand(note.method, via, program, subcommand) },
+            shownMethods = shown) { offered = it }
         return synchronized(visits) {
             val v = visits(sessionId)
-            if (v.turn !== turn || v.appended >= MAX_PER_TURN || !v.commands.add(key)) return null
+            if (v.turn !== turn || v.appended >= MAX_PER_TURN) return null
             val fresh = hints?.takeIf { offered.none { v.shownMethods[it.id] == it } }
             if (fresh != null) v.remember(offered)
             val reminder = if (learn && !v.prompted) {
@@ -189,7 +188,6 @@ class AppKnowledge internal constructor(
             visit.excerpts.clear()
             visit.offered.clear()
             visit.attempted.clear()
-            visit.commands.clear()
             visit.shownMethods.clear()
             visit.prompted = false
             visit.prompt = prompt?.take(4096)

@@ -307,7 +307,8 @@ class AppNotes internal constructor(
 
     fun notice(pkgs: Collection<String>, label: String, max: Int = MAX_NOTICE, query: String? = null,
                id: String? = null, focused: Boolean = false, brief: Boolean = false,
-               methodMatch: ((Note) -> Boolean)? = null, offered: (List<Note>) -> Unit = {}): String? {
+               methodMatch: ((Note) -> Boolean)? = null, shownMethods: Map<String, Note> = emptyMap(),
+               offered: (List<Note>) -> Unit = {}): String? {
         val pkg = pkgs.singleOrNull() ?: return null
         if ((methodMatch == null && id == null && query.isNullOrBlank()) || max <= 0) return null
         val revision = userRevision
@@ -322,7 +323,8 @@ class AppNotes internal constructor(
             focused -> ExperienceText.search(eligible, query.orEmpty(), label)
             else -> ExperienceText.match(eligible, query.orEmpty(), label)
         }
-        val shown = ranked.take(minOf(max, MAX_NOTICE))
+        // Limit first so repeating the same command never pages through older methods.
+        val shown = ranked.take(minOf(max, MAX_NOTICE)).filterNot { shownMethods[it.id] == it }
         if (shown.isEmpty() || revision != userRevision) return null
         offered(shown)
         return buildString {
