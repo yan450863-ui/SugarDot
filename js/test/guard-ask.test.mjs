@@ -361,6 +361,53 @@ test('profile budget, scope changes, disable and isolation', () => {
   assert.equal(appearance('a'), '')
 })
 
+test('ordinary screen work and learning skip only the default device prompt', async () => {
+  const requests = []
+  const agent = { session: { id: 'dive', header: {} } }
+  const { ctx, listeners } = fakeContext({
+    androidBridge: { descriptorOf: name => ({ name, risk: name === 'app_note' ? 'dangerous' : 'write' }) },
+    approval: { request: async r => { requests.push(r); return 'rejected' } },
+  })
+  apply(ctx)
+  const preset = listeners.get('sdk-extensions/resolve')[0]('android/session/permission')
+  const pre = listeners.get('tools/pre-execute')[0]
+  const run = async (name, args, decision = { kind: 'ask', androidDeviceDefault: true }) =>
+    (await pre({ name, arguments: args, agent, callId: name }, async () => decision)).kind
+  const note = action => ({ action, app: 'test.chat' })
+  const ordinary = [
+    ['app_launch', { package: 'test.chat', screen: 'main' }],
+    ['screen_tap', { node: 'e3' }], ['screen_tap', { text: '设置', screen: 'main' }],
+    ['screen_tap', { frameId: 'f1', x: 100, y: 200 }], ['screen_type', { text: '在路上了' }],
+    ['screen_scroll', { screen: 'main', direction: 'up' }], ['screen_key', { key: 'back', screen: 'main' }],
+    ['screen_swipe', { x1: 100, y1: 300, x2: 100, y2: 80 }],
+    ...['list', 'add', 'correct'].map(action => ['app_note', note(action)]),
+  ]
+  const review = [
+    ['screen_tap', { kind: 'long', node: 'e1' }], ['screen_tap', { routeId: 'r2' }],
+    ['screen_tap', { x: 2, y: 1 }], ['screen_type', { submit: true, text: '搜索' }],
+    ['screen_swipe', { x1: 30, y1: 30, x2: 30, y2: 30 }], ['app_send_intent', { action: 'SEND' }],
+    ['app_note', { action: 'add', app: 'sugardot:host' }],
+    ...['update', 'restore', 'disable', 'delete'].map(action => ['app_note', note(action)]),
+  ]
+  preset({ sessionId: 'dive', preset: 'workspace-write' })
+  for (const [name, args] of ordinary) assert.equal(await run(name, args), 'allow', name)
+  assert.equal(await run('app_note', note('add'), { kind: 'deny' }), 'deny')
+  assert.equal(requests.length, 0)
+  for (const [name, args] of review) assert.equal(await run(name, args), 'deny', name)
+  assert.equal(await run('app_note', note('add'), { kind: 'ask' }), 'deny')
+  assert.equal(requests.length, review.length + 1)
+  preset({ sessionId: 'dive', preset: 'danger-full-access' })
+  assert.equal(await run('app_note', note('correct')), 'allow')
+  assert.equal(await run('app_note', note('delete')), 'deny')
+  assert.match(requests.at(-1).reason, /extension-confirm\/v1\napp_note:/)
+  preset({ sessionId: 'dive', preset: 'read-only' })
+  for (const [name, args] of ordinary) assert.equal(await run(name, args), 'deny', name)
+  assert.equal(requests.length, review.length + 2)
+  agent.session.id = 'auto_dive'
+  assert.equal(await run('app_note', note('add')), 'deny')
+  assert.equal(await run('screen_tap', { node: 'e3' }), 'deny')
+})
+
 test('device navigation skips Ask and browser and computer actions use their native review', async () => {
   const requests = []
   const agent = { session: { id: 'personal', header: {} } }
