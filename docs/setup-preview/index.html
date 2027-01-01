@@ -156,7 +156,7 @@ SOFTWARE.
   footer button{width:100%;height:52px;border-radius:32px;font-size:17px;font-weight:600}
   .primary{background:var(--blue);color:white;box-shadow:0 5px 13px #306cf533}
   .primary:hover{background:#235fe6}.primary:disabled{background:#dae5f8;color:#63789d;box-shadow:none;cursor:default}
-  #later{color:#466084;font-size:15px;height:45px;margin-top:5px}
+  #later{color:#244478;font-size:15px;height:46px;margin:0 0 8px;background:white;border:1px solid #cfdcf0;box-shadow:0 4px 12px #132d5c12}
   .notice,.mini{pointer-events:none;position:absolute;z-index:6;left:50%;transform:translateX(-50%);white-space:nowrap}
   .notice{top:90px;max-width:94%;padding:11px 18px;background:#203252ed;color:white;gap:8px;border-radius:25px;font-size:14px;box-shadow:0 5px 12px #132d5c20}
   .setup .notice{top:39px}.mini{pointer-events:none;top:101px;background:#fffffff0;border:0;height:36px;box-shadow:0 3px 12px #132d5c12;font-size:13px}
@@ -258,7 +258,7 @@ SOFTWARE.
     </div>
     <div id="choices"></div>
   </article>
-  <footer><button class="primary" id="next" disabled>下一步</button><button id="later" hidden>暂不下载</button></footer>
+  <footer><button id="later" hidden>暂时跳过</button><button class="primary" id="next" disabled>下一步</button></footer>
 </section>
 <div class="notice" role="status" hidden></div>
 <div class="mini" hidden></div>
@@ -663,12 +663,12 @@ function show(index){
   flow.hidden=step===4;stage.inert=!flow.hidden;phone.classList.toggle('setup',!flow.hidden);
   if(flow.hidden)return;
   $('#heading').textContent=['官方登录','选择模型','手机权限','增强模块'][step];
-  const canSkip=step===0||step===2||step===3;
+  const canSkip=step===0;
   $('#prev').style.visibility=step?'visible':'hidden';$('#skip').style.visibility=canSkip?'visible':'hidden';
-  $('#skip').textContent=step===0?'跳过':'暂时跳过';
+  $('#skip').textContent='跳过';
   $('.progress').setAttribute('aria-valuenow',step+1);
   document.querySelectorAll('.progress i').forEach((el,i)=>el.className=i===step?'now':i<step?'filled':'');
-  $('#login').hidden=step!==0;$('#later').hidden=true;
+  $('#login').hidden=step!==0;$('#later').hidden=step<2||step>3;
   next.disabled=false;next.textContent=step===3?'后台下载并开始对话':'下一步';
   renderOptions();$('article').scrollTop=0;
   animate($('article'),[{opacity:0,translate:direction*18+'px 0'},{opacity:1,translate:'0 0'}],310);
