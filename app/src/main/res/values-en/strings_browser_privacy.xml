@@ -4,4 +4,8 @@
     <string name="privacy_browser_separate">Keep sign-ins separate for each chat</string>
     <string name="privacy_webview_update">Update Android System WebView to change this setting.</string>
     <string name="privacy_repository_access">Accounts and access</string>
+    <string name="browser_engine">Default browser engine</string>
+    <string name="browser_light">Built-in</string>
+    <string name="browser_gecko">Jian GeckoView</string>
+    <string name="browser_gecko_unavailable">Jian Browser unavailable. Check the connection or switch engines.</string>
 </resources>

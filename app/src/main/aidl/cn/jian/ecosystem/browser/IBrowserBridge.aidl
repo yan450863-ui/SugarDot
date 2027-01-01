@@ -19,4 +19,10 @@ interface IBrowserBridge {
     Bundle describeAction(String grant);
     Bundle finishAction(String grant, boolean approved);
     Bundle openBackgroundInSpace(String url, String space);
+    Bundle openAuthorizedBackground(String url, String approvedOrigin);
+    Bundle openView(String url);
+    Bundle attachView(String session, in Bundle host);
+    Bundle resizeView(String session, int width, int height);
+    Bundle detachView(String session);
+    Bundle controlView(String session, String action, String url);
 }

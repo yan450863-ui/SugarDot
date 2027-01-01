@@ -4,4 +4,8 @@
     <string name="privacy_browser_separate">各对话独立登录</string>
     <string name="privacy_webview_update">请更新 Android System WebView 后再切换。</string>
     <string name="privacy_repository_access">账号与授权</string>
+    <string name="browser_engine">默认浏览器内核</string>
+    <string name="browser_light">内置轻量</string>
+    <string name="browser_gecko">简浏览器 GeckoView</string>
+    <string name="browser_gecko_unavailable">简浏览器不可用，请检查联通或切换内核</string>
 </resources>
