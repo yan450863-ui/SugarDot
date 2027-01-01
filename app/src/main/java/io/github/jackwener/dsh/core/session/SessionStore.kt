@@ -2352,7 +2352,10 @@ class SessionStore @Inject constructor(
 
     /** A device call of [sessionId] waits for the phone to be unlocked. Ignored for a session that is no longer running. */
     suspend fun setWaitingForUnlock(sessionId: String, waiting: Boolean) = withContext(NonCancellable) {
-        mutate(rootOf(sessionId)) { if (waiting && !it.running) it else it.copy(waitingForUnlock = waiting) }
+        mutate(rootOf(sessionId)) {
+            if ((waiting && !it.running) || it.waitingForUnlock == waiting) it
+            else it.copy(waitingForUnlock = waiting, unlockSince = if (waiting) System.currentTimeMillis() else null)
+        }
     }
 
     private suspend fun onTurnFinished(sessionId: String) {

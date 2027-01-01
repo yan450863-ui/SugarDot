@@ -207,17 +207,26 @@ const val LLM_RETRY = "llm/retry"
 
 enum class RetryReason { Network, Timeout, RateLimit, Server, Quota, Response, Unknown }
 
-data class LlmRetry(val step: Int, val attempt: Int, val maxRetries: Int?, val reason: RetryReason)
+data class LlmRetry(val step: Int, val attempt: Int, val maxRetries: Int?, val reason: RetryReason, val httpStatus: Int? = null)
 
 // Adapter messages, identifiers and custom error codes can contain private request data.
-private fun JsonObject.retryReason(): RetryReason = when (s("code")) {
+private fun JsonObject.asRetry(): LlmRetry? {
+    val step = i("step") ?: return null
+    val attempt = i("retry")?.takeIf { it > 0 } ?: return null
+    val limit = i("maxRetries")?.takeIf { s("mode") != "always" && it >= attempt }
+    val failure = o("failure")
+    val status = failure?.i("status")?.takeIf { it in 400..599 }
+    return LlmRetry(step, attempt, limit, retryReason(failure?.s("code"), status), status)
+}
+
+internal fun retryReason(code: String?, status: Int?): RetryReason = when (code) {
     "TRANSPORT", "STREAM_CLOSED" -> RetryReason.Network
     "TIMEOUT" -> RetryReason.Timeout
-    "RATE_LIMIT" -> RetryReason.RateLimit
+    "RATE_LIMIT", "RATE_LIMIT_EXCEEDED" -> RetryReason.RateLimit
     "SERVER" -> RetryReason.Server
-    "QUOTA", "ACCOUNT_QUOTA" -> RetryReason.Quota
+    "QUOTA", "ACCOUNT_QUOTA", "INSUFFICIENT_QUOTA" -> RetryReason.Quota
     "EMPTY_RESPONSE", "MALFORMED_RESPONSE", "INVALID_RESPONSE" -> RetryReason.Response
-    else -> when (i("status") ?: 0) {
+    else -> when (status ?: 0) {
         408, 504 -> RetryReason.Timeout
         429 -> RetryReason.RateLimit
         in 500..599 -> RetryReason.Server
@@ -433,8 +442,10 @@ object Projector {
             }
         }
 
+        fun matchesPrevious(e: LoggedEvent) = previous?.sameStep(e.data) == true
+
         fun settle(e: LoggedEvent): Long? {
-            replaces = previous?.sameStep(e.data) == true
+            replaces = matchesPrevious(e)
             previous = e.data
             val step = active
             active = null
@@ -442,7 +453,8 @@ object Projector {
         }
     }
 
-    internal data class RequestTiming(val failed: Boolean, val duration: Long?, val wait: Long?)
+    internal data class RequestTiming(val failed: Boolean, val duration: Long?, val wait: Long?,
+                                     val retry: LlmRetry? = null, val interrupted: Boolean = false)
 
     internal fun latestRequests(events: List<LoggedEvent>, since: Long): List<RequestTiming> {
         val requests = mutableListOf<RequestTiming>()
@@ -452,6 +464,13 @@ object Projector {
         for (i in from until events.size) {
             val event = events[i]
             if (event.isReplacement()) continue
+            if (event.type == LLM_RETRY) {
+                val last = requests.lastOrNull()
+                if (last?.failed == true && clock.matchesPrevious(event)) {
+                    requests[requests.lastIndex] = last.copy(retry = event.data.asRetry())
+                }
+                continue
+            }
             if (event.type != "assistant/message" && event.type != "assistant/attempt") {
                 clock.accept(event)
                 continue
@@ -461,7 +480,8 @@ object Projector {
             start = begin ?: start.takeIf { clock.replaces }
             val duration = start?.let { event.time - it }?.takeIf { it > 0 }
             val wait = start?.let { at -> event.data.l("firstTokenTime")?.takeIf { it in at..event.time }?.minus(at) }
-            requests += RequestTiming(event.type == "assistant/attempt" || event.data.b("interrupted") == true, duration, wait)
+            val interrupted = event.data.b("interrupted") == true
+            requests += RequestTiming(event.type == "assistant/attempt" || interrupted, duration, wait, interrupted = interrupted)
         }
         return requests
     }
@@ -634,10 +654,7 @@ object Projector {
                 LLM_RETRY -> {
                     val t = open() ?: continue
                     if (e.isReplacement() || t.number == null || t.number != d.i("turn")) continue
-                    val step = d.i("step") ?: continue
-                    val attempt = d.i("retry")?.takeIf { it > 0 } ?: continue
-                    val limit = d.i("maxRetries")?.takeIf { d.s("mode") != "always" && it >= attempt }
-                    t.retry = LlmRetry(step, attempt, limit, d.o("failure")?.retryReason() ?: RetryReason.Unknown)
+                    t.retry = d.asRetry() ?: continue
                 }
                 // The delay ended. The new request has not received a response yet.
                 "llm/retry-started" -> clock.accept(e)

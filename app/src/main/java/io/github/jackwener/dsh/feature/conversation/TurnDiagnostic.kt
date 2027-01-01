@@ -11,11 +11,14 @@ internal data class TurnDiagnostic(val source: String, val code: String, val tit
     val label get() = if (suspect) "疑似 · $source" else source
 }
 private val statusPattern = Regex("""(?i)(?:^\s*|\bHTTP(?:/[0-9.]+)?[ _:-]+|\bstatus(?:code)?[ :=]+|["']status["']\s*:\s*)([45]\d\d)\b""")
+internal fun TurnError.modelHttpStatus(): Int? = if (kind != "llm") null else httpStatus?.takeIf { it in 400..599 }
+    ?: statusPattern.find(code.orEmpty().take(96))?.groupValues?.get(1)?.toIntOrNull()
+    ?: statusPattern.find(message.take(2048))?.groupValues?.get(1)?.toIntOrNull()
+
 internal fun diagnoseTurn(e: TurnError): TurnDiagnostic {
     val message = e.message.take(2048)
     val key = e.code.orEmpty().take(96).uppercase()
-    val status = if (e.kind != "llm") null else e.httpStatus?.takeIf { it in 400..599 } ?: statusPattern.find(key)?.groupValues?.get(1)?.toIntOrNull()
-        ?: statusPattern.find(message)?.groupValues?.get(1)?.toIntOrNull()
+    val status = e.modelHttpStatus()
     val code = status?.let { "HTTP $it" }
     fun issue(source: String, id: String, title: String, why: String, hint: String, route: String? = null,
               retry: Boolean = false, suspect: Boolean = false) = TurnDiagnostic(source, code ?: id, title, why, hint, route, retry, suspect)
