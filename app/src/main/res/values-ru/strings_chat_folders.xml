@@ -1,4 +1,9 @@
 <resources>
+    <string name="busy_send_short">Отправка во время работы</string>
+    <string name="busy_queue_short">В очередь</string>
+    <string name="busy_steer_short">Направить</string>
+    <string name="busy_queue_hint">Обработать после ответа</string>
+    <string name="busy_steer_hint">Скорректировать задачу</string>
     <string name="chat_folders_title">Папки чатов</string>
     <string name="chat_folders_internal">Внутренняя папка по умолчанию</string>
     <string name="chat_folders_external">Внешняя папка по умолчанию</string>

@@ -1,4 +1,9 @@
 <resources>
+    <string name="busy_send_short">Send while busy</string>
+    <string name="busy_queue_short">Queue</string>
+    <string name="busy_steer_short">Steer</string>
+    <string name="busy_queue_hint">Handle after this turn</string>
+    <string name="busy_steer_hint">Steer the current task</string>
     <string name="agent_external_tab">External folder</string>
     <string name="agent_internal_tab">Internal folder</string>
     <string name="agent_external_desc">Choose a phone folder and grant access to export files.</string>

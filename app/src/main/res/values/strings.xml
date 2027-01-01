@@ -121,7 +121,7 @@
     <string name="queued_n">%1$d 条排队消息</string>
     <string name="queue_edit">编辑排队消息</string>
     <string name="queue_delete">删除排队消息</string>
-    <string name="queue_steer">插话发送</string>
+    <string name="queue_steer">引导当前任务</string>
     <string name="steer_pending">等待插入当前任务</string>
     <string name="view_chat">对话</string>
     <string name="open_in_app">在 App 中打开</string>
@@ -454,7 +454,7 @@
     <string name="set_busy_send">繁忙时的发送行为</string>
     <string name="set_busy_send_desc">智能体运行中发送新消息时</string>
     <string name="busy_queue">排队发送</string>
-    <string name="busy_steer">插话发送</string>
+    <string name="busy_steer">引导</string>
     <string name="set_entry_points">唤起方式</string>
     <string name="floating_ball">悬浮交互</string>
     <string name="floating_ball_desc">轻点展开快捷栏</string>
