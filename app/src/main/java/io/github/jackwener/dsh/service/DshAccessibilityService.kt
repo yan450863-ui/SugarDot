@@ -99,6 +99,7 @@ class DshAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        AccessibilityRecovery.connected(this)
         controlOverlay?.close()
         controlOverlay = ScreenControlOverlay(this, quickScope, controlStore, controlHub, controlSettings, agentScreen.userTakeovers)
         FloatingBallService.onControlOverlayChanged()
@@ -112,6 +113,7 @@ class DshAccessibilityService : AccessibilityService() {
         quickSourceUpdate?.cancel()
         foregroundQuickSource = null
         explicitQuickSource = null
+        AccessibilityRecovery.disconnected(this)
         return super.onUnbind(intent)
     }
 
