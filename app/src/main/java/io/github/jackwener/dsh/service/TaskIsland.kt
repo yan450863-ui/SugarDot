@@ -54,8 +54,9 @@ internal fun SessionLive.floatLabel(route: ScreenRoute): Int {
 
 internal enum class FloatingEntry { Ball, Island }
 
-internal fun floatingEntry(visible: Boolean, expanded: Boolean, island: Boolean): FloatingEntry? = when {
+internal fun floatingEntry(visible: Boolean, expanded: Boolean, island: Boolean, label: Int): FloatingEntry? = when {
     !visible || expanded -> null
-    island -> FloatingEntry.Island
-    else -> FloatingEntry.Ball
+    !island -> FloatingEntry.Ball
+    label == R.string.float_idle -> null
+    else -> FloatingEntry.Island
 }
