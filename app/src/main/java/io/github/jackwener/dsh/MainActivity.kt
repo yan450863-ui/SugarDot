@@ -74,6 +74,7 @@ import io.github.jackwener.dsh.nav.onboardingOnStack
 import io.github.jackwener.dsh.nav.startOnboarding
 import io.github.jackwener.dsh.nav.openSetupModel
 import io.github.jackwener.dsh.nav.toHome
+import io.github.jackwener.dsh.service.AccessibilityRecovery
 import io.github.jackwener.dsh.service.TapTargets
 import io.github.jackwener.dsh.nav.openSettings
 import androidx.navigation.NavBackStackEntry
@@ -132,6 +133,11 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         io.github.jackwener.dsh.core.platform.AutoStart.reopen(this)
+        if (intent.action == Intent.ACTION_MAIN) lifecycleScope.launch {
+            AccessibilityRecovery.onLaunch(applicationContext)?.let { message ->
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
         val vm = ViewModelProvider(this)[MainViewModel::class.java]
         // Give the saved palette a chance to load before drawing the first app frame.
         val deadline = android.os.SystemClock.uptimeMillis() + 650L

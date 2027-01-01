@@ -8,4 +8,12 @@
     <string name="screen_not_granted">未授权</string>
     <string name="screen_return_hint">若系统提示不支持或没有糖点开关，可跳过此项。仍可对话、发送截图。</string>
     <string name="screen_settings">查看设置</string>
+    <string name="screen_restore">上滑清理后恢复无障碍</string>
+    <string name="screen_restore_consent">ADB 将授予修改系统安全设置的权限。上滑清理后，再次打开糖点时恢复无障碍。</string>
+    <string name="screen_restore_usb">在电脑执行命令后，再打开此开关。</string>
+    <string name="screen_restore_grant">用 ADB 授权</string>
+    <string name="screen_restore_copy">复制命令</string>
+    <string name="screen_restore_grant_failed">授权失败，请检查无线调试</string>
+    <string name="screen_restored">无障碍已恢复</string>
+    <string name="screen_restore_failed">无障碍恢复失败</string>
 </resources>

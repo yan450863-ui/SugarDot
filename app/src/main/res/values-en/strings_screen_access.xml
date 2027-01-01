@@ -8,4 +8,12 @@
     <string name="screen_not_granted">Not granted</string>
     <string name="screen_return_hint">If the system blocks access or shows no switch, skip this step. Chat and image uploads still work.</string>
     <string name="screen_settings">Settings</string>
+    <string name="screen_restore">Restore accessibility after swipe-away</string>
+    <string name="screen_restore_consent">ADB grants access to change secure system settings. After a swipe-away, SugarDot will restore accessibility when reopened.</string>
+    <string name="screen_restore_usb">Run the command on your computer, then turn this on.</string>
+    <string name="screen_restore_grant">Grant via ADB</string>
+    <string name="screen_restore_copy">Copy command</string>
+    <string name="screen_restore_grant_failed">Grant failed. Check wireless debugging.</string>
+    <string name="screen_restored">Accessibility restored</string>
+    <string name="screen_restore_failed">Could not restore accessibility</string>
 </resources>
