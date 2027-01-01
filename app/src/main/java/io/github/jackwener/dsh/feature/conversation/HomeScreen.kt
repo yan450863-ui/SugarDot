@@ -604,6 +604,9 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         val homeMotion = rememberHomeMotion()
         val period = rememberHomePeriod(empty)
         HomeBackdrop(empty, period, homeMotion)
+        val unobstructed = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser
+        GitHubStarPrompt(vm.updater, idle = empty && unobstructed && view == SessionView.Chat &&
+            composer.isEmpty && composer.quote == null && prefill == null && requestedFile == null)
         val headerColors = if (empty) homeColors(period) else Dsh.colors
         if (headerColors.isDark && !Dsh.colors.isDark) NightHomeBars()
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -626,7 +629,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
             ConversationBody(vm, currentId, live, conv, empty, actions,
                 lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
                 period = period, homeMotion = homeMotion,
-                animateHome = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser)
+                animateHome = unobstructed)
         }
         if (conv != null) {
             if (!empty) Spacer(Modifier.height(6.dp))

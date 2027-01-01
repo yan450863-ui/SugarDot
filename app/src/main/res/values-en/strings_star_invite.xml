@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="star_invite_title">Enjoying SugarDot?</string>
+    <string name="star_invite_body">Give us a star on GitHub.</string>
+    <string name="star_invite_skip">No thanks</string>
+    <string name="star_invite_open">Open GitHub</string>
+</resources>

@@ -44,7 +44,7 @@ internal fun SettingsWindow(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (pageTitle == null) {
-        DDialogFrame(close, content)
+        DDialogFrame(close, content = content)
     } else {
         Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             FeedbackHost(newWindow = true) {
