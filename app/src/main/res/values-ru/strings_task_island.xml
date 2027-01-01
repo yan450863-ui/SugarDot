@@ -16,4 +16,6 @@
     <string name="float_fail">Ошибка</string>
     <string name="float_error">Не удалось</string>
     <string name="float_busy">Обработка</string>
+    <string name="float_ask">Спросить</string>
+    <string name="float_new_chat">Новый чат</string>
 </resources>

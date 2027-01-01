@@ -38,6 +38,7 @@ internal data class StagedAttachment(val file: File, private val directory: File
 }
 
 internal class QuickDraft(val isScreen: Boolean, val originalTarget: String) {
+    var target by mutableStateOf(originalTarget)
     val receiptId = java.util.UUID.randomUUID().toString()
     val composer = ComposerState()
     val staged = mutableStateListOf<StagedAttachment>()
@@ -89,6 +90,10 @@ internal class QuickDraft(val isScreen: Boolean, val originalTarget: String) {
         screenRemoved = true
         captureError = null
         if (error == R.string.quick_draft_vision_required) error = null
+        clearPreset()
+    }
+
+    fun clearPreset() {
         preset?.let { prefix ->
             composer.text = if (composer.text == prefix) "" else composer.text.removePrefix("$prefix\n\n")
         }

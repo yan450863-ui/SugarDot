@@ -50,14 +50,18 @@ import io.github.jackwener.dsh.feature.conversation.ImageAttachment
 import io.github.jackwener.dsh.feature.conversation.modelLabel
 
 @Composable
-internal fun ScreenDraftActions(onClick: (String?) -> Unit) {
+internal fun ScreenDraftActions(onAsk: (() -> Unit)? = null, onClick: (String?) -> Unit) {
     val translate = stringResource(R.string.quick_draft_translate_image)
     val extract = stringResource(R.string.quick_draft_extract_text)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DButton(stringResource(R.string.quick_draft_translate), { onClick(translate) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-        DButton(stringResource(R.string.quick_draft_extract), { onClick(extract) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-        DButton(stringResource(R.string.quick_draft_ask_screen), { onClick(null) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+    val floating = onAsk != null
+    val layout = if (floating) Modifier else Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)
+    Row(Modifier.fillMaxWidth().then(layout).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val button = if (floating) Modifier.weight(1f) else Modifier
+        DButton(stringResource(R.string.quick_draft_translate), { onClick(translate) }, button, BtnVariant.Outline, BtnSize.Sm)
+        DButton(stringResource(if (floating) R.string.float_ask else R.string.quick_draft_extract),
+            onAsk ?: { onClick(extract) }, button, BtnVariant.Outline, BtnSize.Sm)
+        DButton(stringResource(if (floating) R.string.screenshot else R.string.quick_draft_ask_screen),
+            { onClick(null) }, button, BtnVariant.Outline, BtnSize.Sm)
     }
 }
 

@@ -16,4 +16,6 @@
     <string name="float_fail">任务失败</string>
     <string name="float_error">操作失败</string>
     <string name="float_busy">处理中</string>
+    <string name="float_ask">询问</string>
+    <string name="float_new_chat">新建对话</string>
 </resources>

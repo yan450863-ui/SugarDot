@@ -35,6 +35,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.Toast
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -555,7 +556,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     private fun open() {
         if (bar != null) return
         scope.launch {
-            // Identify the app before the editor takes focus. No pixels are read until the camera tap.
+            // Identify the app before the editor takes focus. No pixels are read until a screenshot action is chosen.
             val source = DshAccessibilityService.instance?.let { it.consumeQuickPanelSource(it.markQuickPanelLaunch()) }
             if (bar == null && !inFront && !screenHidden) openBar(source)
         }
@@ -568,15 +569,20 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
                 ?: store.newSessionId()
             QuickDraft(isScreen = true, originalTarget = target).also { draft = it }
         }
-        val id = current.originalTarget
         val editor = overlayView()
         editor.setContent {
+            val rows by store.conversations.collectAsState(initial = emptyList())
             val ballY = (view?.layoutParams as? WindowManager.LayoutParams)?.y ?: 0
             val y = if (island) topOffset + 4 else maxOf(topOffset, (ballY / resources.displayMetrics.density).toInt())
-            FloatingBar(current, label, action, canSend, island, dockRight, y.dp, ::closeBar, {
-                ActivityStarts.start(this, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, id))
+            FloatingBar(current, rows, label, action, canSend, island, dockRight, y.dp, ::closeBar, { selected ->
+                val target = selected ?: store.newSessionId()
+                PanelSession.remember(this, target)
+                current.target = target
+                pinConversation(target)
+            }, {
+                ActivityStarts.start(this, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, current.target))
                 closeBar()
-            }, { control -> changeTask(current, control) }, { capture(current, source) }, { send(current) })
+            }, { control -> changeTask(current, control) }, { prompt -> capture(current, source, prompt) }, { send(current) })
         }
         editor.isFocusableInTouchMode = true
         editor.setOnKeyListener { _, key, event ->
@@ -592,9 +598,13 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         if (!attachOverlay(editor, lp)) return
         bar = editor
         bubbleVisible = false
+        pinConversation(current.target)
+        render()
+    }
+
+    private fun pinConversation(id: String) {
         if (focused != id) showStatus(R.string.float_idle, null, false)
         editing.value = id
-        render()
     }
 
     private fun closeBar() {
@@ -611,9 +621,10 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
 
     private fun runAction(current: QuickDraft, block: suspend (String) -> Unit) {
         if (current.busy || draft !== current) return
+        val target = current.target
         current.busy = true
         scope.launch {
-            try { block(current.originalTarget) }
+            try { block(target) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { notice(R.string.float_error) }
             finally { current.busy = false }
@@ -634,13 +645,16 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         }
     }
 
-    private fun capture(current: QuickDraft, source: DshAccessibilityService.QuickSource?) = runAction(current) {
+    private fun capture(current: QuickDraft, source: DshAccessibilityService.QuickSource?, prompt: String?) = runAction(current) {
         val service = DshAccessibilityService.instance
         if (Build.VERSION.SDK_INT < 30) return@runAction notice(R.string.quick_capture_unsupported)
         if (service == null) return@runAction notice(R.string.ball_screen_needs_a11y)
         if (source == null) return@runAction notice(R.string.quick_capture_no_source)
         bar?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
-        captureScreenAttachment(service, source, wm.captureSystemBars(), ::notice)?.let(current::replaceScreen)
+        captureScreenAttachment(service, source, wm.captureSystemBars(), ::notice)?.let { image ->
+            current.replaceScreen(image)
+            if (prompt == null) current.clearPreset() else current.applyPreset(prompt)
+        }
     }
 
     private fun send(current: QuickDraft) = runAction(current) { id ->

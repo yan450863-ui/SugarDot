@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -17,15 +19,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.designsystem.*
+import io.github.jackwener.dsh.feature.quick.ScreenDraftActions
 import io.github.jackwener.dsh.feature.quick.QuickDraft
 
 @Composable
@@ -50,6 +59,12 @@ private fun StatusLabel(label: Int) {
 }
 
 @Composable
+private fun BarArrow(open: Boolean) {
+    val angle by animateFloatAsState(if (open) 90f else 0f, label = "arrow")
+    DIcon(R.drawable.dsw_chevron_right_outline, modifier = Modifier.rotate(angle), size = 14.dp, tint = Color.LightGray)
+}
+
+@Composable
 internal fun FloatingPill(island: Boolean, label: Int, onOpen: () -> Unit) {
     if (!island) {
         Text(stringResource(label), Modifier.background(Color(0x880E1219), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
@@ -62,24 +77,34 @@ internal fun FloatingPill(island: Boolean, label: Int, onOpen: () -> Unit) {
             StatusMark(label)
             Spacer(Modifier.width(36.dp))
             StatusLabel(label)
+            Spacer(Modifier.width(4.dp))
+            BarArrow(false)
         }
     }
 }
 
 @Composable
 internal fun FloatingBar(
-    draft: QuickDraft, label: Int, action: FloatAction?, canSend: Boolean,
+    draft: QuickDraft, rows: List<SessionEntity>, label: Int, action: FloatAction?, canSend: Boolean,
     island: Boolean, right: Boolean, anchorY: Dp,
-    onClose: () -> Unit, onJump: () -> Unit, onAction: (FloatAction) -> Unit,
-    onCapture: () -> Unit, onSend: () -> Unit,
+    onClose: () -> Unit, onSelect: (String?) -> Unit, onJump: () -> Unit, onAction: (FloatAction) -> Unit,
+    onCapture: (String?) -> Unit, onSend: () -> Unit,
 ) {
+    var choosing by remember { mutableStateOf(false) }
+    var tools by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val manager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val fallback = stringResource(R.string.quick_draft_new_chat)
+    val title = rows.firstOrNull { it.id == draft.target }?.title.orEmpty().ifBlank { fallback }
     val shape = RoundedCornerShape(26.dp)
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) { progress.animateTo(1f, spring(.82f, 550f)) }
     val align = when { island -> Alignment.TopCenter; right -> Alignment.TopEnd; else -> Alignment.TopStart }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding().clickable(remember { MutableInteractionSource() }, null, onClick = onClose)
         .padding(horizontal = 8.dp), contentAlignment = align) {
-        val y = anchorY.coerceIn(0.dp, (maxHeight - 120.dp).coerceAtLeast(0.dp))
+        val height = when { choosing -> 310.dp; tools -> 184.dp; else -> 120.dp }
+        val y = anchorY.coerceIn(0.dp, (maxHeight - height).coerceAtLeast(0.dp))
         Column(Modifier.padding(top = y).widthIn(max = 344.dp).fillMaxWidth().graphicsLayer {
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (island) .5f else if (right) 1f else 0f, 0f)
             scaleX = .5f + progress.value * .5f
@@ -87,12 +112,22 @@ internal fun FloatingBar(
             alpha = progress.value.coerceIn(0f, 1f)
         }.clip(shape).background(Color.Black).animateContentSize().padding(start = 8.dp, end = 8.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).height(46.dp).pressable(onClose, CircleShape,
-                    onClickLabel = stringResource(R.string.user_msg_collapse)).padding(start = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).height(46.dp).pressable({
+                    manager.clearFocus()
+                    choosing = !choosing
+                    tools = false
+                }, CircleShape, !draft.busy).padding(start = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusMark(label)
-                    StatusLabel(if (draft.busy) R.string.float_busy else label)
-                    DIcon(R.drawable.dsw_chevron_up_outline, size = 14.dp, tint = Color.LightGray)
+                    Text(title, Modifier.weight(1f, fill = false), color = Color.White, style = DshType.s14m,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BarArrow(choosing)
+                }
+                Row(Modifier.height(46.dp).pressable(onClose, CircleShape,
+                    onClickLabel = stringResource(R.string.user_msg_collapse)).padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.widthIn(max = 80.dp)) { StatusLabel(if (draft.busy) R.string.float_busy else label) }
+                    BarArrow(true)
                 }
                 if (action != null) Crossfade(action, label = "task") { current ->
                     val pause = current == FloatAction.Pause
@@ -103,24 +138,46 @@ internal fun FloatingBar(
                 IconBtn(R.drawable.dsw_right_up_outline, onJump, tint = Color.White, iconSize = 20.dp,
                     contentDescription = stringResource(R.string.open_in_app))
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val image = draft.composer.images.firstOrNull()
-                IconBtn(R.drawable.sugar_camera, onCapture, iconSize = 22.dp, tint = Color.White, enabled = !draft.busy,
-                    contentDescription = stringResource(if (image == null) R.string.quick_draft_ask_screen else R.string.quick_draft_reshoot))
-                if (image != null) {
-                    Image(image.thumb.asImageBitmap(), stringResource(R.string.quick_draft_image_preview),
-                        Modifier.size(34.dp, 44.dp).clip(Radius.sm).background(NightSugar.bgModule))
-                    IconBtn(R.drawable.dsw_close_outline, { draft.removeImage(image) }, size = 32.dp, tint = Color.White,
-                        enabled = !draft.busy, contentDescription = stringResource(R.string.remove_attachment))
+            CompositionLocalProvider(LocalDshColors provides NightSugar) {
+                if (choosing) {
+                    MenuItem(stringResource(R.string.float_new_chat), { onSelect(null); choosing = false },
+                        icon = R.drawable.dsw_new_chat_outline)
+                    LazyColumn(Modifier.heightIn(max = 208.dp)) {
+                        items(rows.filter { !it.archived && it.hostId == null }, key = { it.id }) { row ->
+                            MenuItem(row.title.ifBlank { fallback }, { onSelect(row.id); choosing = false },
+                                selected = row.id == draft.target)
+                        }
+                    }
+                    return@CompositionLocalProvider
                 }
-                CompositionLocalProvider(LocalDshColors provides NightSugar) {
-                    DInput(draft.composer.text, { draft.composer.text = it }, Modifier.weight(1f),
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val image = draft.composer.images.firstOrNull()
+                    IconBtn(R.drawable.sugar_screenshot, {
+                        manager.clearFocus()
+                        tools = !tools
+                    }, iconSize = 22.dp, tint = if (tools) NightSugar.selectionAccent else Color.White,
+                        enabled = !draft.busy, contentDescription = stringResource(R.string.screenshot))
+                    if (image != null) {
+                        Image(image.thumb.asImageBitmap(), stringResource(R.string.quick_draft_image_preview),
+                            Modifier.size(34.dp, 44.dp).clip(Radius.sm).background(NightSugar.bgModule))
+                        IconBtn(R.drawable.dsw_close_outline, { draft.removeImage(image) }, size = 32.dp, tint = Color.White,
+                            enabled = !draft.busy, contentDescription = stringResource(R.string.remove_attachment))
+                    }
+                    DInput(draft.composer.text, { draft.composer.text = it }, Modifier.weight(1f).focusRequester(focus),
                         placeholder = stringResource(if (image == null) R.string.send_message else R.string.quick_draft_question),
                         enabled = !draft.busy, trailing = {
                             IconBtn(R.drawable.sugar_send_arrow, onSend, tint = Color.White, iconSize = 20.dp,
                                 enabled = canSend && !draft.busy && draft.composer.text.isNotBlank(),
                                 contentDescription = stringResource(R.string.quick_draft_send))
                         })
+                }
+                if (tools) ScreenDraftActions(onAsk = {
+                    tools = false
+                    focus.requestFocus()
+                    keyboard?.show()
+                }) { prompt ->
+                    tools = false
+                    onCapture(prompt)
                 }
             }
         }
