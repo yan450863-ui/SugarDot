@@ -22,6 +22,21 @@ import org.robolectric.RobolectricTestRunner
 class QuickDraftTest {
     private fun image(data: String) = ImageAttachment("image/jpeg", data, Bitmap.createBitmap(12, 24, Bitmap.Config.ARGB_8888))
 
+    @Test fun switchingChatKeepsQuestionAndReplacingTranslationClearsOnlyPreset() {
+        val draft = QuickDraft(isScreen = true, originalTarget = "first")
+        draft.composer.text = "问题"
+        draft.applyPreset("翻译")
+        draft.replaceScreen(image("one"))
+        draft.target = "second"
+        assertEquals("翻译\n\n问题", draft.composer.text)
+        assertEquals(listOf("image/jpeg" to "one"), draft.outgoingImages())
+        draft.replaceScreen(image("two"))
+        draft.clearPreset()
+        assertEquals("问题", draft.composer.text)
+        assertEquals(listOf("image/jpeg" to "two"), draft.outgoingImages())
+        assertEquals("second", draft.target)
+    }
+
     @Test fun encodedScreenIsBothThePreviewAndOutgoingAttachment() = runBlocking {
         val converted = ComposerState()
         val bitmap = Bitmap.createBitmap(240, 480, Bitmap.Config.ARGB_8888)

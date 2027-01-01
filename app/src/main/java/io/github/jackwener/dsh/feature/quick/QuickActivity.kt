@@ -2,10 +2,8 @@ package io.github.jackwener.dsh.feature.quick
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowInsets
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
@@ -75,7 +73,6 @@ import io.github.jackwener.dsh.feature.conversation.ComposerSlot
 import io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal
 import io.github.jackwener.dsh.feature.conversation.PermissionCard
 import io.github.jackwener.dsh.feature.conversation.QuickViewModel
-import io.github.jackwener.dsh.feature.conversation.addBitmap
 import io.github.jackwener.dsh.feature.conversation.addImages
 import io.github.jackwener.dsh.feature.conversation.draftFor
 import io.github.jackwener.dsh.feature.conversation.rememberComposerState
@@ -413,7 +410,7 @@ class QuickActivity : ComponentActivity() {
                     return@launch
                 }
                 val decor = window.decorView
-                val systemBars = captureSystemBars()
+                val systemBars = windowManager.captureSystemBars()
                 val keyboard = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 keyboard?.hideSoftInputFromWindow(decor.windowToken, 0)
                 moved = moveTaskToBack(true)
@@ -421,25 +418,7 @@ class QuickActivity : ComponentActivity() {
                     reportFailure(R.string.quick_capture_failed)
                     return@launch
                 }
-                val image = when (val capture = captureBehindPanel(a11y, source, systemBars)) {
-                    is QuickCapture.Image -> capture.bitmap
-                    is QuickCapture.Failure -> {
-                        reportFailure(when (capture) {
-                            QuickCapture.Failure.NO_SOURCE -> R.string.quick_capture_no_source
-                            QuickCapture.Failure.OBSCURED -> R.string.quick_capture_obscured
-                            QuickCapture.Failure.PROTECTED -> R.string.quick_capture_protected
-                            QuickCapture.Failure.NO_FRAME -> R.string.quick_capture_failed
-                        })
-                        return@launch
-                    }
-                }
-                val converted = io.github.jackwener.dsh.feature.conversation.ComposerState()
-                try { addBitmap(applicationContext, converted, image) }
-                finally { if (converted.images.none { it.thumb === image }) image.recycle() }
-                val attachment = converted.images.firstOrNull() ?: run {
-                    reportFailure(R.string.quick_capture_failed)
-                    return@launch
-                }
+                val attachment = captureScreenAttachment(a11y, source, systemBars, ::reportFailure) ?: return@launch
                 if (vm.id != target || incoming.active !== draft || captureSource !== source) {
                     attachment.thumb.recycle()
                     reportFailure(R.string.quick_capture_no_source)
@@ -481,19 +460,6 @@ class QuickActivity : ComponentActivity() {
             !canReturnFromCapture(source)) return
         runCatching { a11y.startActivity(reopen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         kotlinx.coroutines.delay(450L)
-    }
-
-    @androidx.annotation.RequiresApi(30)
-    private fun captureSystemBars(): List<Rect> {
-        val inset = window.decorView.rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
-            ?: return emptyList()
-        val bounds = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds
-        return buildList {
-            if (inset.top > 0) add(Rect(bounds.left, bounds.top, bounds.right, bounds.top + inset.top))
-            if (inset.bottom > 0) add(Rect(bounds.left, bounds.bottom - inset.bottom, bounds.right, bounds.bottom))
-            if (inset.left > 0) add(Rect(bounds.left, bounds.top, bounds.left + inset.left, bounds.bottom))
-            if (inset.right > 0) add(Rect(bounds.right - inset.right, bounds.top, bounds.right, bounds.bottom))
-        }
     }
 
     private fun open(sessionId: String?) {
