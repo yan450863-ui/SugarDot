@@ -4,6 +4,9 @@ import io.github.jackwener.dsh.core.designsystem.*
 
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -40,6 +44,9 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
@@ -128,7 +135,38 @@ import io.github.jackwener.dsh.core.designsystem.MenuDivider
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import androidx.compose.foundation.gestures.detectTapGestures
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+// Change the measured height so the following rows move with the drawer.
+private fun Modifier.disclose(progress: State<Float>, merging: Boolean = false) = clipToBounds().layout { measurable, constraints ->
+    val child = measurable.measure(constraints)
+    val fraction = if (merging) 1f - progress.value else progress.value
+    val height = (child.height * fraction).roundToInt()
+    layout(child.width, height) {
+        if (merging) child.placeRelative(0, 0)
+        else child.placeRelativeWithLayer(0, height - child.height) { alpha = fraction }
+    }
+}
+
+@Composable
+private fun rememberToolBatch(rows: List<ConversationRow>, motion: Boolean): Pair<Set<String>, State<Float>> {
+    val tools = remember(rows, motion) { if (motion) rows.joiningTools() else emptySet() }
+    var settled by remember(motion) { mutableStateOf(tools) }
+    val latest by rememberUpdatedState(tools)
+    val joining = tools - settled
+    val progress = remember(joining.isNotEmpty()) { Animatable(0f) }
+    // A fixed window absorbs more completions without restarting on every token.
+    LaunchedEffect(joining.isNotEmpty()) {
+        if (joining.isNotEmpty()) {
+            delay(140)
+            progress.animateTo(1f, tween(260))
+        }
+        settled = latest
+    }
+    return joining to progress.asState()
+}
 
 /**
  * The message stream (dsh ChatView): user bubbles, per-turn header, folded process rows, plain
@@ -189,9 +227,42 @@ internal fun ChatStream(
             previousMessage = latestMessage
         }
     }
+    val lastTurn = conv.turns.lastOrNull()
+    val motion = rememberHomeMotion()
+    var clicked by remember(live.sessionId) { mutableStateOf<String?>(null) }
     val savedExpansion = expanded.toMap()
+    // Keep the children mounted while a manual close is in progress.
+    val manual = clicked
+    val mounted = if (manual != null) savedExpansion + (manual to true) else savedExpansion
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
-    val rows = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
+    val projected = remember(conv.turns, mounted, rowCache) { rowCache.project(conv, mounted) }
+    val header = projected.lastOrNull { it is ConversationRow.Header && it.turn === lastTurn } as? ConversationRow.Header
+    val drawer = manual ?: header?.expansionKey
+    val open = if (manual != null) savedExpansion[manual] == true else header?.hasProcess != true || header.expanded
+    val state = remember(live.sessionId, drawer, motion) { MutableTransitionState(if (manual == null) open else !open) }
+    // Only a settled reply can close the process. Let the last tool batch finish first.
+    val automatic = manual == null && !open && drawer != null && drawer !in savedExpansion
+    var closeReady by remember(live.sessionId, drawer, automatic) { mutableStateOf(false) }
+    val pendingClose = automatic && state.currentState && !closeReady
+    state.targetState = open || pendingClose
+    val transition = rememberTransition(state, label = "process")
+    val reveal = transition.animateFloat(transitionSpec = { tween(280) }, label = "height") { if (it) 1f else 0f }
+    val moving = motion && !state.isIdle
+    LaunchedEffect(manual, moving) { if (!moving) clicked = null }
+    // Keep the outgoing process mounted throughout the drawer animation.
+    var visibleProcess by remember(live.sessionId, lastTurn?.key) { mutableStateOf<List<ConversationRow>?>(null) }
+    val holding = automatic && (state.targetState || moving)
+    val staged = if (holding) visibleProcess ?: projected else projected
+    if (!holding) SideEffect { visibleProcess = projected.takeIf { header?.hasProcess == true && header.expanded } }
+    val (joining, progress) = key(live.sessionId, lastTurn?.key) { rememberToolBatch(staged, motion && follow) }
+    val rows = remember(staged, joining) { staged.stageToolBatch(joining) }
+    LaunchedEffect(drawer, pendingClose, joining.isEmpty()) {
+        if (pendingClose && joining.isEmpty()) closeReady = true
+    }
+    val animating = moving || manual != null
+    val children = remember(rows, animating, drawer) {
+        if (animating && drawer != null) rows.disclosureRows(drawer) else emptySet()
+    }
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
     val restoreKey = remember(listState, following) { anchorKey.takeUnless { follow } }
@@ -286,7 +357,8 @@ internal fun ChatStream(
             }
         }
     }
-    LaunchedEffect(listState, following) {
+    LaunchedEffect(listState, following, motion) {
+        var viewportHeight = 0
         fun tailScroll(): Pair<Int, Int?>? {
             if (!follow || listState.isScrollInProgress || !listState.canScrollForward) return null
             val layout = listState.layoutInfo
@@ -296,15 +368,24 @@ internal fun ChatStream(
             val overflow = last?.let { it.offset + it.size + layout.afterContentPadding - layout.viewportEndOffset }
             return lastIndex to overflow
         }
-        snapshotFlow { tailScroll() }.collect { target ->
+        snapshotFlow { listState.layoutInfo.viewportSize.height to tailScroll() }.collect { (height, target) ->
+            val resizing = height != viewportHeight
+            viewportHeight = height
             if (target != null) {
                 // A gesture can cancel this scroll through Compose's MutatorMutex. Keep observing.
                 coroutineScope {
                     launch {
-                        withFrameNanos { }
+                        // The keyboard and composer already animate the viewport. Follow their size directly.
+                        if (!resizing) withFrameNanos { }
                         val (index, overflow) = tailScroll() ?: return@launch
-                        if (overflow == null) listState.scrollToItem(index)
-                        else if (overflow > 0) listState.scrollBy(overflow.toFloat())
+                        val smooth = motion && !resizing && height == listState.layoutInfo.viewportSize.height
+                        if (overflow == null) {
+                            if (smooth) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+                        } else if (overflow > 0) {
+                            // Re-evaluate the remaining distance each frame, including new lines.
+                            val step = if (smooth) (overflow * .22f).coerceAtLeast(1f) else overflow.toFloat()
+                            listState.scrollBy(step)
+                        }
                     }
                 }
             }
@@ -336,6 +417,13 @@ internal fun ChatStream(
             items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
                 val turn = row.turn
                 val rowActions = actions?.let { TurnActions(it, conv.turns, turn, turnActions != null) }
+                val merging = row is ConversationRow.Step && row.turn === staged.last().turn && row.block.key in joining
+                val movement = when {
+                    row.key in children -> Modifier.disclose(reveal)
+                    merging && row is ConversationRow.Step && !row.grouped -> Modifier.disclose(progress, merging = true)
+                    motion && row is ConversationRow.Text && row.isReply -> Modifier.animateItem(tween(145), null, null)
+                    else -> Modifier
+                }
                 when (row) {
                     is ConversationRow.User -> turn.user?.let { user ->
                         if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
@@ -343,7 +431,18 @@ internal fun ChatStream(
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
                     is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step, is ConversationRow.ReplyDivider ->
-                        TurnProcessRow(row, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing) { key, open -> expanded[key] = open }
+                        Box(movement) {
+                            val displayed = when {
+                                !state.targetState && row is ConversationRow.Header && row.expansionKey == drawer -> row.copy(expanded = false)
+                                !state.targetState && row is ConversationRow.Group && row.expansionKey == drawer -> row.copy(expanded = false)
+                                else -> row
+                            }
+                            TurnProcessRow(displayed, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing,
+                                if (merging) progress else null) { name, show ->
+                                expanded[name] = show
+                                clicked = if (motion) name else null
+                            }
+                        }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
                         InlineWorkspaceImages(turn, artifacts, row.directory)
@@ -355,7 +454,7 @@ internal fun ChatStream(
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
                     }
-                    is ConversationRow.Text -> Column(Modifier.padding(vertical = skin.gap.dp)) {
+                    is ConversationRow.Text -> Column(movement.padding(vertical = skin.gap.dp)) {
                         val raw = row.block.text
                         val localReply = live.hostId == null && row.isReply && !compact && live.sessionId.isNotBlank()
                         val hasMarker = localReply && THEME_TAG in raw && raw.takeLast(2049).trimEnd().substringAfterLast('\n').startsWith(THEME_TAG)
@@ -499,11 +598,11 @@ private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) 
 internal fun TurnProcessRow(
     row: ConversationRow, sessionId: String,
     changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?,
-    onDisclosure: () -> Unit, toggle: (String, Boolean) -> Unit,
+    onDisclosure: () -> Unit, merge: State<Float>? = null, toggle: (String, Boolean) -> Unit,
 ) {
     val turn = row.turn
     when (row) {
-        is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = if (row.expanded) 4.dp else 0.dp)) {
+        is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
             val onToggle: (() -> Unit)? = if (row.hasProcess) ({
                 onDisclosure()
                 toggle(row.expansionKey, !row.expanded)
@@ -529,7 +628,7 @@ internal fun TurnProcessRow(
                 is Block.Compaction -> CompactionRow(block, onDisclosure)
                 is Block.Notice -> if (block.kind == LLM_RETRY) ReconnectNotice(block, onDisclosure) else NoticeRow(block)
                 is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure, initiallyOpen = true) }
-                is Block.Tool -> ToolRow(block, sessionId, onDisclosure, row.grouped)
+                is Block.Tool -> ToolRow(block, sessionId, onDisclosure, row.grouped, merge)
                 else -> Unit
             }
         }
@@ -874,8 +973,8 @@ internal fun sessionActivityLabel(activity: SessionActivity): Int = when (activi
 }
 
 @Composable
-internal fun DockedRunStatus(text: String, active: Boolean) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
+internal fun DockedRunStatus(text: String, active: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier.wrapContentWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
         ShimmerText(text, DshType.row13, ChatPalette.processInk, active && rememberHomeMotion(),
             highlight = Dsh.colors.labelPrimary)
     }
@@ -885,7 +984,8 @@ internal fun DockedRunStatus(text: String, active: Boolean) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.jackwener.dsh.core.engine.EngineState? = null,
-                     screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown, docked: Boolean = false) {
+                     screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown,
+                     docked: Boolean = false, modifier: Modifier = Modifier) {
     val c = Dsh.colors
     val context = LocalContext.current
     val retry = (lastTurn?.blocks?.lastOrNull() as? Block.Notice)?.retry
@@ -914,7 +1014,7 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
     if (docked) {
         val reconnecting = retry != null && activity.kind in setOf(SessionActivityKind.WaitingModel, SessionActivityKind.NextStep)
         DockedRunStatus(if (reconnecting) reconnectTitle(checkNotNull(retry)) else text,
-            working || activity.kind == SessionActivityKind.Replying || activity.kind == SessionActivityKind.Starting)
+            working || activity.kind == SessionActivityKind.Replying || activity.kind == SessionActivityKind.Starting, modifier)
         return
     }
     val now = visibleClock(live.running)

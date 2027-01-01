@@ -13,7 +13,7 @@
     <string name="conn_unknown">状态待确认</string>
     <string name="conn_unconfigured">网页登录未配置</string>
     <string name="conn_login">登录 GitHub</string>
-    <string name="conn_issue_scope">本机对话共用授权，到期前按需续期。上传附件需确认。</string>
+    <string name="conn_issue_scope">本机对话共用。提交、PR、Issue 和发布遵循当前权限模式。</string>
     <string name="conn_verify">检查连接</string>
     <string name="conn_forget">断开本机连接</string>
     <string name="conn_local">不会撤销 GitHub 端授权</string>
@@ -28,10 +28,10 @@
     <string name="conn_manual">手动凭据</string>
     <string name="conn_manual_note">网站密码与 CLI 令牌 · 系统验证后管理，不自动登录</string>
     <string name="conn_open">连接 GitHub</string>
-    <string name="conn_continue">连接 GitHub 后，本次操作会继续。上传前会单独确认。</string>
+    <string name="conn_continue">连接后继续，写入遵循当前权限模式。</string>
     <string name="conn_choose">使用令牌</string>
     <string name="conn_choose_hint">解锁后选择 GitHub 细粒度令牌，仅供本机对话使用。</string>
-    <string name="conn_grant">授权 %1$s · %2$s 给本机对话使用？\n\n可以读取授权仓库、Issue、PR 和发行版。上传附件仍需确认。连接最长 8 小时，断开或进程结束即失效。</string>
+    <string name="conn_grant">授权 %1$s · %2$s 给本机对话使用？\n\n可读取授权仓库，按权限模式提交、开 PR、发 Issue、评论和发布版本。最长 8 小时，断开或进程结束即失效。</string>
     <string name="conn_use">允许本机对话使用</string>
     <string name="conn_temporary">已连接 · 最长 8 小时</string>
     <string name="conn_upload">上传到 GitHub 发行版</string>

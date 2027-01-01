@@ -72,7 +72,7 @@ internal class LinuxTools(
 
     override val tools = listOf(
         object : Tool("linux_exec", ToolGroup.Files, Risk.dangerous, false,
-            "Run one non-interactive Debian Bash command (python3, git) in this chat's workspace. HOME is project-scoped. Never store credentials or run interactive login here. Prefer github_account, service_cli and github_release_upload when available. " +
+            "Run one non-interactive Debian Bash command (python3, git) in this chat's workspace. HOME is project-scoped. Never store credentials or run interactive login here. Prefer github_account, github_work, service_cli and github_release_upload when available. " +
                 "sugarapp is injected only when command starts with sugarapp. Pass cwd separately, without a cd or shell prefix. Never probe private directories or search for a sugarapp executable. Inspect existing projects with sugarapp inspect . and check tools with sugarapp doctor. Preserve existing sources, lockfiles and data. " +
                 "Start new projects with sugarapp init slug web|python|node|blank|ledger|android [--git]. Use web for multiple static files, blank or ledger for one inline page. Keep sugarapp.json files explicit. " +
                 "Use sugarapp venv slug for Python isolation, npm or corepack pnpm according to the lockfile. Keep downloads and project scripts within the authorized scope. Do not request the same permission again. " +

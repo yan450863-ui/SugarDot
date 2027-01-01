@@ -1,10 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="starlight_hello">你好，我是糖点</string>
-    <string name="starlight_good_morning">早上好，我是糖点</string>
-    <string name="starlight_good_afternoon">下午好，我是糖点</string>
-    <string name="starlight_good_evening">晚上好，我是糖点</string>
-    <string name="starlight_prompt">今天想做点什么？</string>
+    <string-array name="starlight_morning">
+        <item>早安呀，我是糖点</item>
+        <item>早上好，认识你真开心</item>
+        <item>早呀，今天想做点什么？</item>
+    </string-array>
+    <string-array name="starlight_morning_resume">
+        <item>早安，昨晚睡得好吗？</item>
+        <item>早呀，又见到你啦</item>
+        <item>早安，咱们接着聊吗？</item>
+        <item>早上好，今天也一起吧</item>
+    </string-array>
+    <string-array name="starlight_morning_back">
+        <item>回来啦，早饭吃了吗？</item>
+        <item>早呀，还有什么想聊的？</item>
+        <item>又见面啦，早上好呀</item>
+    </string-array>
+    <string-array name="starlight_noon">
+        <item>中午好呀，我是糖点</item>
+        <item>中午好，上午过得怎样？</item>
+        <item>嗨，午休想聊点什么？</item>
+    </string-array>
+    <string-array name="starlight_noon_resume">
+        <item>中午好，吃过午饭了吗？</item>
+        <item>午安，忙了一上午吧</item>
+        <item>中午好，一起歇会儿吧</item>
+        <item>午安，咱们接着聊吗？</item>
+    </string-array>
+    <string-array name="starlight_noon_back">
+        <item>回来啦，午饭吃了什么？</item>
+        <item>午安，还想聊点什么？</item>
+        <item>又见面啦，午休愉快</item>
+    </string-array>
+    <string-array name="starlight_afternoon">
+        <item>下午好呀，我是糖点</item>
+        <item>嗨，今天想聊点什么？</item>
+        <item>下午好，很高兴见到你</item>
+    </string-array>
+    <string-array name="starlight_afternoon_resume">
+        <item>下午好，又见到你啦</item>
+        <item>下午好，接着上次聊吗？</item>
+        <item>下午好，今天过得怎么样？</item>
+        <item>下午好呀，忙得怎么样？</item>
+    </string-array>
+    <string-array name="starlight_afternoon_back">
+        <item>回来啦，还想聊点什么？</item>
+        <item>嗨，有什么新点子吗？</item>
+        <item>又见面啦，聊点别的？</item>
+    </string-array>
+    <string-array name="starlight_evening">
+        <item>晚上好呀，我是糖点</item>
+        <item>嗨，今晚想聊些什么？</item>
+        <item>晚上好，很高兴认识你</item>
+    </string-array>
+    <string-array name="starlight_evening_resume">
+        <item>晚上好，今天辛苦啦</item>
+        <item>嗨，今晚还想接着聊吗？</item>
+        <item>晚上好，欢迎回来呀</item>
+        <item>晚上好，晚饭吃了吗？</item>
+    </string-array>
+    <string-array name="starlight_evening_back">
+        <item>回来啦，今晚过得怎样？</item>
+        <item>嗨，还有什么想聊的？</item>
+        <item>又见面啦，今晚聊点啥？</item>
+    </string-array>
+    <string-array name="starlight_night">
+        <item>嗨，今晚我陪你聊聊</item>
+        <item>晚上好，我是糖点呀</item>
+        <item>嗨，睡前想聊点什么？</item>
+    </string-array>
+    <string-array name="starlight_night_resume">
+        <item>夜深了，又见到你啦</item>
+        <item>嗨，今晚咱们接着聊？</item>
+        <item>夜深了，陪你聊一会儿？</item>
+        <item>晚上好，今天还顺利吗？</item>
+    </string-array>
+    <string-array name="starlight_night_back">
+        <item>回来啦，我还在这儿呢</item>
+        <item>嗨，还想再聊一会儿？</item>
+        <item>又见面啦，睡前聊聊？</item>
+    </string-array>
+    <string-array name="starlight_running">
+        <item>回来啦，我还在忙着呢</item>
+        <item>嗨，我还在接着做呢</item>
+    </string-array>
+    <string-array name="starlight_approval">
+        <item>回来啦，帮我确认一下？</item>
+        <item>嗨，有件事等你确认</item>
+    </string-array>
+    <string-array name="starlight_question">
+        <item>回来啦，想问你个问题</item>
+        <item>你好呀，帮我拿个主意？</item>
+    </string-array>
     <string name="starlight_candy">糖点</string>
     <string name="starlight_ripple">触发涟漪</string>
 </resources>

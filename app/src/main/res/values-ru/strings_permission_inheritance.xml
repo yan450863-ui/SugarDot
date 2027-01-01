@@ -21,6 +21,7 @@
     <string name="tool_view_image">Просмотр изображения</string>
     <string name="process_image_count">Изображения</string>
     <string name="searches_run">Поисковых запросов: %1$d</string>
+    <string name="web_searches_run">Поисков в интернете: %1$d</string>
     <string name="commands_ran">Выполнено команд: %1$d</string>
     <string name="commands_running">Выполняется команд: %1$d</string>
     <string name="process_command_count">Команды</string>

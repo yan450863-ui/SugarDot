@@ -13,7 +13,7 @@
     <string name="conn_unknown">Не проверено</string>
     <string name="conn_unconfigured">Вход через сайт не настроен</string>
     <string name="conn_login">Войти в GitHub</string>
-    <string name="conn_issue_scope">Общий доступ для локальных чатов с продлением по мере необходимости. Загрузки требуют подтверждения.</string>
+    <string name="conn_issue_scope">Общий доступ для чатов устройства. Коммиты, PR, задачи и релизы зависят от режима разрешений.</string>
     <string name="conn_verify">Проверить подключение</string>
     <string name="conn_forget">Отключить на устройстве</string>
     <string name="conn_local">Не отзывает доступ на GitHub</string>
@@ -28,10 +28,10 @@
     <string name="conn_manual">Сохранённые данные</string>
     <string name="conn_manual_note">Пароли и токены CLI · Разблокируйте для управления, без автовхода</string>
     <string name="conn_open">Подключить GitHub</string>
-    <string name="conn_continue">Задача продолжится после входа. Загрузка требует отдельного подтверждения.</string>
+    <string name="conn_continue">После входа задача продолжится. Запись зависит от режима разрешений.</string>
     <string name="conn_choose">Использовать токен</string>
     <string name="conn_choose_hint">Разблокируйте и выберите токен GitHub с точными правами для локальных чатов.</string>
-    <string name="conn_grant">Разрешить чатам использовать %1$s · %2$s?\n\nЧтение разрешённых репозиториев, задач, PR и релизов. Каждая загрузка требует подтверждения. До 8 часов, отключения или завершения процесса.</string>
+    <string name="conn_grant">Разрешить локальным чатам использовать %1$s · %2$s?\n\nЧаты смогут читать выбранные репозитории и создавать коммиты, PR, задачи, комментарии и релизы в рамках режима разрешений. До 8 часов, отключения или завершения процесса.</string>
     <string name="conn_use">Разрешить локальным чатам</string>
     <string name="conn_temporary">Подключено · до 8 часов</string>
     <string name="conn_upload">Загрузить в релиз GitHub</string>

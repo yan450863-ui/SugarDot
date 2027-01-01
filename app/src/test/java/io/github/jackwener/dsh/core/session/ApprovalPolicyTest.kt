@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ApprovalPolicyTest {
+    @Test fun repositoryWritesRespectPresetAndStayWithinOneRepositoryAndAction() {
+        val tool = "github_work"
+        assertEquals(false, automaticToolApproval(ReadOnly, tool, Risk.write))
+        assertNull(automaticToolApproval(Ask, tool, Risk.write))
+        assertEquals(true, automaticToolApproval(Full, tool, Risk.write))
+        fun scope(repo: String, action: String) = turnApprovalScope(tool, """{"repo":"$repo","action":"$action"}""")
+        assertNotEquals(scope("a/b", "commit_pr"), scope("a/c", "commit_pr"))
+        assertNotEquals(scope("a/b", "commit_pr"), scope("a/b", "release"))
+    }
+
     private fun message(seq: Long, text: String, kind: String = "user") = LoggedEvent(seq, "user/message", seq,
         requireNotNull(parseArgs("""{"source":{"kind":"$kind"},"content":[{"type":"text","text":"$text"}]}""")))
 

@@ -69,15 +69,6 @@
     <string name="sugar_activity_file">Файл</string>
     <string name="sugar_activity_attention">Ждёт вас</string>
     <string name="sugar_home_continue">Продолжить</string>
-    <string name="sugar_home_quick">Быстрый старт</string>
-    <string name="sugar_quick_files">Разобрать папку</string>
-    <string name="sugar_quick_files_prompt">Помоги разобрать эту папку: </string>
-    <string name="sugar_quick_research">Найти и обобщить</string>
-    <string name="sugar_quick_research_prompt">Найди и кратко обобщи: </string>
-    <string name="sugar_quick_script">Написать скрипт</string>
-    <string name="sugar_quick_script_prompt">Напиши скрипт, который </string>
-    <string name="sugar_quick_summary">Пересказать документ</string>
-    <string name="sugar_quick_summary_prompt">Кратко перескажи главное из этого документа.</string>
     <plurals name="sugar_steps"><item quantity="one">%d шаг</item><item quantity="few">%d шага</item><item quantity="many">%d шагов</item><item quantity="other">%d шага</item></plurals>
     <string name="sugar_elapsed">· %1$s</string>
     <string name="sugar_status_failed">Ошибка</string>

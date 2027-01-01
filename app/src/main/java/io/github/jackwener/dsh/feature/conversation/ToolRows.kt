@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -124,7 +127,7 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
             onToggle = { onDisclosure(); open = !open }) {
             b.durationMs?.let { Text(Fmt.shortDuration(it), style = DshType.xxs12, color = ChatPalette.processInk) }
         }
-        ExpandBody(open, animate = false) {
+        ExpandBody(open) {
             Column(Modifier.padding(start = 22.dp, top = 4.dp, bottom = 4.dp)) {
                 if (live) DshMarkdown(b.text, compact = true)
                 else ReasoningTranslation(b.key, b.text, onDisclosure)
@@ -135,7 +138,8 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
 
 /** One execution event. Keep its timing and raw arguments attached to this block, even when call IDs repeat. */
 @Composable
-fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, grouped: Boolean = false) {
+fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, grouped: Boolean = false,
+            merge: State<Float>? = null) {
     val context = LocalContext.current
     val info = remember(t.name) { ToolPresentation.info(t.name) }
     val integration = t.integrationCall()
@@ -169,13 +173,23 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, gro
             else -> summary
         }
         val title = compactTitle ?: integration?.method?.integrationLabel() ?: stringResource(info.title)
-        SugarActivityRow(info.sugarActivity(), title,
-            if (compactTitle == null) status else null, open, { onDisclosure(); open = !open },
-            icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1) {
-            if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = ChatPalette.processInk)
-            if (duration != null && compactTitle == null) Text(duration, style = DshType.xxs12, color = ChatPalette.processInk, maxLines = 1)
+        Box(if (merge == null) Modifier else Modifier.clipToBounds()) {
+            Box(if (merge == null) Modifier else Modifier.graphicsLayer { alpha = if (grouped) merge.value else 0f }) {
+                SugarActivityRow(info.sugarActivity(), title,
+                    if (compactTitle == null) status else null, open, { onDisclosure(); open = !open },
+                    icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1) {
+                    if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = ChatPalette.processInk)
+                    if (duration != null && compactTitle == null) Text(duration, style = DshType.xxs12, color = ChatPalette.processInk, maxLines = 1)
+                }
+            }
+            if (merge != null) Box(Modifier.graphicsLayer {
+                translationY = -size.height * merge.value
+                alpha = 1f - merge.value
+            }) {
+                SugarActivityRow(info.sugarActivity(), title, status, icon = R.drawable.dsw_check_outline, maxLines = 1)
+            }
         }
-        ExpandBody(open, animate = false) {
+        ExpandBody(open) {
             Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val timestamp = remember(t.startTime) { Fmt.dateTime(t.startTime).substringAfter(' ') }
                 if (t.isImageView) toolSummary?.let { Text(it, style = DshType.xxs12, color = ChatPalette.processInk) }
@@ -244,18 +258,13 @@ private fun numbered(text: String, window: Int): String {
 internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, method: String? = null, onToggle: () -> Unit) {
     val info = ToolPresentation.info(tools.first().name)
     val integration = tools.first().integrationCall()
-    val label = when {
-        method != null -> stringResource(R.string.process_method_calls, method.integrationLabel(), tools.size)
-        integration != null -> stringResource(R.string.process_integration_used, integration.server.integrationLabel(), tools.size)
-        tools.first().isImageView -> stringResource(R.string.images_viewed, tools.size)
-        info.activity == Activity.Command -> stringResource(R.string.commands_ran, tools.size)
-        info.activity == Activity.Search || info.activity == Activity.WebSearch -> stringResource(R.string.searches_run, tools.size)
-        else -> ToolPresentation.fileTitle(LocalContext.current, tools) ?: (stringResource(info.title) + " × " + tools.size)
-    }
+    val context = LocalContext.current
+    val label = if (method != null) stringResource(R.string.process_method_calls, method.integrationLabel(), tools.size)
+        else remember(context, tools) { ToolPresentation.groupTitle(context, tools) }
     val elapsed = if (tools.first().name == "linux_output" && tools.all { (it.endTime ?: -1L) >= it.startTime })
         Fmt.shortDuration(tools.sumOf { requireNotNull(it.endTime) - it.startTime }) else null
     SugarActivityRow(info.sugarActivity(), label, summary = elapsed, expanded = expanded, onToggle = onToggle,
-        icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1)
+        icon = info.processIcon(integration), maxLines = 2)
 }
 
 /** Compaction row (dsh CompactionItem). */
@@ -278,7 +287,7 @@ fun CompactionRow(b: Block.Compaction, onDisclosure: () -> Unit = {}) {
         SugarActivityRow(SugarActivity.Context, if (after != null) summary else stringResource(R.string.sugar_activity_context),
             if (after != null) "" else summary, open,
             if (b.summary.isNotBlank()) ({ onDisclosure(); open = !open }) else null)
-        ExpandBody(open, animate = false) { Box(Modifier.padding(start = 22.dp)) { DshMarkdown(b.summary, compact = true) } }
+        ExpandBody(open) { Box(Modifier.padding(start = 22.dp)) { DshMarkdown(b.summary, compact = true) } }
     }
 }
 

@@ -6,6 +6,15 @@ import io.github.jackwener.dsh.core.session.MissionAction
 import io.github.jackwener.dsh.core.session.taskIntent
 import io.github.jackwener.dsh.core.session.taskStatusQuery
 import io.github.jackwener.dsh.core.session.taskDraft
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -70,9 +79,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.session.ApprovalOutcome
+import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.LocalSkin
+import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.composerPadding
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -590,7 +601,11 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         },
     ) {
     Box(Modifier.fillMaxSize()) {
-        HomeBackdrop(welcome = empty)
+        val homeMotion = rememberHomeMotion()
+        val period = rememberHomePeriod(empty)
+        HomeBackdrop(empty, period, homeMotion)
+        val headerColors = if (empty) homeColors(period) else Dsh.colors
+        if (headerColors.isDark && !Dsh.colors.isDark) NightHomeBars()
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
             .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
     val bottomSpace = composerBottomSpace(modelPicker, pickerOpen, drawerOpen)
@@ -600,14 +615,17 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
                 ?: stringResource(R.string.sugar_new_conversation)
         }
         androidx.compose.runtime.key(currentId) {
-            SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
+            CompositionLocalProvider(LocalDshColors provides headerColors) {
+                SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
+            }
             ThemeTrialBar()
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
-            ConversationBody(vm, currentId, live, conv, empty, composer, actions,
+            ConversationBody(vm, currentId, live, conv, empty, actions,
                 lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
+                period = period, homeMotion = homeMotion,
                 animateHome = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser)
         }
         if (conv != null) {
@@ -680,20 +698,36 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
 @Composable
 private fun ConversationBody(
     vm: HomeViewModel, currentId: String, live: SessionLive, conv: Conversation?,
-    empty: Boolean, composer: ComposerState, actions: MessageActions,
+    empty: Boolean, actions: MessageActions,
     lineage: io.github.jackwener.dsh.core.session.Lineage, artifacts: WorkspaceArtifacts?,
     streams: androidx.compose.runtime.saveable.SaveableStateHolder, onSettings: (String?) -> Unit, modifier: Modifier,
-    animateHome: Boolean,
+    animateHome: Boolean, period: HomePeriod, homeMotion: Boolean,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val navigation = remember(context) { context.getSharedPreferences("conversation-navigation", 0) }
+    val recentKey = "recent/${live.hostId.orEmpty()}"
+    var visitedChat by rememberSaveable(recentKey) { mutableStateOf(false) }
+    LaunchedEffect(currentId, recentKey, conv?.isEmpty) {
+        if (conv?.isEmpty == false) {
+            visitedChat = true
+            navigation.edit().putString(recentKey, currentId).apply()
+        }
+    }
     // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
     Box(modifier) {
-        when {
-            conv == null -> Unit
-            empty -> EmptyHero(vm, animateHome, onQuickStart = { text ->
-                composer.text = text
-                composer.focusRequest++
-            })
-            else -> streams.SaveableStateProvider("chat/$currentId") {
+        AnimatedVisibility(visible = empty,
+            enter = if (homeMotion && visitedChat) fadeIn(tween(300)) + scaleIn(tween(380), initialScale = .86f)
+                else EnterTransition.None,
+            exit = if (homeMotion) fadeOut(tween(280)) + slideOutVertically(tween(320)) { -it / 5 } +
+                scaleOut(tween(320), targetScale = .65f) else ExitTransition.None) {
+            // Keep the outgoing greeting and task tied to the home that is fading out.
+            val homeId = remember { currentId }
+            val lastId = remember { navigation.getString(recentKey, null) }
+            val returning = remember { visitedChat }
+            EmptyHero(vm, homeId, animateHome, lastId, returning, period, homeMotion, empty)
+        }
+        if (conv != null && !empty) {
+            streams.SaveableStateProvider("chat/$currentId") {
                 val mission by vm.mission.collectAsStateWithLifecycle()
                 val plan = mission?.takeIf { it.session == currentId && live.sessionId == currentId && live.hostId == null }
                 val planTurn = plan?.replyAnchor(conv)
@@ -720,19 +754,20 @@ private fun ConversationBody(
     }
 }
 
+internal fun recentHomeTask(sessions: List<SessionEntity>, currentId: String, lastId: String?): SessionEntity? {
+    val available = sessions.filter { it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
+    return available.firstOrNull { it.id == lastId } ?: available.maxByOrNull { it.updatedAt }
+}
+
 @Composable
-private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, onQuickStart: (String) -> Unit) {
+private fun EmptyHero(vm: HomeViewModel, currentId: String, animateHome: Boolean, lastId: String?,
+                      returning: Boolean, period: HomePeriod, homeMotion: Boolean, visible: Boolean) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
-    val currentId by vm.currentId.collectAsStateWithLifecycle()
-    val recent = remember(sessions, currentId) {
-        sessions.filter { it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
-            .maxByOrNull { it.updatedAt }
-    }
+    val recent = remember(sessions, currentId, lastId) { recentHomeTask(sessions, currentId, lastId) }
     val recentStatus = recent?.let { status[it.id] } ?: RowStatus.Idle
-    androidx.compose.runtime.key(currentId) {
-        HomeStarlight(recent, recentStatus, animateHome = animateHome, onOpen = vm::open, onQuickStart = onQuickStart)
-    }
+    HomeStarlight(recent, recentStatus, animateHome = animateHome, returning = returning,
+        period = period, motionEnabled = homeMotion, onOpen = { if (visible) vm.open(it) })
 }
 
 @Composable
@@ -747,12 +782,15 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
             }
         }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
         DownloadChips(downloads, locateDownload)
-        if (live.running) Box(Modifier.padding(horizontal = 16.dp)) {
-            RunningIndicator(live, conv.turns.lastOrNull(), docked = true)
-        }
-        Box(Modifier.composerPadding(LocalSkin.current, live.hasActionCard)) {
-            ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
-                sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.composerPadding(LocalSkin.current, live.hasActionCard)) {
+                ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
+                    sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)
+            }
+            if (live.running) {
+                RunningIndicator(live, conv.turns.lastOrNull(), docked = true,
+                    modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp).offset(y = (-22).dp).zIndex(1f))
+            }
         }
     }
 }
