@@ -6,7 +6,7 @@ export const GUIDE_TOPICS = Object.freeze({
   files: 'workspace files, finding results and exporting to the phone',
   build: 'software projects, APK builds, file conversion and verification',
   extensions: 'creating and importing SugarDot plugins and SKILL.md from GitHub',
-  github: 'GitHub releases, matching update packages, source pushes and release asset uploads',
+  github: 'GitHub private repositories, branches, commits, PRs, issues, releases, matching update packages and asset uploads',
   screen: 'operating phone apps, effects and handing control to the user',
   browser: 'opening pages, background tabs, downloads and connectivity checks',
   companions: 'Jian companion apps, installation and bridge troubleshooting',
@@ -156,8 +156,8 @@ Creating Jian App modules:
       'For a SugarDot plugin use a compatible DSH bundle. Inspect an existing working bundle and match its package.json dsh.bundle patch, entry point and SDK version. Include the referenced patch and built JavaScript in the archive. Verify package contents and test registration. Do not claim that arbitrary editor plugins or source-only TypeScript projects can load directly.',
       'Use skill-creator or plugin-creator for authoring and extension-manager for lifecycle tasks. Use extension_query and extension_manage when offered. Preserve requested refs. For a requested change call the tool directly. The app handles approval, including mandatory removal review. Verify the installed name, version, and enabled state. Report pending restarts separately.',
     ].join('\n') } : {}),
-    ...(available.has('github_account') || available.has('github_release') || available.has('linux_exec') ? { github: githubGuide({
-      account: available.has('github_account'), upload: available.has('github_release_upload'), cli: available.has('service_cli'),
+    ...(available.has('github_account') || available.has('github_work') || available.has('github_release') || available.has('linux_exec') ? { github: githubGuide({
+      account: available.has('github_account'), work: available.has('github_work'), upload: available.has('github_release_upload'), cli: available.has('service_cli'),
       release: available.has('github_release'), download: available.has('browser_download'),
       status: available.has('jian_download_status'), linux: available.has('linux_exec'), browser: available.has('browser_open'),
     }) } : {}),

@@ -13,6 +13,11 @@ test('repository grant is separate from release and feedback', () => {
   assert.doesNotMatch(guide('github_release').github, /github_account/)
   assert.match(guide('github_account').github, /separate from feedback/)
 })
+test('private repository development follows tool availability and recovers a pushed branch', () => {
+  assert.doesNotMatch(guide('github_account').github, /github_work/)
+  const text = guide('github_account', 'github_work').github
+  for (const term of ['Manage repository access', 'commit_pr', 'already pushed', 'Never merge']) assert.ok(text.includes(term))
+})
 test('the shared account takes precedence over shell authentication and release uploads', () => {
   const text = guide('github_account','github_release_upload','service_cli','linux_exec','browser_open').github
   assert.match(text, /service_cli/)

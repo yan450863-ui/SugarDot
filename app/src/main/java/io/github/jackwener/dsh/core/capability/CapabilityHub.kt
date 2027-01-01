@@ -645,7 +645,7 @@ class CapabilityHub @Inject constructor(
 
     companion object {
         private const val TAG = "CapabilityHub"
-        private val RECOVERABLE_WRITES = setOf("browser_download", "file_export_to_agent", "file_move_to_agent", "github_release_upload")
+        private val RECOVERABLE_WRITES = setOf("browser_download", "file_export_to_agent", "file_move_to_agent", "github_release_upload", "github_work")
 
         /** [t]'s descriptor as `capability/list` sends it. */
         fun listed(t: Tool): ToolDescriptor =

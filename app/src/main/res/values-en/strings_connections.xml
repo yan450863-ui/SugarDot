@@ -13,7 +13,7 @@
     <string name="conn_unknown">Not verified</string>
     <string name="conn_unconfigured">Web sign-in unavailable</string>
     <string name="conn_login">Sign in to GitHub</string>
-    <string name="conn_issue_scope">Share access across local chats. Renew on use. Confirm each upload.</string>
+    <string name="conn_issue_scope">Shared on this device. Commits, PRs, issues and releases follow the permission mode.</string>
     <string name="conn_verify">Check connection</string>
     <string name="conn_forget">Disconnect locally</string>
     <string name="conn_local">Does not revoke access on GitHub</string>
@@ -28,10 +28,10 @@
     <string name="conn_manual">Manual credentials</string>
     <string name="conn_manual_note">Passwords and CLI tokens · Unlock to manage, no automatic sign-in</string>
     <string name="conn_open">Connect GitHub</string>
-    <string name="conn_continue">This task will resume when connected. Uploads require separate confirmation.</string>
+    <string name="conn_continue">Resume after connecting. Writes follow the permission mode.</string>
     <string name="conn_choose">Use a token</string>
     <string name="conn_choose_hint">Unlock to select a fine-grained GitHub credential for local chats.</string>
-    <string name="conn_grant">Allow local chats to use %1$s · %2$s?\n\nChats can read permitted repositories, issues, PRs and releases. Each upload requires confirmation. Ends after 8 hours, on disconnect or process exit.</string>
+    <string name="conn_grant">Allow local chats to use %1$s · %2$s?\n\nChats can read selected repositories and submit commits, PRs, issues, comments and releases according to the permission mode. Ends after 8 hours, on disconnect or process exit.</string>
     <string name="conn_use">Allow local chats</string>
     <string name="conn_temporary">Connected · up to 8 hours</string>
     <string name="conn_upload">Upload to GitHub release</string>

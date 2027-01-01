@@ -47,7 +47,7 @@ private const val NO_EFFECT = "no_effect"
 
 internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null,
                               command: String? = null, launchPreview: Boolean = false): SoftwareSkill? = when {
-    tool in setOf("github_release", "github_account", "service_cli", "github_release_upload") &&
+    tool in setOf("github_release", "github_account", "github_work", "service_cli", "github_release_upload") &&
         error !in handoffErrors && error != "cancelled" -> SoftwareSkill(GITHUB_SKILL, error ?: "first:$tool")
     tool == "linux_exec" && (error == null || error == "linux_exit") && githubCommand.containsMatchIn(command.orEmpty()) ->
         SoftwareSkill(GITHUB_SKILL, "first:gh")

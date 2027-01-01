@@ -48,6 +48,12 @@ internal fun List<LoggedEvent>.notebookPromptText(): String? = asReversed().firs
 
 // Only the actual call arguments can group ordinary gestures on the same display.
 internal fun turnApprovalScope(tool: String, arguments: String?): String? {
+    if (tool == "github_work") {
+        val args = parseArgs(arguments) ?: return null
+        val repo = args.s("repo") ?: return null
+        val action = args.s("action") ?: return null
+        return "github:$repo:$action"
+    }
     if (tool !in setOf("screen_tap", "screen_type", "screen_swipe", "screen_scroll", "screen_key")) return "tool:$tool"
     val args = parseArgs(arguments) ?: return null
     if (args.s("submit") == "true" || args.s("kind") == "long" || "routeId" in args) return null
