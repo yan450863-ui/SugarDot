@@ -34,7 +34,6 @@ internal class RepositorySessions(
     private val changed = MutableStateFlow(0L)
     val revision = changed.asStateFlow()
     private var temporary: RepositoryGrant? = null
-    private var denied = false
     private var pendingAfter = 0L
     class Changed : IllegalStateException()
     class LoginRequired : IllegalStateException()
@@ -44,14 +43,13 @@ internal class RepositorySessions(
         val raw = read() ?: return null
         val grant = Json.decodeFromString<RepositoryGrant>(raw)
         check(client.isNotEmpty() && grant.app == client && GitHubFeedbackApi.loginPattern.matches(grant.login) &&
-            GitHubFeedbackApi.tokenPattern.matches(grant.access))
+            (GitHubFeedbackApi.tokenPattern.matches(grant.access) || grant.access.isEmpty() && grant.until == 0L && grant.renewal == null))
         return grant
     }
 
     private fun checkRevision(rev: Long) { if (rev != changed.value) throw Changed() }
     private fun replaced() {
         pendingAfter = 0
-        denied = false
         changed.value++
     }
     private fun persist(grant: RepositoryGrant) {
@@ -91,7 +89,7 @@ internal class RepositorySessions(
             else RepositoryAccess.State.Missing to null
         val time = clock() + 30_000
         val state = when {
-            denied || (g.until <= time && (g.renewal == null || g.renewUntil <= time)) -> RepositoryAccess.State.Expired
+            g.until <= time && (g.renewal == null || g.renewUntil <= time) -> RepositoryAccess.State.Expired
             g === temporary -> RepositoryAccess.State.Temporary
             else -> RepositoryAccess.State.Saved
         }
@@ -100,14 +98,17 @@ internal class RepositorySessions(
 
     fun rejected(rev: Long, grant: RepositoryGrant) = synchronized(lock) {
         if (rev == changed.value && current()?.access == grant.access) {
-            if (temporary != null) dropTemporary() else { denied = true; changed.value++ }
+            if (temporary != null) dropTemporary() else {
+                // Retain the login for the reconnect prompt, never the rejected credentials.
+                persist(RepositoryGrant(client, grant.login, "", 0))
+                replaced()
+            }
         }
     }
 
     suspend fun acquire(rev: Long): RepositoryGrant = rotation.withLock {
         val previous = synchronized(lock) {
             checkRevision(rev)
-            if (denied) throw LoginRequired()
             current() ?: throw LoginRequired()
         }
         val now = clock()

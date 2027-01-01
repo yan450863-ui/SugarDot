@@ -65,6 +65,22 @@ class RepositoryUpgradeTest {
         assertEquals(RepositoryAccess.State.Expired, sessions.status().first)
         assertTrue(runCatching { sessions.acquire(2) }.isFailure)
         assertEquals(2, calls)
+        assertEquals(RepositoryAccess.State.Expired to "tester", newSession().status())
+        assertFalse(saved!!.contains(id('a')) || saved!!.contains(result('a').renewal!!))
+    }
+
+    @Test fun lateRejectionCannotReplaceReconnectedAccount() = runBlocking {
+        val sessions = newSession()
+        sessions.connect(0, "first", result('a'), web = true)
+        val first = sessions.acquire(1)
+        sessions.rejected(1, first)
+        val reopened = newSession()
+        assertTrue(runCatching { reopened.acquire(0) }.exceptionOrNull() is RepositorySessions.LoginRequired)
+        reopened.connect(0, "second", result('b'), web = true)
+        reopened.rejected(0, first)
+        assertEquals(RepositoryAccess.State.Saved to "second", newSession().status())
+        reopened.disconnect()
+        assertEquals(RepositoryAccess.State.Missing to null, newSession().status())
     }
 
     @Test fun oldGrantWithoutRenewalStillWorksUntilExpiry() = runBlocking {
