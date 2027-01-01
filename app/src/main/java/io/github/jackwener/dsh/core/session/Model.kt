@@ -81,15 +81,16 @@ data class SteerMessage(val id: String, val text: String, val images: Int = 0, v
 
 /** In-memory preview of one model attempt, before the logged assistant message arrives. */
 data class AssistantReplyPreview(val attemptId: String, val turn: Int, val step: Int, val text: String = "",
-    val thinking: Boolean = false, val phaseStartedAt: Long = 0L, val publicSummary: String = "")
+    val thinking: Boolean = false, val phaseStartedAt: Long = 0L, val publicSummary: String = "",
+    val firstResponseAt: Long? = null, val lastContentAt: Long? = null)
 
-internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
+internal fun SessionLive.withAssistantFrame(params: JsonObject, now: Long = System.currentTimeMillis()): SessionLive {
     val id = params.s("attemptId")?.takeIf { it.isNotBlank() } ?: return this
     return when (params.s("phase")) {
         "start" -> {
             val turn = params.i("turn") ?: return this
             val step = params.i("step") ?: return this
-            copy(assistantPreview = AssistantReplyPreview(id, turn, step, phaseStartedAt = System.currentTimeMillis()))
+            copy(assistantPreview = AssistantReplyPreview(id, turn, step, phaseStartedAt = now))
         }
         "thinking" -> {
             val preview = assistantPreview?.takeIf { it.attemptId == id } ?: return this
@@ -98,13 +99,16 @@ internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
             val starting = !preview.thinking && preview.text.isEmpty()
             if (!starting && delta.isEmpty()) return this
             copy(assistantPreview = preview.copy(publicSummary = preview.publicSummary + delta, thinking = preview.text.isEmpty(),
-                phaseStartedAt = if (starting) System.currentTimeMillis() else preview.phaseStartedAt))
+                phaseStartedAt = if (starting) now else preview.phaseStartedAt,
+                firstResponseAt = preview.firstResponseAt ?: now,
+                lastContentAt = if (delta.isNotEmpty()) now else preview.lastContentAt))
         }
         "append" -> {
             val preview = assistantPreview?.takeIf { it.attemptId == id } ?: return this
             val text = params.s("text")?.takeIf { it.isNotEmpty() } ?: return this
             copy(assistantPreview = preview.copy(text = preview.text + text, thinking = false,
-                phaseStartedAt = if (preview.text.isEmpty()) System.currentTimeMillis() else preview.phaseStartedAt))
+                phaseStartedAt = if (preview.text.isEmpty()) now else preview.phaseStartedAt,
+                firstResponseAt = preview.firstResponseAt ?: now, lastContentAt = now))
         }
         // Settlement events clear this preview. Keeping it here also covers a lost terminal event.
         "end" -> this
@@ -151,6 +155,8 @@ data class SessionLive(
     /** Remote mode (#51): the host whose dsh runs this conversation (row value, or the workspace of a new one); null = this phone. */
     val hostId: String? = null,
     val assistantPreview: AssistantReplyPreview? = null,
+    val pendingSince: Long? = null,
+    val unlockSince: Long? = null,
 ) {
     val hasPendingRequest: Boolean get() = approvals.isNotEmpty() || questions.isNotEmpty() || permissions.isNotEmpty() || takeovers.isNotEmpty()
 
@@ -214,8 +220,17 @@ data class SessionLive(
 
     private fun LoggedEvent.isUserMessage(messageId: String) = type == "user/message" && data.s("id") == messageId
 
-    private fun synced() = copy(approval = approvals.firstOrNull(), question = questions.firstOrNull(),
-        permission = permissions.firstOrNull(), takeover = takeovers.firstOrNull())
+    private fun synced(): SessionLive {
+        val next = copy(approval = approvals.firstOrNull(), question = questions.firstOrNull(),
+            permission = permissions.firstOrNull(), takeover = takeovers.firstOrNull())
+        return next.copy(pendingSince = when {
+            !next.hasPendingRequest -> null
+            next.pendingKey == pendingKey -> pendingSince
+            else -> System.currentTimeMillis()
+        })
+    }
+
+    private val pendingKey get() = takeover?.requestKey ?: approval?.requestKey ?: permission?.requestKey ?: question?.requestKey
 }
 
 /** What the sidebar status slot shows (dsh StateDot precedence). */

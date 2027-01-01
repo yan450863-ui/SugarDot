@@ -216,7 +216,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         }
         browser.session = DesktopSummary(visible.selected, visible.running, visible.messages.size, visible.summary,
             visible.messages.lastOrNull { it.role == "user" || it.role == "assistant" }?.stats, visible.messages, visible.more,
-            visible.permissions, visible.preview, visible.folder, visible.downloads)
+            visible.permissions, visible.preview, visible.folder, visible.downloads, browser.session?.progress.takeIf { visible.running })
         browser.verifiedGeneration = connection.generation
     }
     suspend fun fail(e: Exception, write: Boolean) {
@@ -335,6 +335,12 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         }
     }
     val page = history?.withLive(live)
+    val phase = page?.routePhase()
+    val routeClock = remember(id) { DesktopRouteClock() }
+    LaunchedEffect(id, phase) {
+        val progress = routeClock.observe(phase, System.currentTimeMillis())
+        if (browser.id == id) browser.session = browser.session?.copy(progress = progress)
+    }
     var decisionReceipt by remember(id, page?.liveTurn) { mutableStateOf<Int?>(null) }
     val route = page?.selected?.let { selected ->
         models.firstOrNull { it.model == selected.model && it.provider == selected.provider }?.copy(effort = selected.effort) ?: selected
@@ -523,15 +529,10 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                 } else {
                 if (page.running) Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     val tool = page.activeTools.lastOrNull()
-                    val last = page.messages.lastOrNull()?.takeIf { it.turnId == page.liveTurn && it.role == "assistant" }
-                    val status = when {
-                        tool != null -> tool.title.ifBlank { stringResource(R.string.desktop_tool_running) }
-                            .let { if (tool.detail.isBlank() || it == tool.detail) it else stringResource(R.string.run_tool, it, tool.detail) }
-                            .lineSequence().first()
-                        last?.phase == "reasoning_summary" -> stringResource(R.string.sugar_generating_thinking)
-                        last != null && last.text.isNotBlank() -> stringResource(R.string.run_replying)
-                        else -> stringResource(R.string.run_waiting_model)
-                    }
+                    val status = if (tool != null) tool.title.ifBlank { stringResource(R.string.desktop_tool_running) }
+                        .let { if (tool.detail.isBlank() || it == tool.detail) it else stringResource(R.string.run_tool, it, tool.detail) }
+                        .lineSequence().first()
+                    else stringResource(phase?.label ?: R.string.run_waiting_model)
                     DockedRunStatus(status, true)
                 }
                 val sendingMessage = sendingDraft && outgoing?.accepted == false

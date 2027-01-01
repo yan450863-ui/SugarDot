@@ -54,7 +54,7 @@ internal fun DesktopContext(session: DesktopSummary, select: () -> Unit) {
 @Composable
 internal fun DesktopRoute(session: DesktopSummary, detail: Boolean, open: () -> Unit) {
     val info = session.metrics
-    val last = session.latest?.metrics()
+    val last = session.latest?.takeUnless { session.running && it.end != null }?.metrics()
     val route = info?.route
     if (!session.running && last == null && route == null) return
     val status = when {
@@ -66,8 +66,11 @@ internal fun DesktopRoute(session: DesktopSummary, detail: Boolean, open: () -> 
     }
     val display = session.selected?.takeIf { it.provider == route?.provider }?.providerName?.takeIf { it.isNotBlank() }
     WorkCard(if (detail) Modifier else Modifier.pressable(open, Radius.lg)) {
-        WorkRouteOverview(display ?: route?.provider, status, session.running, false, detail,
-            last?.firstTokenLatencyMs, last?.elapsed)
+        val now = visibleClock(session.running)
+        val elapsed = if (session.running) session.latest?.takeIf { it.end == null }?.start?.let { (now - it).coerceAtLeast(0) }
+            else last?.elapsed
+        WorkRouteOverview(display ?: route?.provider, status, session.progress, detail,
+            last?.firstTokenLatencyMs, elapsed, now)
         if (detail) {
             route?.let { Text(it.name.ifBlank { it.model }, color = workInk, style = DshType.s14m) }
             MeterPair(stringResource(R.string.desktop_requests), session.latest?.calls?.takeIf { it > 0 }?.toString(),

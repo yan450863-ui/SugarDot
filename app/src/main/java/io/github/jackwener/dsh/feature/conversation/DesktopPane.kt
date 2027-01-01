@@ -35,7 +35,8 @@ import kotlinx.serialization.json.put
 internal data class DesktopSummary(val selected: DesktopModel?, val running: Boolean, val messages: Int,
     val metrics: DesktopMetrics? = null, val latest: DesktopStats? = null,
     val timeline: List<DesktopMessage> = emptyList(), val more: Boolean = false,
-    val permissions: DesktopPermissions? = null, val preview: String? = null, val folder: String? = null, val downloads: Boolean = false)
+    val permissions: DesktopPermissions? = null, val preview: String? = null, val folder: String? = null, val downloads: Boolean = false,
+    val progress: RouteProgress? = null)
 
 /** Host-scoped navigation and pending edits only. Never persist remote messages. */
 internal class DesktopBrowse {

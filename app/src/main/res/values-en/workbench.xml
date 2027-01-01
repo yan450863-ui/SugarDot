@@ -9,8 +9,12 @@
     <string name="work_stopped">Stopped</string>
     <string name="work_first">First response</string>
     <string name="work_elapsed">Turn time</string>
-    <string name="work_redirect">Reroutes</string>
-    <string name="work_route_hint">Shows the provider and model recorded for the latest reply. A dash means no data.</string>
+    <string name="work_wait_first">Waiting for first response</string>
+    <string name="work_next">Waiting for next step</string>
+    <string name="work_last_content">Last content</string>
+    <string name="work_just_now">Just now</string>
+    <string name="work_ago">%1$s ago</string>
+    <string name="work_tool_running">Running tool</string>
     <string name="work_note_hint">Notes stay in this chat’s notebook and are read on demand, outside compaction.</string>
     <string name="work_legacy_note">Legacy · Private</string>
     <string name="work_model_note">This chat · Assistant</string>

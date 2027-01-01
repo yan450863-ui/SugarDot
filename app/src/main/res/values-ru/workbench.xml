@@ -9,8 +9,12 @@
     <string name="work_stopped">Остановлено</string>
     <string name="work_first">Первый отклик</string>
     <string name="work_elapsed">Время</string>
-    <string name="work_redirect">Смены</string>
-    <string name="work_route_hint">Показаны данные последнего ответа. Прочерк означает отсутствие данных.</string>
+    <string name="work_wait_first">Ожидание первого ответа</string>
+    <string name="work_next">Ожидание следующего шага</string>
+    <string name="work_last_content">Новые данные</string>
+    <string name="work_just_now">Только что</string>
+    <string name="work_ago">%1$s назад</string>
+    <string name="work_tool_running">Запуск инструмента</string>
     <string name="work_note_hint">Заметки хранятся отдельно от сжатия и читаются по запросу.</string>
     <string name="work_legacy_note">Старая · Личная</string>
     <string name="work_model_note">Чат · Ассистент</string>
