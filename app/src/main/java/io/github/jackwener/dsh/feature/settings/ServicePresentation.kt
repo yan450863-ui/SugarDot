@@ -51,9 +51,11 @@ internal fun ServiceEntry(name: String, icon: String, detail: String?, divider: 
         }
         if (signedIn != null) Text(stringResource(if (signedIn) R.string.deepseek_official_signed_in else R.string.ms_signed_out),
             style = DshType.xxs12m, color = if (signedIn) serviceGreen else serviceMuted)
-        ServiceToggle(name, enabled, action != null, change)
-        if (rateLabel != null) Text(rateLabel, Modifier.widthIn(min = 34.dp), style = DshType.xxs12m,
-            color = serviceMuted, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            ServiceToggle(name, enabled, action != null, change)
+            if (rateLabel != null) Text(rateLabel, Modifier.widthIn(min = 22.dp), style = DshType.tiny10,
+                color = c.labelTertiary.copy(alpha = .72f), maxLines = 1)
+        }
         DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
     }
 }
