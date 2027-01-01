@@ -72,7 +72,7 @@ nav button:active { transform:scale(.86) }
   -webkit-user-select:none; -webkit-tap-highlight-color:transparent;
 }
 /* 一整条轨道，只画一层选中底色。按钮仅划分触摸范围。 */
-.strip { --pad:3px; width:182px; min-width:0; padding:var(--pad); display:flex;
+.strip { --pad:3px; --full:182px; width:calc(var(--full) * 2 / 3); min-width:0; padding:var(--pad); display:flex;
   height:42px; background:var(--track); border-radius:15px; isolation:isolate;
   container-type:inline-size }
 .thumb, .knob { position:absolute; pointer-events:none; left:0; will-change:transform }
@@ -83,13 +83,15 @@ nav button:active { transform:scale(.86) }
 .option { flex:0 0 calc(100% * var(--portion)); min-width:0; justify-content:center;
   font-size:14px; white-space:nowrap; color:var(--dim) }
 .option[aria-checked=true] { color:var(--primary) }
-.caption { display:flex; align-items:center; pointer-events:none }
+/* 三组内容与滑块共用同一份挤压进度，松手和反向拖动都从当前位置接续。 */
+.caption { display:flex; align-items:center; pointer-events:none;
+  transform:scale(calc(.92 + .14 * var(--share))) }
 .option[aria-checked=true] .sun { color:var(--sun) }
 .option[aria-checked=true] .moon { color:var(--moon) }
 .option svg { width:21px; height:21px }
-/* 文字锚定在整栏上。让底色经过字形的地方同步着色。 */
+/* 短词围绕自己的中心伸缩，经过白块的部分同步着色。 */
 .word { position:absolute; left:calc(var(--pad) + 100cqi * var(--anchor)); top:50%;
-  transform:translate(-50%,-50%) }
+  translate:-50% -50% }
 @media (forced-colors:none) {
   .word { --start:calc(50% + 100cqi * (var(--offset) - var(--anchor)));
     --end:calc(var(--start) + 100cqi * var(--span));
@@ -98,10 +100,10 @@ nav button:active { transform:scale(.86) }
 }
 #reply .option svg { position:absolute; width:17px; height:17px; stroke-width:2;
   opacity:clamp(0, 2 * var(--share) - 1, 1); color:var(--primary) }
-#reply .option:first-of-type svg { left:calc(100% + 6px) }
-#reply .option:last-of-type svg { right:calc(100% + 6px) }
-.row:has(#speed) { flex-direction:column; align-items:stretch; gap:12px; padding:17px 0 }
-#speed { --speed:1; width:100%; font-variant-numeric:tabular-nums }
+#reply .option:first-of-type svg { left:calc(100% + 5px) }
+#reply .option:last-of-type svg { right:calc(100% + 5px) }
+.row:has(#speed) { flex-wrap:wrap; padding-block:10px }
+#speed { --speed:1; --full:100%; margin-inline-start:auto; font-variant-numeric:tabular-nums }
 #speed .option { font-size:14px }
 .sun circle, .moon path:first-child { fill:transparent; transition:fill calc(.16s * var(--speed)) }
 [aria-checked=true] .sun circle, [aria-checked=true] .moon path:first-child,
@@ -140,13 +142,13 @@ nav button:active { transform:scale(.86) }
   .panel { border-radius:23px }
   .row { min-height:70px }
   .name { gap:9px }
-  .strip { width:164px }
+  .strip { --full:164px }
 }
 @media (max-width:355px) {
   .rows { padding-inline:13px }
   .name { gap:6px; font-size:14px }
   .name svg { width:18px }
-  .strip { width:150px }
+  .strip { --full:150px }
   .option, #speed .option { font-size:13px }
 }
 @media (prefers-reduced-motion:reduce) {
@@ -259,10 +261,10 @@ function highlight(svg) {
   } else if (svg.matches('.bell')) {
     animate(svg,{transform:['rotate(0)','rotate(-14deg)','rotate(12deg)','rotate(-7deg)','rotate(0)']},350);
   } else {
-    if (svg.matches('.sun,.moon')) {
+    if (svg.matches('.sun,.moon,.queue,.interrupt')) {
       animate(svg,{transform:['scale(.76)','scale(1.12)','scale(1)'],
         filter:['drop-shadow(0 0 0 transparent)','drop-shadow(0 0 4px currentColor)','drop-shadow(0 0 0 transparent)']},490);
-    } else if (!svg.matches('.queue,.interrupt')) animate(svg,pop,310);
+    } else animate(svg,pop,310);
     svg.querySelectorAll('line,.star').forEach((part,i) => {
       animate(part,{opacity:[.1,1,1],transform:['scale(.1)','scale(1.4)','scale(1)']},280,65+i*33);
     });
@@ -305,10 +307,7 @@ function createControl({id,label,symbol,initial,choices,text}) {
   const count = isSwitch ? 2 : options.length;
   const pad = parseFloat(getComputedStyle(el).paddingLeft);
   const active = 1.3/count, rest = (1-active)/(count-1);
-  options.forEach((button,i)=>{
-    const edge = count===2 ? .22 : (rest+active)/4;
-    button.style.setProperty('--anchor',edge + i*(1-2*edge)/(count-1));
-  });
+  if (text && count===2) options.forEach((button,i)=>button.style.setProperty('--anchor',i ? .8 : .2));
   let value = initial, position = value, frame, down;
   const shares = options.map((_,i)=>Number(i===value));
 
@@ -319,13 +318,19 @@ function createControl({id,label,symbol,initial,choices,text}) {
       return;
     }
     // 各项共享一份额外宽度。点按在起点和终点间分配，拖动只影响手指两侧。
-    let pressure = 0;
+    let pressure = 0, before = 0;
     options.forEach((button,i)=>{
       const share = from ? from[i]*(1-t) + Number(i===value)*t : clamp(1-Math.abs(i-x));
       shares[i] = share;
       pressure += share*(1-share);
       button.style.setProperty('--portion',rest+(active-rest)*share);
       button.style.setProperty('--share',share);
+      // 四档相邻的数字只向外让出一小段空隙，避免白块压住小数点。
+      if (text && count>2) {
+        const center = rest*i + active/2;
+        button.style.setProperty('--anchor',center + .04*(before + share/2 - .5));
+        before += share;
+      }
     });
     const span = active - (active-1/count)*clamp(2*pressure);
     el.style.setProperty('--span',span);
@@ -361,9 +366,16 @@ function createControl({id,label,symbol,initial,choices,text}) {
       root.style.setProperty('--speed',speed);
     }
   }
-  function replay() {
-    const glyph = (isSwitch ? row.firstElementChild : options[value]).querySelector('svg');
+  function highlightChoice() {
+    const target = isSwitch ? row.firstElementChild : options[value];
+    const glyph = target.querySelector('svg');
     if (glyph) highlight(glyph);
+    else animate(target.querySelector('.word'), {
+      filter:['none','drop-shadow(0 0 3px color-mix(in srgb,var(--primary) 45%,transparent))','none']
+    },490);
+  }
+  function replay() {
+    highlightChoice();
     if (isSwitch && value) animate(marker.firstElementChild,{strokeDashoffset:[1,0]},240,50);
     if (!isSwitch) animate(marker,{scale:['1','0.95 1','1']},260);
   }
@@ -376,12 +388,11 @@ function createControl({id,label,symbol,initial,choices,text}) {
       if (repeat) replay();
       return;
     }
+    highlightChoice();
     if (isSwitch) {
-      highlight(row.querySelector('.name svg'));
       toast(symbol,label+(value?'已开启':'已关闭'));
     } else {
       const [key,name] = choices[value];
-      if (key) highlight(options[value].querySelector('svg'));
       toast(key || symbol,name);
     }
   }
