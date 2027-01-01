@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -86,13 +85,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -276,8 +273,7 @@ internal fun SugarComposer(
             ) {
                 state.images.forEachIndexed { index, image ->
                     Box(Modifier.size(98.dp).clip(RoundedCornerShape(14.dp))) {
-                        Image(image.thumb.asImageBitmap(), "${stringResource(R.string.menu_image)} ${index + 1}",
-                            Modifier.fillMaxWidth().height(98.dp), contentScale = ContentScale.Crop)
+                        DraftImageThumbnail(state, image, index, Modifier.size(98.dp), RoundedCornerShape(14.dp))
                         Box(Modifier.padding(4.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f))
                             .clickable { state.images.remove(image) }, contentAlignment = Alignment.Center) {
                             DIcon(R.drawable.dsw_close_outline, size = 13.dp, tint = Color.White,

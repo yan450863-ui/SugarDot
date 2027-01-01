@@ -20,4 +20,18 @@
     <string name="sugar_photo_text_place">Добавить текст</string>
     <string name="sugar_photo_read_failed">Не удалось открыть фото. Сделайте снимок ещё раз.</string>
     <string name="sugar_photo_save_failed">Не удалось прикрепить фото. Попробуйте ещё раз.</string>
+    <string name="mark_browse">Обзор</string>
+    <string name="mark_pen">Кисть</string>
+    <string name="mark_oval">Овал</string>
+    <string name="mark_arrow">Стрелка</string>
+    <string name="mark_box">Рамка</string>
+    <string name="mark_region">Область</string>
+    <string name="mark_compare">Сравнить</string>
+    <string name="mark_add">В черновик</string>
+    <string name="mark_use_region">Оставить область</string>
+    <string name="mark_add_region">Добавить область</string>
+    <string name="mark_updated">Изображение обновлено</string>
+    <string name="mark_added">Добавлено в черновик</string>
+    <string name="mark_add_failed">Черновик заполнен или изображение недоступно</string>
+    <string name="mark_update_failed">Не удалось обновить изображение. Повторите попытку.</string>
 </resources>

@@ -54,8 +54,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -100,6 +98,11 @@ import java.io.File
 import java.io.IOException
 
 data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap, val privacyChecked: Boolean = false)
+
+internal fun ImageAttachment.decodeBitmap(): Bitmap {
+    val bytes = Base64.decode(base64, Base64.NO_WRAP)
+    return checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+}
 
 /** A document copied into the agent's home (`home/attachments`); referenced by path when sent. */
 data class FileAttachment(val name: String, val path: String, val size: Long)
@@ -386,9 +389,9 @@ fun Composer(
         if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val removeLabel = stringResource(R.string.remove_attachment)
-            state.images.forEach { img ->
+            state.images.forEachIndexed { index, img ->
                 Box(Modifier.size(64.dp)) {
-                    androidx.compose.foundation.Image(img.thumb.asImageBitmap(), null, Modifier.size(64.dp).clip(Radius.xl), contentScale = ContentScale.Crop)
+                    DraftImageThumbnail(state, img, index, Modifier.size(64.dp), Radius.xl)
                     Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(18.dp).clip(CircleShape).background(Color(0x99000000)).pressable({ state.images.remove(img) }, CircleShape),
                         contentAlignment = Alignment.Center) { DIcon(R.drawable.dsw_close_outline, size = 10.dp, tint = Color.White, contentDescription = removeLabel) }
                 }
@@ -786,9 +789,7 @@ internal fun draftImagesReady(draft: ComposerState, showProgress: Boolean = true
     androidx.compose.runtime.LaunchedEffect(draft, old, config) {
         try {
             val next = withContext(Dispatchers.Default) {
-                val bytes = Base64.decode(old.base64, Base64.NO_WRAP)
-                val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                protectImage(context, bitmap).also { check(it.privacyChecked) }
+                protectImage(context, old.decodeBitmap()).also { check(it.privacyChecked) }
             }
             val index = draft.images.indexOfFirst { it === old }
             if (index >= 0) draft.images[index] = next
@@ -815,9 +816,10 @@ internal fun encodeImage(bmp: Bitmap): ImageAttachment {
     return ImageAttachment("image/jpeg", out.base64(), thumb)
 }
 
-/** Adds an in-memory image. [canAttach] is checked just before committing to the draft. */
-suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, canAttach: () -> Boolean = { true }): Boolean {
-    if (state.images.size + state.pending >= MAX_IMAGES) return false
+/** Check the draft and the original attachment again after encoding. */
+suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, replace: ImageAttachment? = null,
+    canAttach: () -> Boolean = { true }): Boolean {
+    if (replace == null && state.images.size + state.pending >= MAX_IMAGES) return false
     state.pending += 1
     try {
         val img = withContext(Dispatchers.Default) {
@@ -826,7 +828,11 @@ suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, canAt
             protectImage(context, scaled)
         }
         if (!canAttach()) return false
-        state.images += img
+        if (replace == null) state.images += img else {
+            val index = state.images.indexOfFirst { it === replace }
+            if (index < 0) return false
+            state.images[index] = img
+        }
         return true
     } catch (failure: CancellationException) {
         throw failure

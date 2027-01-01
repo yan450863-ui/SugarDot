@@ -7,14 +7,17 @@ import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import io.github.jackwener.dsh.R
 import kotlin.math.*
 
-internal enum class ImageTool(val label: String) {
-    Browse("浏览"), Region("选区"), Arrow("箭头"), Box("方框"), Oval("圈选"), Label("文字"), Compare("对比")
+internal enum class ImageTool(val label: Int) {
+    Browse(R.string.mark_browse), Pen(R.string.mark_pen), Oval(R.string.mark_oval), Arrow(R.string.mark_arrow),
+    Box(R.string.mark_box), Label(R.string.sugar_photo_text), Region(R.string.mark_region), Compare(R.string.mark_compare)
 }
 
 /** Marks are normalized to the image, independent of the screen, orientation and letterboxing. */
-internal data class ImageMark(val tool: ImageTool, val from: Offset, val to: Offset, val color: Int, val text: String = "") {
+internal data class ImageMark(val tool: ImageTool, val from: Offset, val to: Offset, val color: Int,
+    val text: String = "", val ink: PhotoInk? = null) {
     val bounds get() = Rect(min(from.x, to.x), min(from.y, to.y), max(from.x, to.x), max(from.y, to.y))
 }
 
@@ -26,6 +29,9 @@ internal fun imageBounds(viewport: Size, width: Int, height: Int): Rect {
 }
 
 internal fun Rect.imagePoint(p: Offset) = Offset(((p.x - left) / width).coerceIn(0f, 1f), ((p.y - top) / height).coerceIn(0f, 1f))
+
+// A uniform scale keeps the pen round on both landscape and portrait images.
+internal fun Rect.penPoint(point: Offset) = (point - topLeft) / minDimension
 
 internal fun drawImageMark(canvas: Canvas, area: Rect, mark: ImageMark) {
     val x = area.left + mark.from.x * area.width
@@ -40,6 +46,11 @@ internal fun drawImageMark(canvas: Canvas, area: Rect, mark: ImageMark) {
     canvas.save()
     canvas.clipRect(area.left, area.top, area.right, area.bottom)
     when (mark.tool) {
+        ImageTool.Pen -> {
+            canvas.translate(area.left, area.top)
+            canvas.scale(area.minDimension, area.minDimension)
+            mark.ink?.draw(canvas)
+        }
         ImageTool.Arrow -> {
             canvas.drawLine(x, y, endX, endY, paint)
             val angle = atan2(endY - y, endX - x)

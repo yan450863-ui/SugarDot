@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -66,10 +67,20 @@ private class PhotoState {
 }
 
 @Composable
+internal fun DraftImageThumbnail(draft: ComposerState, image: ImageAttachment, index: Int, modifier: Modifier,
+    shape: Shape, enabled: Boolean = true, scale: ContentScale = ContentScale.Crop) {
+    var open by remember(draft, image) { mutableStateOf(false) }
+    Image(image.thumb.asImageBitmap(), "${stringResource(R.string.menu_image)} ${index + 1}",
+        modifier.pressable({ open = true }, shape, enabled, onClickLabel = stringResource(R.string.file_preview_zoom)),
+        contentScale = scale)
+    if (open) ImageGallery(1, 0, { image.decodeBitmap() }, { open = false }, draft = draft, original = image)
+}
+
+@Composable
 private fun MarkupView(image: Bitmap, state: PhotoState, tool: ImageTool, color: Int, busy: Boolean, close: () -> Unit, move: (Int) -> Unit) {
     val dismiss by rememberUpdatedState(close)
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    var zoom by remember(tool) { mutableStateOf(ImageZoom()) }
+    var zoom by remember(image) { mutableStateOf(ImageZoom()) }
     var drag by remember(tool, color) { mutableStateOf<ImageMark?>(null) }
     var labelAt by remember { mutableStateOf<Offset?>(null) }
     val ratio = image.width.toFloat() / image.height
@@ -107,29 +118,41 @@ private fun MarkupView(image: Bitmap, state: PhotoState, tool: ImageTool, color:
             detectTapGestures { if (it in area && state.marks.size < 100) labelAt = area.imagePoint(it) }
         }
         else -> Modifier.pointerInput(tool, color, area) {
-            detectDragGestures(onDragStart = { at ->
-                if (at in area) {
-                    val p = area.imagePoint(at)
-                    drag = ImageMark(tool, p, p, color)
-                }
-            }, onDragEnd = {
-                drag?.let { mark ->
-                    val ok = if (tool == ImageTool.Arrow) (mark.from - mark.to).getDistance() > .01f
-                        else mark.bounds.width > .01f && mark.bounds.height > .01f
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                if (down.position !in area) return@awaitEachGesture
+                down.consume()
+                val p = area.imagePoint(down.position)
+                val ink = if (tool == ImageTool.Pen) PhotoInk(area.penPoint(down.position), .007f, color) else null
+                var mark = ImageMark(tool, p, p, color, ink = ink)
+                drag = mark
+                try {
+                    do {
+                        val change = awaitPointerEvent().changes.singleOrNull() ?: return@awaitEachGesture
+                        if (change.isConsumed) return@awaitEachGesture
+                        ink?.extend(area.penPoint(change.position))
+                        mark = mark.copy(to = area.imagePoint(change.position))
+                        drag = mark
+                        change.consume()
+                    } while (change.pressed)
+                    val ok = when (tool) {
+                        ImageTool.Pen -> true
+                        ImageTool.Arrow -> (mark.from - mark.to).getDistance() > .01f
+                        else -> mark.bounds.width > .01f && mark.bounds.height > .01f
+                    }
                     if (ok && tool == ImageTool.Region) state.region = mark
                     else if (ok && state.marks.size < 100) state.marks += mark
-                }
-                drag = null
-            }, onDragCancel = { drag = null }) { change, _ ->
-                drag = drag?.copy(to = area.imagePoint(change.position)); change.consume()
+                } finally { drag = null }
             }
         }
     }
-    Box(Modifier.fillMaxSize().onSizeChanged { viewport = it; zoom = zoom.clamp(it, ratio) }.then(input)) {
+    // Browse in viewport coordinates. Draw inside the transform so taps follow the zoomed image.
+    Box(Modifier.fillMaxSize().onSizeChanged { viewport = it; zoom = zoom.clamp(it, ratio) }
+        .then(if (tool == ImageTool.Browse) input else Modifier)) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             scaleX = zoom.scale; scaleY = zoom.scale; translationX = zoom.offset.x; translationY = zoom.offset.y
-        }) {
-            Image(picture, "图片预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }.then(if (tool == ImageTool.Browse) Modifier else input)) {
+            Image(picture, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             Canvas(Modifier.fillMaxSize()) {
                 val canvas = drawContext.canvas.nativeCanvas
                 state.marks.forEach { drawImageMark(canvas, area, it) }
@@ -191,10 +214,11 @@ private fun loadedPhoto(index: Int, load: (Int) -> Bitmap?): Result<Bitmap>? = k
 
 @Composable
 internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onClose: () -> Unit,
-    openFile: ((Int) -> Unit)? = null, draft: ComposerState? = LocalImageDraft.current) {
+    openFile: ((Int) -> Unit)? = null, draft: ComposerState? = LocalImageDraft.current, original: ImageAttachment? = null) {
     val c = Dsh.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val feedback = rememberFeedback()
     var page by remember { mutableIntStateOf(initial) }
     var tool by remember { mutableStateOf(ImageTool.Browse) }
     var color by remember { mutableIntStateOf(palette.first()) }
@@ -228,11 +252,6 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
             finally { busy = false }
         }
     }
-    fun insert(text: String) {
-        if (draft == null) return
-        draft.attachComponent("图片文字", text)
-        onClose()
-    }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         val marks = saved
         saved = null
@@ -248,10 +267,10 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
         Column(Modifier.fillMaxSize().background(c.bgBase).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(R.drawable.dsw_close_outline, ::close, contentDescription = "关闭看图")
-                Text(if (count == 1) "图片" else "${page + 1} / $count", Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
+                Text(if (count == 1) stringResource(R.string.menu_image) else "${page + 1} / $count", Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
                 if (openFile != null) DButton("原文件", { openFile(page) }, size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !busy)
                 if (state.marks.isNotEmpty()) {
-                    DButton("撤销", { state.marks.removeAt(state.marks.lastIndex) }, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !busy)
+                    DButton(stringResource(R.string.sugar_photo_undo), { state.marks.removeAt(state.marks.lastIndex) }, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !busy)
                     DButton("另存", {
                         saved = state.marks.toList()
                         try { export.launch("标注-${page + 1}.png") } catch (_: Exception) { saved = null; status = "无法打开保存位置" }
@@ -270,7 +289,7 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
             if (status.isNotBlank()) Text(status, Modifier.padding(10.dp), color = c.labelSecondary, style = DshType.xs13)
             if (tool == ImageTool.Region && state.region == null) Text("拖动选择要识别或提问的部分", Modifier.padding(10.dp), color = c.labelSecondary, style = DshType.xs13)
             if (tool == ImageTool.Label) Text("点按图片放置文字", Modifier.padding(10.dp), color = c.labelSecondary, style = DshType.xs13)
-            if (tool in listOf(ImageTool.Arrow, ImageTool.Oval, ImageTool.Box, ImageTool.Label)) {
+            if (tool != ImageTool.Browse && tool != ImageTool.Region && !comparing) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
                     palette.forEachIndexed { i, value ->
                         Box(Modifier.size(48.dp).choiceTile(color == value, CircleShape, role = androidx.compose.ui.semantics.Role.RadioButton,
@@ -280,37 +299,53 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                val tools = buildList {
-                    add(ImageTool.Browse); add(ImageTool.Region); if (count > 1) add(ImageTool.Compare)
-                    addAll(listOf(ImageTool.Arrow, ImageTool.Box, ImageTool.Oval, ImageTool.Label))
+            Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()).padding(4.dp)) {
+                for (item in ImageTool.entries) {
+                    if (item == ImageTool.Compare && count == 1) continue
+                    Text(stringResource(item.label), Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .choiceTile(item == tool, Radius.lg, enabled = !busy,
+                            role = androidx.compose.ui.semantics.Role.RadioButton) { tool = item; status = "" }
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                        textAlign = TextAlign.Center, style = DshType.xs13m, color = if (item == tool) c.selectedInk else c.labelSecondary)
                 }
-                for (item in tools) Text(item.label, Modifier.weight(1f).heightIn(min = 48.dp)
-                    .choiceTile(item == tool, Radius.lg, enabled = !busy,
-                        role = androidx.compose.ui.semantics.Role.RadioButton) { tool = item; status = "" }
-                    .padding(vertical = 12.dp),
-                    textAlign = TextAlign.Center, style = DshType.xs13m, color = if (item == tool) c.selectedInk else c.labelSecondary)
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
+            Row(Modifier.fillMaxWidth().padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (count > 1) {
-                    DButton("‹", { navigate(page - 1) }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = page > 0 && !busy)
-                    DButton("›", { navigate(page + 1) }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = page + 1 < count && !busy)
+                val region = state.region?.bounds
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (count > 1) {
+                        DButton("‹", { navigate(page - 1) }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = page > 0 && !busy)
+                        DButton("›", { navigate(page + 1) }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = page + 1 < count && !busy)
+                    }
+                    if (!comparing) {
+                        if (region != null) DButton("清选区", { state.region = null }, size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !busy)
+                        DButton("识别文字", { if (image != null) runAction {
+                            val source = if (region == null) image else withContext(Dispatchers.Default) { markedBitmap(image, emptyList(), region) }
+                            val text = ocr.read(source).joinToString("\n") { it.text }
+                            if (text.isBlank()) status = "没有识别到文字" else recognized = text
+                        } }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = image != null && !busy)
+                    } else Text("拖动分界线对比相邻图片", style = DshType.xs13, color = c.labelSecondary)
                 }
-                if (!comparing) {
-                    val region = state.region?.bounds
-                    if (region != null) DButton("清选区", { state.region = null }, size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !busy)
-                    DButton("识别文字", { if (image != null) runAction {
-                        val source = if (region == null) image else withContext(Dispatchers.Default) { markedBitmap(image, emptyList(), region) }
-                        val text = ocr.read(source).joinToString("\n") { it.text }
-                        if (text.isBlank()) status = "没有识别到文字" else recognized = text
-                    } }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = image != null && !busy)
-                    if (draft != null) DButton(if (region == null) "带图提问" else "选区提问", { if (image != null) runAction {
+                if (draft != null && !comparing) {
+                    val action = when {
+                        original != null -> if (region == null) R.string.sugar_photo_done else R.string.mark_use_region
+                        region != null -> R.string.mark_add_region
+                        else -> R.string.mark_add
+                    }
+                    DButton(stringResource(action), { if (image != null) runAction {
                         val marks = state.marks.toList()
+                        if (original != null && marks.isEmpty() && region == null) {
+                            onClose()
+                            return@runAction
+                        }
                         val output = withContext(Dispatchers.Default) { markedBitmap(image, marks, region) }
-                        if (addBitmap(context, draft, output)) insert("") else status = "附件已满或无法加入草稿"
+                        if (addBitmap(context, draft, output, replace = original)) {
+                            feedback.show(context.getString(if (original == null) R.string.mark_added else R.string.mark_updated))
+                            onClose()
+                        } else status = context.getString(if (original == null) R.string.mark_add_failed else R.string.mark_update_failed)
                     } }, size = BtnSize.Sm, enabled = image != null && !busy)
-                } else Text("拖动分界线对比相邻图片", style = DshType.xs13, color = c.labelSecondary)
+                }
             }
         }
     }
@@ -321,7 +356,10 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
     recognized?.let { text ->
         DDialog({ recognized = null }, "识别结果", buttons = {
             DButton("复制", { copyText(context, text) }, variant = BtnVariant.Ghost)
-            if (draft != null) DButton("放入输入栏", { insert(text) }) else DButton("关闭", { recognized = null })
+            if (draft != null && original == null) DButton(stringResource(R.string.mark_add), {
+                draft.attachComponent("图片文字", text)
+                onClose()
+            }) else DButton(stringResource(R.string.close), { recognized = null })
         }) { SelectionContainer { Text(text, color = c.labelPrimary, style = DshType.s14) } }
     }
 }

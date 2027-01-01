@@ -20,4 +20,18 @@
     <string name="sugar_photo_text_place">添加文字</string>
     <string name="sugar_photo_read_failed">无法读取拍摄的照片，请重新拍摄。</string>
     <string name="sugar_photo_save_failed">无法将照片添加到草稿，请重试。</string>
+    <string name="mark_browse">浏览</string>
+    <string name="mark_pen">画笔</string>
+    <string name="mark_oval">圈选</string>
+    <string name="mark_arrow">箭头</string>
+    <string name="mark_box">方框</string>
+    <string name="mark_region">选区</string>
+    <string name="mark_compare">对比</string>
+    <string name="mark_add">加入输入栏</string>
+    <string name="mark_use_region">使用选区</string>
+    <string name="mark_add_region">加入选区</string>
+    <string name="mark_updated">已更新图片</string>
+    <string name="mark_added">已加入输入栏</string>
+    <string name="mark_add_failed">附件已满或无法加入草稿</string>
+    <string name="mark_update_failed">图片未更新，请重试</string>
 </resources>
