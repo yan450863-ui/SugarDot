@@ -175,12 +175,7 @@ internal fun ReplyMarkdown(
                 is ReplyPart.Canvas -> {
                     val region = canvas[part.region]
                     if (region == null) Text(part.fallback, style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                    else Column {
-                        ReplyCanvas(region)
-                        LocalBoard.current?.let { open ->
-                            androidx.compose.material3.TextButton({ open(part.region) }, Modifier.align(Alignment.End)) { Text("编辑画布 ↗") }
-                        }
-                    }
+                    else BoardMessageCard(part.region, region.fallback, region)
                 }
                 ReplyPart.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
             }

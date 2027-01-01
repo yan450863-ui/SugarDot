@@ -54,8 +54,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -99,7 +97,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 
-data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap, val privacyChecked: Boolean = false)
+data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap, val privacyChecked: Boolean = false,
+    val boardId: String? = null)
+
+internal fun ImageAttachment.decodeBitmap(): Bitmap {
+    val bytes = Base64.decode(base64, Base64.NO_WRAP)
+    return checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+}
 
 /** A document copied into the agent's home (`home/attachments`); referenced by path when sent. */
 data class FileAttachment(val name: String, val path: String, val size: Long)
@@ -134,18 +138,22 @@ class ComposerState(val sessionId: String = "") {
     val files = mutableStateListOf<FileAttachment>()
     internal val components = mutableStateListOf<DraftComponent>()
 
-    internal fun attachComponent(label: String, body: String) {
+    internal fun attachComponent(label: String, body: String, boardId: String? = null, request: String = "") {
         if (body.isBlank()) return
-        val part = DraftComponent(label.trim().ifBlank { "组件" }.take(100), body.trim())
+        val part = DraftComponent(label.trim().ifBlank { "组件" }.take(100), body.trim(), boardId, request)
         if (part !in components) {
-            components.add(part)
+            val index = if (boardId == null) -1 else components.indexOfFirst { it.boardId == boardId }
+            if (index < 0) components.add(part) else components[index] = part
             draftRevision++
         }
         focusRequest++
     }
 
     internal fun removeComponent(part: DraftComponent) {
-        if (components.remove(part)) draftRevision++
+        if (components.remove(part)) {
+            if (part.boardId != null) images.removeAll { it.boardId == part.boardId }
+            draftRevision++
+        }
     }
     /** Picked attachments still decoding / copying; Send waits for them. */
     var pending by mutableStateOf(0)
@@ -181,7 +189,9 @@ class ComposerState(val sessionId: String = "") {
     internal fun restoreMessage(source: String, queued: Boolean = false) {
         val prompt = if (queued) restoredMessageFiles(source) else messageFiles(source)
         files.addAll(0, prompt.files)
-        text = listOf(prompt.body, text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        val (body, boards) = splitBoardMessage(prompt.body)
+        components.addAll(0, boards.filterNot { it in components })
+        text = listOf(body, text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
     }
 
     /** The text to send: the draft plus a reference line per attached file. */
@@ -266,6 +276,23 @@ object PresetUi {
 
 /** One entry of the "+" menu / "/" commands; [add]: attaches something (the menu's first section). */
 data class ComposerCommand(val id: String, val label: String, @DrawableRes val icon: Int, val description: String? = null, val add: Boolean = false, val run: () -> Unit)
+
+@Composable
+internal fun drawingCommands(state: ComposerState, closeEditor: () -> Unit): List<ComposerCommand> {
+    val board = LocalBoard.current
+    var drawing by remember(state) { mutableStateOf(false) }
+    if (drawing) DrawingSheet(state) { drawing = false }
+    return buildList {
+        add(ComposerCommand("drawing", stringResource(R.string.drawing_title), R.drawable.dsw_edit_outline, add = true) {
+            closeEditor()
+            drawing = true
+        })
+        if (board != null) add(ComposerCommand("board", stringResource(R.string.software_skill_canvas), R.drawable.sugar_board, add = true) {
+            closeEditor()
+            board("")
+        })
+    }
+}
 
 /** "/" commands in the composer: the draft is "/" plus at most one word; any other text is just text. */
 object SlashCommands {
@@ -366,6 +393,7 @@ fun Composer(
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.dsw_fullscreen_outline, add = true) {
             pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         })
+        addAll(drawingCommands(state) { keyboard?.hide() })
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, add = true) { pickFile.launch(arrayOf("*/*")) })
         if (showChips) {
             if (remoteLabel == null) add(ComposerCommand("model", stringResource(R.string.cmd_model), R.drawable.dsw_data_outline, stringResource(R.string.cmd_model_desc)) { modelOpen = true })
@@ -386,9 +414,9 @@ fun Composer(
         if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val removeLabel = stringResource(R.string.remove_attachment)
-            state.images.forEach { img ->
+            state.images.forEachIndexed { index, img ->
                 Box(Modifier.size(64.dp)) {
-                    androidx.compose.foundation.Image(img.thumb.asImageBitmap(), null, Modifier.size(64.dp).clip(Radius.xl), contentScale = ContentScale.Crop)
+                    DraftImageThumbnail(state, img, index, Modifier.size(64.dp), Radius.xl)
                     Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(18.dp).clip(CircleShape).background(Color(0x99000000)).pressable({ state.images.remove(img) }, CircleShape),
                         contentAlignment = Alignment.Center) { DIcon(R.drawable.dsw_close_outline, size = 10.dp, tint = Color.White, contentDescription = removeLabel) }
                 }
@@ -786,12 +814,10 @@ internal fun draftImagesReady(draft: ComposerState, showProgress: Boolean = true
     androidx.compose.runtime.LaunchedEffect(draft, old, config) {
         try {
             val next = withContext(Dispatchers.Default) {
-                val bytes = Base64.decode(old.base64, Base64.NO_WRAP)
-                val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                protectImage(context, bitmap).also { check(it.privacyChecked) }
+                protectImage(context, old.decodeBitmap()).also { check(it.privacyChecked) }
             }
             val index = draft.images.indexOfFirst { it === old }
-            if (index >= 0) draft.images[index] = next
+            if (index >= 0) draft.images[index] = next.copy(boardId = old.boardId)
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
     }
@@ -815,18 +841,24 @@ internal fun encodeImage(bmp: Bitmap): ImageAttachment {
     return ImageAttachment("image/jpeg", out.base64(), thumb)
 }
 
-/** Adds an in-memory image. [canAttach] is checked just before committing to the draft. */
-suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, canAttach: () -> Boolean = { true }): Boolean {
-    if (state.images.size + state.pending >= MAX_IMAGES) return false
+/** Check the draft and the original attachment again after encoding. */
+internal suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, replace: ImageAttachment? = null,
+    boardId: String? = null,
+    canAttach: () -> Boolean = { true }): Boolean {
+    if (replace == null && state.images.size + state.pending >= MAX_IMAGES) return false
     state.pending += 1
     try {
         val img = withContext(Dispatchers.Default) {
             val scale = COMPOSER_IMAGE_MAX_EDGE.toFloat() / maxOf(bmp.width, bmp.height)
             val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
-            protectImage(context, scaled)
+            protectImage(context, scaled).copy(boardId = boardId ?: replace?.boardId)
         }
         if (!canAttach()) return false
-        state.images += img
+        if (replace == null) state.images += img else {
+            val index = state.images.indexOfFirst { it === replace }
+            if (index < 0) return false
+            state.images[index] = img
+        }
         return true
     } catch (failure: CancellationException) {
         throw failure

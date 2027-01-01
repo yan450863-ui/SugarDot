@@ -20,4 +20,67 @@
     <string name="sugar_photo_text_place">Добавить текст</string>
     <string name="sugar_photo_read_failed">Не удалось открыть фото. Сделайте снимок ещё раз.</string>
     <string name="sugar_photo_save_failed">Не удалось прикрепить фото. Попробуйте ещё раз.</string>
+    <string name="mark_browse">Обзор</string>
+    <string name="mark_pen">Кисть</string>
+    <string name="mark_oval">Овал</string>
+    <string name="mark_arrow">Стрелка</string>
+    <string name="mark_box">Рамка</string>
+    <string name="mark_region">Область</string>
+    <string name="mark_compare">Сравнить</string>
+    <string name="mark_add">В черновик</string>
+    <string name="mark_use_region">Оставить область</string>
+    <string name="mark_add_region">Добавить область</string>
+    <string name="mark_updated">Изображение обновлено</string>
+    <string name="mark_added">Добавлено в черновик</string>
+    <string name="mark_add_failed">Черновик заполнен или изображение недоступно</string>
+    <string name="mark_update_failed">Не удалось обновить изображение. Повторите попытку.</string>
+    <string name="drawing_title">Рисование</string>
+    <string name="mark_erase">Ластик</string>
+    <string name="mark_shapes">Фигуры</string>
+    <string name="mark_line">Линия</string>
+    <string name="mark_triangle">Треугольник</string>
+    <string name="mark_diamond">Ромб</string>
+    <string name="mark_star">Звезда</string>
+    <string name="mark_heart">Сердце</string>
+    <string name="mark_options">Действия с изображением</string>
+    <string name="mark_save_as">Сохранить как</string>
+    <string name="board_draft">Мой черновик</string>
+    <string name="board_collapse">Свернуть общий холст</string>
+    <string name="board_expand">Развернуть общий холст</string>
+    <string name="board_edit">Править холст</string>
+    <string name="board_preview">Просмотр холста</string>
+    <string name="mark_original">Исходный файл</string>
+    <string name="mark_invalid">Не удалось открыть изображение</string>
+    <string name="mark_failed">Повторите попытку</string>
+    <string name="mark_saved">Копия сохранена</string>
+    <string name="mark_save_error">Не удалось открыть папку</string>
+    <string name="mark_clear">Снять выделение</string>
+    <string name="mark_ocr">Распознать текст</string>
+    <string name="mark_no_text">Текст не найден</string>
+    <string name="mark_ocr_result">Текст на изображении</string>
+    <string name="mark_discard">Отменить несохранённые изменения?</string>
+    <string name="mark_continue">Продолжить</string>
+    <string name="mark_discard_action">Сбросить</string>
+    <string name="board_share">Спросить ИИ</string>
+    <string name="board_selected">Область для ИИ</string>
+    <string name="board_request">Что нужно изменить?</string>
+    <string name="board_with_photo">Добавить и фон</string>
+    <string name="board_menu">Меню холста</string>
+    <string name="board_redo">Повторить</string>
+    <string-array name="drawing_colors">
+        <item>Чёрный</item>
+        <item>Серый</item>
+        <item>Коричневый</item>
+        <item>Красный</item>
+        <item>Оранжевый</item>
+        <item>Жёлтый</item>
+        <item>Зелёный</item>
+        <item>Бирюзовый</item>
+        <item>Голубой</item>
+        <item>Синий</item>
+        <item>Индиго</item>
+        <item>Фиолетовый</item>
+        <item>Пурпурный</item>
+        <item>Белый</item>
+    </string-array>
 </resources>

@@ -142,7 +142,7 @@ private fun ControlPopup(vm: HomeViewModel, live: SessionLive, meter: ContextMet
 @Composable
 internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: String?,
     allowInfo: Boolean, onPage: (HeaderPage) -> Unit, onSettings: (String?) -> Unit, close: () -> Unit,
-    taskCount: Int, command: (String) -> Unit, tasks: @Composable () -> Unit) {
+    taskCount: Int, command: (String) -> Unit, openBoard: (String) -> Unit, tasks: @Composable () -> Unit) {
     val live by vm.live.collectAsStateWithLifecycle()
     val projection by vm.conversationBySession.collectAsStateWithLifecycle()
     val id by vm.currentId.collectAsStateWithLifecycle()
@@ -328,6 +328,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                     ?.let { MissionDrawerSection(it) }
                             }
                         }
+                        if (local && allowInfo) BoardSection(conversation.canvas, openBoard)
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
                             directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder, showExternal = local)
@@ -435,6 +436,17 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         }
         if (local && current == HeaderPage.Menu) {
             PanelShortcuts { page -> if (page == HeaderPage.Files) details(2) else onPage(page) }
+        }
+    }
+}
+
+@Composable
+internal fun BoardSection(boards: Map<String, io.github.jackwener.dsh.core.session.CanvasRegion>, open: (String) -> Unit) {
+    WorkCard {
+        WorkTitle(R.drawable.sugar_board, stringResource(R.string.software_skill_canvas))
+        PanelItem(R.drawable.dsw_edit_outline, stringResource(R.string.board_draft)) { open("") }
+        for ((id, region) in boards) {
+            PanelItem(R.drawable.sugar_board, region.fallback) { open(id) }
         }
     }
 }

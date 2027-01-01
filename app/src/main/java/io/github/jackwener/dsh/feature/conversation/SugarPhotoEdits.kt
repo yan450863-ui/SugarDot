@@ -27,12 +27,13 @@ internal sealed interface PhotoStroke : PhotoEdit.Mark {
     fun extend(point: Offset)
 }
 
-internal class PhotoInk(start: Offset, width: Float) : PhotoStroke {
+internal class PhotoInk(start: Offset, width: Float, inkColor: Int = Color.rgb(236, 64, 51), erase: Boolean = false) : PhotoStroke {
     private val path = Path().apply { moveTo(start.x, start.y) }
     private val first = start
     private var hasLine = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(236, 64, 51)
+        color = inkColor
+        if (erase) xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
         style = Paint.Style.STROKE
         strokeWidth = width
         strokeCap = Paint.Cap.ROUND

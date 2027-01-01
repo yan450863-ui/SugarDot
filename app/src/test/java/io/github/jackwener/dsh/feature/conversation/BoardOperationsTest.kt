@@ -14,6 +14,18 @@ class BoardOperationsTest {
     private val edge = CanvasElement("ab", "arrow", from = "a", to = "b", points = listOf(CanvasPoint(155f, 100f)))
     private val scene = listOf(a,b,c,edge)
 
+    @Test fun boardMessagesKeepTheQuestionAndReopenTheSameRegion() {
+        val patch = boardPatch("flow", CanvasRegion(2, "图", scene, 0), listOf(a))
+        val first = boardMessage(patch, "改颜色\n保留文字", photo = true)
+        val second = boardMessage(boardPatch("", null, listOf(a)), "")
+        val (body, cards) = splitBoardMessage("看这里\n\n$first\n\n$second")
+        assertEquals("看这里", body)
+        assertEquals(listOf("flow", ""), cards.map { it.boardId })
+        assertEquals("改颜色\n保留文字", cards.first().request)
+        assertEquals(first, cards.first().body)
+        assertEquals(patch, splitBoardMessage(patch).first)
+    }
+
     @Test fun duplicateMovesBindingsAndPreservesOtherIds() {
         val ids = scene.inFrame(Rect(0f,0f,330f,200f))
         assertEquals(setOf("a", "b"), ids)

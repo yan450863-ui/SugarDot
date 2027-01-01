@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
@@ -38,6 +39,39 @@ internal fun boardPhoto(context: android.content.Context, key: String) =
     java.io.File(context.noBackupFilesDir, "board-${UUID.nameUUIDFromBytes(key.toByteArray())}.jpg")
 
 internal val LocalBoard = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+private const val boardPhotoNote = "底图在画布左上角，宽 480 单位，等比缩放。"
+private const val boardPrompt = "请用 canvas_update 合并我在画布上的编辑，保持对象 ID。若版本变化先核对差异。"
+
+internal fun boardMessage(payload: String, request: String, target: String = "", photo: Boolean = false) =
+    (if (photo) boardPhotoNote else "") + boardPrompt + target + "\n" + request.trim() + "\n" + payload
+
+// Only collapse complete edits emitted by this editor. Leave ordinary text and pasted JSON alone.
+internal fun splitBoardMessage(text: String): Pair<String, List<DraftComponent>> {
+    if (boardPrompt !in text) return text to emptyList()
+    val boards = mutableListOf<DraftComponent>()
+    val lines = text.lines()
+    val plain = mutableListOf<String>()
+    var i = 0
+    while (i < lines.size) {
+        val start = i++
+        if (lines[start].removePrefix(boardPhotoNote).startsWith(boardPrompt)) {
+            var end = i + 1
+            while (end < lines.size && !lines[end].startsWith("{\"elements\":") &&
+                !lines[end].startsWith("{\"region\":") && !lines[end].removePrefix(boardPhotoNote).startsWith(boardPrompt)) end++
+            val data = lines.getOrNull(end)?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+            if (data != null && data["elements"] is JsonArray && data.s("fallback") != null) {
+                boards += DraftComponent("协作画布", lines.subList(start, end + 1).joinToString("\n"),
+                    data.s("region").orEmpty(), lines.subList(i, end).joinToString("\n"))
+                i = end + 1
+                continue
+            }
+        }
+        plain += lines[start]
+    }
+    return plain.joinToString("\n").trimEnd() to boards
+}
+
 private enum class Tool(val title: String) {
     Select("选择"), Multi("多选和框选"), Pen("画笔"), Box("矩形"), Oval("椭圆"), Diamond("菱形"), Erase("橡皮擦"), Arrow("箭头"), Line("直线"), Label("文字"), Pan("平移")
 }
@@ -46,10 +80,10 @@ private val boardColorNames = mapOf("default" to "墨色", "accent" to "蓝色",
     "warning" to "橙色", "error" to "红色", "muted" to "灰色")
 
 @Composable
-private fun BoardActionRow(activeId: String?, count: Int, actions: @Composable RowScope.() -> Unit) {
+private fun RowScope.BoardActionRow(activeId: String?, count: Int, actions: @Composable RowScope.() -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(activeId, count) { scroll.scrollTo(0) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 6.dp),
+    Row(Modifier.weight(1f).horizontalScroll(scroll),
         verticalAlignment = Alignment.CenterVertically, content = actions)
 }
 
@@ -97,14 +131,21 @@ private fun CanvasElement.hit(p: Offset): Boolean {
 }
 
 @Composable
-internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, close: () -> Unit, share: suspend (String, android.graphics.Bitmap?) -> Boolean) {
+internal fun BoardEditor(composer: ComposerState, id: String, original: CanvasRegion?, canAttach: () -> Boolean,
+    aiRunning: Boolean = false, close: () -> Unit) {
     val colors = Dsh.colors
     val context = LocalContext.current
+    val feedback = rememberFeedback()
     val prefs = remember { context.getSharedPreferences("board-drafts", 0) }
-    val key = "$session/$id/${original?.revision ?: 0}"
+    val key = "${composer.sessionId}/$id"
+    val legacyKey = "${composer.sessionId}/$id/${original?.revision ?: 0}"
     var items by remember(key) { mutableStateOf(runCatching {
-        Json.decodeFromString<List<CanvasElement>>(prefs.getString(key, null)!!).also { list -> require(list.boardValid()) }
+        val raw = prefs.getString(key, null) ?: prefs.getString(legacyKey, null)
+        Json.decodeFromString<List<CanvasElement>>(requireNotNull(raw)).also { list -> require(list.boardValid()) }
     }.getOrNull() ?: original?.elements.orEmpty()) }
+    var appliedRevision by remember(key) {
+        mutableIntStateOf(prefs.getInt("$key/revision", original?.revision ?: 0))
+    }
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     val photoFile = remember(key) { boardPhoto(context,key) }
@@ -125,10 +166,12 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
         }
     }
     val undo = remember(key) { mutableStateListOf<List<CanvasElement>>().apply {
-        runCatching { Json.decodeFromString<List<List<CanvasElement>>>(prefs.getString("$key/history", null)!!).filter { it.boardValid() } }
+        val raw = prefs.getString("$key/history", null) ?: prefs.getString("$legacyKey/history", null)
+        runCatching { Json.decodeFromString<List<List<CanvasElement>>>(requireNotNull(raw)).filter { it.boardValid() } }
             .getOrNull()?.let { addAll(it.takeLast(12)) }
     } }
     val redo = remember(key) { mutableStateListOf<List<CanvasElement>>() }
+    var aiBatchOpen by remember(key) { mutableStateOf(false) }
     var selection by remember(key) { mutableStateOf(emptySet<String>()) }
     val active = items.firstOrNull { it.id in selection }
     val locked = items.any { it.id in selection && it.locked }
@@ -150,9 +193,10 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
     var moving by remember(key) { mutableStateOf<List<CanvasElement>?>(null) }
     var marquee by remember(key) { mutableStateOf<Rect?>(null) }
     fun notify(message: String) = android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-    fun save(next: List<CanvasElement>) {
+    fun save(next: List<CanvasElement>, revision: Int? = null) {
         items = next
-        prefs.edit().putString(key,Json.encodeToString(next)).putString("$key/history",Json.encodeToString(undo.takeLast(12))).apply()
+        prefs.edit().putString(key,Json.encodeToString(next)).putString("$key/history",Json.encodeToString(undo.takeLast(12)))
+            .apply { if (revision != null) putInt("$key/revision", revision) }.apply()
     }
     fun commit(next: List<CanvasElement>) {
         if (next == items) return
@@ -171,8 +215,41 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
         selection = emptySet()
     }
     fun updateSelected(update: (CanvasElement) -> CanvasElement) = commit(items.map { if (it.id in selection) update(it) else it })
+    LaunchedEffect(original?.revision, aiRunning) {
+        val incoming = original ?: return@LaunchedEffect
+        if (incoming.revision <= appliedRevision) {
+            if (!aiRunning) aiBatchOpen = false
+            return@LaunchedEffect
+        }
+        if (incoming.elements != items) {
+            if (!aiBatchOpen) {
+                undo.add(items)
+                if (undo.size > 48) undo.removeAt(0)
+                redo.clear()
+                aiBatchOpen = true
+            }
+            save(incoming.elements, incoming.revision)
+            selection = emptySet()
+        } else {
+            prefs.edit().putInt("$key/revision", incoming.revision).apply()
+            appliedRevision = incoming.revision
+        }
+        appliedRevision = incoming.revision
+        if (!aiRunning) aiBatchOpen = false
+    }
     val measurer = rememberTextMeasurer()
     val exportMeasurer = rememberTextMeasurer(cacheSize = 0)
+    fun addToDraft(action: suspend () -> Boolean) {
+        scope.launch {
+            saving = true
+            try {
+                if (action()) {
+                    feedback.show(context.getString(R.string.mark_added))
+                    close()
+                } else notify(context.getString(R.string.mark_add_failed))
+            } finally { saving = false }
+        }
+    }
     var start by remember(key,photo) { mutableStateOf(boardFrame(items, photo)) }
     var zoom by remember(key) { mutableFloatStateOf(1f) }
     var pan by remember(key) { mutableStateOf(Offset.Zero) }
@@ -214,15 +291,24 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
     }
     Dialog({ if (!saving) close() }, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(colors.bgBase).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(close, enabled = !saving) { Text("完成") }
-                TextButton({ redo.add(items); save(undo.removeAt(undo.lastIndex)); selection = emptySet(); fit() }, enabled = undo.isNotEmpty() && !saving) { Text("撤销") }
-                TextButton({ undo.add(items); save(redo.removeAt(redo.lastIndex)); selection = emptySet(); fit() }, enabled = redo.isNotEmpty() && !saving) { Text("重做") }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconBtn(R.drawable.dsw_close_outline, close, contentDescription = stringResource(R.string.close), enabled = !saving)
                 Spacer(Modifier.weight(1f))
-                DButton(if (selection.isEmpty()) "交给 AI" else "局部 AI", { aiEdit = true }, size = BtnSize.Sm,
+                DButton(stringResource(R.string.mark_add), {
+                    val content = items
+                    val image = photo
+                    addToDraft {
+                        val bitmap = withContext(Dispatchers.Default) {
+                            boardBitmap(content, image, palette, colors.labelPrimary, colors.bgModule, exportMeasurer, COMPOSER_IMAGE_MAX_EDGE)
+                        }
+                        addBitmap(context, composer, bitmap, canAttach = canAttach)
+                    }
+                }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !saving && (items.isNotEmpty() || photo != null))
+                DButton(stringResource(if (selection.isEmpty()) R.string.board_share else R.string.board_selected), { aiEdit = true }, size = BtnSize.Sm,
                     enabled = items.isNotEmpty() && !saving && !locked)
                 Box {
-                    IconBtn(R.drawable.dsw_ellipsis_vertical_outline, { menu = true }, contentDescription = "画布菜单", enabled = !saving)
+                    IconBtn(R.drawable.dsw_ellipsis_vertical_outline, { menu = true }, contentDescription = stringResource(R.string.board_menu), enabled = !saving)
                     DMenu(menu,{ menu = false }) {
                         MenuItem("适应全部",{ menu = false; fit() })
                         MenuItem("图层",{ menu = false; layers = true }, enabled = items.isNotEmpty())
@@ -353,7 +439,13 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                     }
                 }
             }
-            BoardActionRow(active?.id, selection.size) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                DrawingHistory(undo.isNotEmpty() && !saving && !aiRunning, redo.isNotEmpty() && !saving && !aiRunning,
+                    undo = { redo.add(items); save(undo.removeAt(undo.lastIndex)); selection = emptySet() },
+                    redo = { undo.add(items); save(redo.removeAt(redo.lastIndex)); selection = emptySet() })
+                if (active != null && !locked) IconBtn(R.drawable.dsw_trash_outline, { erase(selection) },
+                    contentDescription = stringResource(R.string.delete), iconSize = 19.dp, tint = colors.error, enabled = !saving)
+                BoardActionRow(active?.id, selection.size) {
                 if (active == null) {
                     TextButton({ if (photo == null) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         else confirmRemovePhoto = true },enabled=!saving) { Text(if (photo==null) "底图" else "移除底图") }
@@ -385,13 +477,13 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                     if (!locked) {
                         TextButton({ copiedStyle = active; notify("已复制样式") }) { Text("复制样式") }
                         copiedStyle?.let { style -> TextButton({ updateSelected { it.copyAppearance(style) } }) { Text("应用样式") } }
-                        TextButton({ erase(selection) }) { Text("删除",color=colors.error) }
                     }
                 }
                 TextButton({ zoom = (zoom / 1.25f).coerceAtLeast(.25f) }) { Text("−") }
                 TextButton({ fit() }) { Text("${(zoom * 100).toInt()}%") }
                 TextButton({ zoom = (zoom * 1.25f).coerceAtMost(6f) }) { Text("+") }
                 Text("${items.size}/64",style=DshType.xs13,color=colors.labelSecondary)
+                }
             }
             if (styles && active != null) BoardStyleDialog(active, { styles = false }) { upsert(it); styles = false }
             BoardColors(palette, active?.color ?: color, !locked) { name ->
@@ -490,24 +582,26 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
             }
         }
         if (aiEdit) {
-            var request by remember { mutableStateOf("") }
-            DDialog({ if (!saving) aiEdit = false }, if (selection.isEmpty()) "交给 AI" else "修改选中的 ${selection.size} 个对象", buttons = {
-                DButton("取消", { aiEdit = false }, variant = BtnVariant.Ghost, enabled = !saving)
-                DButton("放入输入栏", {
+            var request by remember { mutableStateOf(composer.components.find { it.boardId == id }?.request.orEmpty()) }
+            DDialog({ if (!saving) aiEdit = false }, stringResource(if (selection.isEmpty()) R.string.board_share else R.string.board_selected), buttons = {
+                DButton(stringResource(R.string.cancel), { aiEdit = false }, variant = BtnVariant.Ghost, enabled = !saving)
+                DButton(stringResource(R.string.mark_add), {
                     val target = if (selection.isEmpty()) "" else "只调整以下对象 ID：${selection.joinToString()}。其他对象与连接关系保持不变。"
-                    val note = if (photo == null) "" else "底图在画布左上角，宽 480 单位，等比缩放。"
                     val payload = boardPatch(id, original, items)
-                    val message = "${note}请用 canvas_update 合并我在画布上的编辑，保持对象 ID。若版本变化先核对差异。$target\n${request.trim()}\n$payload\n"
-                    scope.launch {
-                        saving = true
-                        try {
-                            if (share(message, photo)) aiEdit = false else notify("图片未能加入，请检查附件数量")
-                        } finally { saving = false }
+                    val message = boardMessage(payload, request, target, photo != null)
+                    val background = photo
+                    addToDraft {
+                        val previous = composer.images.find { it.boardId == id }
+                        if (background != null) {
+                            if (!addBitmap(context, composer, background, previous, id, canAttach = canAttach)) return@addToDraft false
+                        } else if (previous != null) composer.images.remove(previous)
+                        composer.attachComponent(context.getString(R.string.software_skill_canvas), message, id, request.trim())
+                        true
                     }
                 }, enabled = !saving)
             }) {
-                DInput(request, { request = it.take(500) }, placeholder = "希望 AI 怎么修改？", singleLine = false)
-                if (photo != null) Text("底图也会加入本次草稿", color = colors.labelSecondary, style = DshType.xs13)
+                DInput(request, { request = it.take(500) }, placeholder = stringResource(R.string.board_request), singleLine = false)
+                if (photo != null) Text(stringResource(R.string.board_with_photo), color = colors.labelSecondary, style = DshType.xs13)
             }
         }
         imported?.let { (board, bytes) ->

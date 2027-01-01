@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -86,13 +85,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -232,7 +229,6 @@ internal fun SugarComposer(
     val openImages = { images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     if (stickersOpen) StickerSheet(state) { stickersOpen = false }
     val openFile = { file.launch(arrayOf("*/*")) }
-    val board = LocalBoard.current
     val commands = buildList {
         add(ComposerCommand("camera", stringResource(R.string.sugar_camera), R.drawable.sugar_camera) {
             keyboard?.hide()
@@ -240,12 +236,12 @@ internal fun SugarComposer(
             onTakePicture()
         })
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.sugar_gallery, run = openImages))
+        addAll(drawingCommands(state, ::closeEditor))
         add(ComposerCommand("stickers", stringResource(R.string.stickers), R.drawable.sticker_face) {
             closeEditor()
             stickersOpen = true
         })
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, run = openFile))
-        if (board != null) add(ComposerCommand("board", "画布", R.drawable.sugar_board) { closeEditor(); board("") })
         actions.onPlan?.let { add(ComposerCommand("plan", stringResource(R.string.chat_plan), R.drawable.dsw_plan_outline, run = it)) }
         actions.onGoal?.let { add(ComposerCommand("goal", stringResource(R.string.chat_goal), R.drawable.dsw_goal_outline, run = it)) }
     }
@@ -276,8 +272,7 @@ internal fun SugarComposer(
             ) {
                 state.images.forEachIndexed { index, image ->
                     Box(Modifier.size(98.dp).clip(RoundedCornerShape(14.dp))) {
-                        Image(image.thumb.asImageBitmap(), "${stringResource(R.string.menu_image)} ${index + 1}",
-                            Modifier.fillMaxWidth().height(98.dp), contentScale = ContentScale.Crop)
+                        DraftImageThumbnail(state, image, index, Modifier.size(98.dp), RoundedCornerShape(14.dp))
                         Box(Modifier.padding(4.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f))
                             .clickable { state.images.remove(image) }, contentAlignment = Alignment.Center) {
                             DIcon(R.drawable.dsw_close_outline, size = 13.dp, tint = Color.White,
