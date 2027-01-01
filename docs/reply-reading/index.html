@@ -13,6 +13,31 @@ main{display:grid;grid-template-columns:repeat(2,minmax(0,var(--width)));justify
 .new .bar button{min-height:48px;min-width:44px}.bar .copy{min-width:74px}.old .bar .copy{min-width:36px}.bar .foldIcon{display:flex}.new .foldIcon{margin-left:2px}.check output.mismatch{color:var(--muted)}.check output{display:block;margin-top:5px}.panel .row{flex-wrap:wrap}.panel .stepper,.panel .actions button:last-child{margin-left:auto}.presets{display:flex;gap:4px;margin-top:8px}.presets button{flex:1;font-size:14px;background:var(--soft)}.presets button[aria-pressed=true]{background:var(--tint)}.scene strong,.scene span{text-shadow:0 1px 4px #0a172565}.scene svg *{transition:fill .2s,stop-color .2s}.src::selection{background:#76a8ff77}.copy.ok svg{animation:enter .2s}.bar button[hidden],.block.full .bar button.fold:not(:first-child){display:none}.new .bar .copy{min-width:79px}.block.full button.fold{opacity:1}.block.full .bar{padding-inline:12px}.new .step b{flex:none}.new .bar button{padding-inline:5px}.table{scrollbar-width:thin}.new .table th:first-child,.new .table td:first-child{padding-left:0}.new .table td:last-child,.new .table th:last-child{padding-right:0}.new .table tr:last-child td{border:0;font-weight:600}.new th,.new td{padding-inline:4px}.new .amount{margin-top:8px}.old .amount{margin-top:12px}.check small{display:block;margin-top:6px}.new .copy{gap:4px}.new .bar button:first-child{padding-left:0}
 .panel.tasks{margin-top:0}.tasks .count{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}.track{margin:14px 0;background:var(--line);height:5px;border-radius:4px}.track i{display:block;height:100%;background:var(--blue);border-radius:inherit;transition:width .32s}.job{padding:13px 0}.job+.job{border-top:1px solid var(--line)}.job span{width:19px;height:19px;border:1.5px solid var(--line);border-radius:50%;margin-right:4px;display:grid;place-items:center}.job small{margin-left:auto}.job.finished span{border-color:transparent;color:var(--green)}.job.finished small{color:var(--green)}.job.running span{border:2px solid var(--blue);box-shadow:inset 0 0 0 3px var(--sheet);background:var(--blue)}.job.running small{color:var(--ink);font-weight:600}.advance{color:var(--blue)}.advance{margin-left:auto;background:var(--tint)}.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.tiles>div{--accent:var(--green);background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 11%,transparent),transparent);border:1px solid color-mix(in srgb,var(--accent) 20%,transparent);border-radius:15px;padding:13px;font-size:14px}.tiles>div:nth-child(2){--accent:var(--blue)}.tiles>div:nth-child(3){--accent:#a564cd}.tiles small{display:block;font-weight:bold;font-size:20px;margin-top:4px;color:var(--ink)}.pane:has(.tasks,.tiles) .status{display:none}
 @media(max-width:420px){.tabs{width:calc(100% - 12px)}.tabs button{padding-inline:2px;min-width:0;font-size:12px;flex:auto}.brand span{display:none}}@media(max-width:345px){.tabs button{font-size:11px;padding-inline:1px}.tiles{grid-template-columns:1fr}}
+/* 对话请求与主题共用的卡片 */
+.tabs button{padding-inline:12px}
+@media(max-width:990px){.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(96%,590px)}.tabs button{padding:0 3px;font-size:13px}.tabs svg{display:none}}
+@media(max-width:365px){.tabs button{font-size:12px}}
+.pane:has(.prompt) .status{display:none}.pane article:has(.prompt){padding:16px;container-type:inline-size}
+.prompt{--warn:#9c5615;--tone:#247460;line-height:1.5;font-size:.94em;animation:enter .22s ease-out}
+.night .prompt{--warn:#f7bf79;--tone:#86d9be}.prompt.approval{--tone:var(--warn)}.prompt.question{--tone:#8260b4}.night .prompt.question{--tone:#ceaffa}
+.old .prompt{font-size:.87em;background:var(--sheet);border:1px solid var(--line);border-radius:16px;padding:12px}
+.prompt .row{gap:8px;flex-wrap:wrap}.prompt .heading{display:flex;gap:11px;align-items:center;font-weight:650;font-size:1.12em}
+.heading i,.receipt i{display:grid;place-items:center;width:42px;height:42px;flex-shrink:0;background:color-mix(in srgb,var(--tone) 11%,transparent);color:var(--tone);border-radius:14px}.heading i svg{width:23px;height:23px}
+.prompt small{display:block;font-size:.88em}.heading small{font-size:.75em;margin-bottom:1px}.prompt p{margin:14px 0}.old .prompt p{margin:8px 0}
+.prompt button{font-size:.95em;min-height:44px;padding:6px 13px;font-weight:550}.prompt .primary{padding-inline:18px}.prompt .minor{background:var(--soft)}.prompt .quiet{color:var(--muted);padding-inline:5px}.prompt .link{color:var(--blue);padding-inline:4px}
+.prompt .choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;margin-top:14px}.prompt .choices .quiet:first-child{margin-right:auto}
+.prompt .object{display:flex;align-items:center;background:var(--soft);padding:12px;gap:11px;border-radius:13px;margin:14px 0 8px}.object>svg{width:22px;height:22px;color:var(--muted)}
+.prompt .risk{display:flex;align-items:center;gap:6px;color:var(--warn);font-size:.89em;margin-top:9px}
+.prompt details{margin:4px 0;flex:1}.prompt .row>.choices{margin:0}.prompt .choices button:disabled{background:var(--soft);color:var(--muted);opacity:.78}.prompt summary{display:flex;align-items:center;gap:4px;cursor:pointer;min-height:42px;font-size:.92em;color:var(--muted);list-style:none;width:fit-content}.prompt summary svg{transition:transform .2s}.prompt details[open] summary svg{transform:rotate(90deg)}.prompt details[open] div{animation:enter .2s;font-size:.9em;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.reply{display:flex;align-items:center;background:var(--soft);border-radius:22px;padding:2px 4px 2px 14px;gap:6px;margin-top:14px}.reply input,.option input{background:none;min-width:0;flex:1;font:inherit;border:0;padding:8px 0}.prompt input::placeholder{color:var(--muted)}.reply button{min-height:38px;min-width:38px;padding:6px;background:var(--blue);color:var(--sheet);border-radius:50%}.reply button:disabled{background:var(--line);color:var(--muted);opacity:.8}.reply+small{margin-top:5px}.prompt [hidden]{display:none}
+.prompt .receipt{display:flex;align-items:center;gap:10px}.receipt i{color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent)}.receipt.skip i{color:var(--muted);background:var(--soft)}.receipt button{margin-left:auto}.receipt div{flex:1}
+.prompt .option{display:flex;align-items:center;gap:10px;min-height:49px;padding:8px 12px;border:1px solid var(--line);border-radius:13px;margin-top:8px;cursor:pointer;transition:background .18s,border-color .18s}.option label{display:flex;align-items:center;gap:10px;cursor:pointer;flex:1;min-height:30px}.option label:has(+input){flex:0}.option input[type=radio]{flex:none;margin:0;accent-color:var(--blue);width:17px;height:17px;cursor:pointer}.option:has(:checked){border-color:var(--blue);background:var(--tint)}.old .option{border:0;padding:4px;min-height:40px;margin:3px 0}
+.prompt .mock{margin:14px 0 0;padding:15px;background:var(--soft);border-radius:18px;animation:enter .2s}.mock small{margin-bottom:8px}.mock .minor{background:var(--sheet)}
+.skin{--bubble:#255a53;--paper:#f4fbf8;--paperInk:#173d38}.skin.sunset{--bubble:#813d37;--paper:#fff6ed;--paperInk:#472720}.skin.nightfall{--bubble:#524e87;--paper:#292944;--paperInk:#fbfaff}
+.wall{position:relative;overflow:hidden;border-radius:16px;isolation:isolate;display:flex;flex-direction:column;gap:12px;min-height:220px;padding:15px;color:var(--paperInk);background:var(--paper);transition:min-height .32s}.wall>svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.wall .bubble{background:var(--bubble);color:white;align-self:flex-end;padding:8px 13px;border-radius:16px 16px 4px 16px;font-size:.91em;max-width:92%}.wall .answer{background:var(--paper);color:var(--paperInk);align-self:flex-start;border-radius:16px 16px 16px 4px}.skin .row{margin-top:13px}.swatch{display:flex;gap:5px}.swatch i{width:17px;height:17px;border:1px solid #80808035;border-radius:50%;background:var(--bubble)}.swatch i:nth-child(2){background:var(--paperInk)}.swatch i:last-child{background:var(--paper)}
+.skin .presets{gap:5px;margin-top:14px;background:var(--soft);padding:4px;border-radius:15px}.skin .presets button{padding:4px 2px;min-height:38px;font-size:.91em}.skin .presets button::before{content:'';width:11px;height:11px;border-radius:50%;background:var(--chip);box-shadow:inset 0 0 0 1px #8882}.skin .presets [aria-pressed=true]{background:var(--sheet);color:var(--ink);box-shadow:0 2px 6px #10162412}
+.skin .wall.live{min-height:350px}.wall.live .bubble{font-size:1em}.wall .chatTitle{margin:0 auto;background:var(--paper);padding:6px 16px;border-radius:22px;font-size:.9em;font-weight:650}.skin .applied{display:flex;gap:5px;align-items:center;color:var(--green);margin-right:auto}
+@container(max-width:310px){.prompt .choices{gap:6px}.prompt .choices button{padding-inline:9px}.prompt .choices .quiet{padding-inline:3px}.prompt .choices:has(button:nth-child(3)){display:grid;grid-template-columns:1fr 1fr}.prompt .choices:has(button:nth-child(3)) .quiet{grid-column:1/-1;grid-row:2;justify-self:center;margin:auto}.prompt .heading{font-size:1.04em}.old .prompt{padding:9px}.prompt .wall{padding:12px}.receipt{flex-wrap:wrap}.prompt .receipt div{flex-basis:60%}}
 </style></head><body>
 <header><div class="brand"><svg width="30" height="30" viewBox="0 0 24 24"><defs><linearGradient id="brand" x2="80%" y2="100%"><stop stop-color="#58ccfa"/><stop offset="1" stop-color="#3457ed"/></linearGradient></defs><path fill="url(#brand)" d="M9 6.3 3.8 15.1C1.8 18.6 2.8 20.3 6.8 20.3H17.2C21.2 20.3 22.2 18.6 20.2 15.1L15 6.3Q12 1 9 6.3"/><path d="M7.4 14.5 10.6 8.5" stroke="white" stroke-width="1.6" stroke-linecap="round"/></svg>SugarDot <span>对话排版预览</span></div><div class="tools"><button data-mode="slim" aria-pressed="false" aria-label="320 像素窄屏">320 px</button><button data-mode="large" aria-pressed="false">大字</button><button data-mode="night" aria-pressed="false" aria-label="深色模式"></button></div></header>
 <nav><div class="tabs" aria-label="场景"></div><div class="group" aria-label="版本"><button data-view="old" aria-pressed="false">原版模拟</button><button data-view="new" aria-pressed="true">新版提案</button></div></nav>
@@ -22,9 +47,92 @@ main{display:grid;grid-template-columns:repeat(2,minmax(0,var(--width)));justify
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
 const paths={moon:'M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14Z',sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',copy:'M9 5V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1 M5 7h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z',check:'m4 12 5 5L20 6',up:'m6 15 6-6 6 6',down:'m6 9 6 6 6-6',expand:'M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7',close:'m5 5 14 14M5 19 19 5',code:'m7 6-6 6 6 6M17 6l6 6-6 6M14 4l-4 16',text:'M4 7V4h16v3M12 4v16m-4 0h8',card:'M3 7H8m5 0h8M3 17h8m5 0h5M13 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M16 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',html:'M10 4l2.5 7L20 14l-7.5 2.5L10 23l-2.5-6.5L1 14l6.5-3L10 4M19 1v6m-3-3h6'}
 const icon=k=>'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
-let view='new',tab=0,timer
-const labels=['代码块','Markdown','可改卡片','交互 HTML','状态卡']
-$('.tabs').innerHTML=labels.map((name,i)=>'<button data-tab="'+i+'">'+icon(['code','text','card','html','check'][i])+name+'</button>').join('')
+// 所有决定只改变当前预览，不调用设备权限或工具。
+Object.assign(paths,{
+ shield:'M12 2 3.5 5.5v5c0 5.2 3.8 9.3 8.5 11.5 4.7-2.2 8.5-6.3 8.5-11.5v-5ZM8 12l3 3 5-6',
+ file:'M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h6',
+ chat:'M8 19H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6l-5 3zm1-10a3 3 0 1 1 4 2.8l-1 1M12 16v.1',
+ theme:'M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 17l6-6 5 5 3-3 4 4M17 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+ right:'m9 6 6 6-6 6',send:'M12 20V4M5 11l7-7 7 7',warn:'M12 3 2 21h20ZM12 10v4m0 3v.1'
+})
+const act=(key,label,style='primary')=>'<button class="'+style+'" data-pick="'+key+'">'+label+'</button>'
+const choices=(...buttons)=>'<div class="choices">'+buttons.join('')+'</div>'
+function heading(modern,glyph,label,title){
+ return modern?'<div class="heading"><i>'+icon(glyph)+'</i><div><small>'+label+'</small>'+title+'</div></div>':'<strong>'+label+'</strong><p>'+title+'</p>'
+}
+function replyBox(){return '<div class="reply"><input aria-label="给模型留言" placeholder="给模型发消息"><button data-pick="reply" aria-label="发送并跳过" disabled>'+icon('send')+'</button></div><small hidden>发送留言将跳过本次请求</small>'}
+function permissionCard(modern){
+ return heading(modern,'shield','需要系统权限','读取联系人')+'<p>查找「林舟」的电话号码。</p><small>授权后，SugarDot 可读取通讯录中的所有联系人。</small>'+
+ choices(act('skip','跳过','quiet'),act('request','去授权'))+replyBox()
+}
+function approvalCard(modern){
+ const reject=act('reject','拒绝','quiet'),allow=[act('turn','本轮允许','minor'),act('once','本次允许')]
+ const actions=modern?choices(reject,...allow):choices(...allow)
+ const target=modern?'<div class="object">'+icon('file')+'<div><strong>旅行清单.md</strong><small>文档 / 大理行程</small></div></div>':'<p>请求操作 · 写入文件 · 1 项</p><code>文档/大理行程/旅行清单.md</code>'
+ return (modern?heading(true,'file','操作需确认','写入文件'):'<div class="row"><strong>操作需确认</strong>'+actions+'</div>')+'<p>保存调整后的行李清单。</p>'+target+
+ '<div class="risk">'+icon('warn')+'同名文件将被覆盖</div><div class="row"><details><summary>写入详情'+icon('right')+'</summary><div><b>旅行清单.md</b><br>证件、充电器、防晒霜、雨伞</div></details>'+(modern?'':reject)+'</div><small>选「本轮允许」后，本轮写入文件不再询问。</small>'+(modern?actions:'')+replyBox()
+}
+function questionCard(modern){
+ const names=['环湖骑行','古城漫步','苍山徒步','']
+ return heading(modern,'chat','行程偏好','第一天想怎么安排？')+'<div role="radiogroup" aria-label="第一天的安排">'+names.map(n=>'<div class="option"><label><input type="radio" value="'+n+'" name="plan'+modern+'" aria-label="'+(n||'其他')+'">'+n+'</label>'+(n?'':'<input aria-label="自填安排" placeholder="自己填写">')+'</div>').join('')+'</div>'+choices(act('skip','跳过','quiet'),'<button class="primary" data-pick="submit" disabled>提交</button>')
+}
+const themes=['松雾','晚霞','月屿']
+function themeCard(modern,index=0,state='preview'){
+ const trial=state==='trial',applied=state==='applied',name=themes[index]
+ const swatches='<span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span>'
+ const title='<div class="row"><strong>'+(trial?'试用中 · ':'')+name+'</strong>'+swatches+'</div>'
+ const wall='<div class="wall '+(trial?'live':'')+'">'+lakeArt(modern?'proposal':'original')+(trial?'<div class="chatTitle">大理行程</div>':'')+'<div class="bubble">明早去哪看日出？</div><div class="bubble answer">去龙龛码头，沿湖走走。</div>'+(trial?'<div class="bubble">帮我排进行程吧</div>':'')+'</div>'
+ const options=modern&&!trial&&!applied?'<div class="presets" aria-label="主题">'+themes.map((t,i)=>'<button data-pick="theme" style="--chip:'+['#599485','#db835d','#8079b5'][i]+'" data-index="'+i+'" aria-pressed="'+(index===i)+'">'+t+'</button>').join('')+'</div>':''
+ const controls=applied?choices('<span class="applied">'+icon('check')+'已应用</span>',act('reset','恢复原主题','link')):trial?choices(act('cancel','取消试用','minor'),act('apply','确认应用')):choices(act('try','试用','minor'),act('apply','加入并应用'))
+ return '<div data-index="'+index+'" class="skin '+['mist','sunset','nightfall'][index]+'">'+wall+(options||title)+controls+'</div>'
+}
+const cardTypes=[permissionCard,approvalCard,themeCard,questionCard]
+function showCard(pane,content){
+ const el=pane.querySelector('article')
+ el.innerHTML='<div class="prompt '+['permission','approval','theme','question'][tab-5]+'">'+content+'</div>'
+ if(tab===7){
+  const i=Number(el.querySelector('.skin').dataset.index)
+  const colors=[['b8d8d0','ffedc4','91b3ab','508684','9bc2b9','537e78','1e4949'],['ec9b89','ffde9d','d98670','975b61','f29e73','98516b','462e44'],['171b40','8984af','625e94','414475','7671a2','2b3561','151933']][i]
+  paintLake(el,colors,el.querySelector('.live')?119:266,el.querySelector('.live')?66:88)
+  el.querySelector('.wall>svg').setAttribute('preserveAspectRatio','xMidYMid slice')
+ }
+}
+function decide(b){
+ const pane=b.closest('.pane'),modern=pane.classList.contains('new'),key=b.dataset.pick
+ const el=pane.querySelector('.prompt'),idx=Number(el.querySelector('.skin')?.dataset.index)
+ const show=content=>showCard(pane,content)
+ if(key==='reset'||key==='cancel'){show(cardTypes[tab-5](modern,key==='cancel'?idx:0));toast(key==='cancel'||tab===7?'已恢复原主题':'已重置');return}
+ if(tab===7){
+  const state=key==='try'?'trial':key==='apply'?'applied':'preview'
+  show(themeCard(modern,key==='theme'?Number(b.dataset.index):idx,state))
+  if(key==='theme')pane.querySelector('.presets [aria-pressed=true]').focus({preventScroll:true})
+  else toast((state==='trial'?'试用中 · ':'已应用 · ')+themes[idx]);return
+ }
+ if(key==='request'){
+  show(heading(modern,'shield','读取联系人','等待系统授权')+'<div class="mock"><small>系统弹窗模拟</small><strong>允许 SugarDot 访问通讯录吗？</strong>'+choices(act('deny','不允许','minor'),act('grant','允许'))+'</div>');return
+ }
+ const result={skip:'已跳过',reject:'已拒绝',once:'已允许本次写入',turn:'已允许本轮写入',reply:'已留言并跳过',deny:'未授权',grant:'已授权',submit:'已提交'}[key]
+ const cancelled=['skip','reject','deny'].includes(key)
+ let detail=['读取联系人','旅行清单.md','','第一天的安排'][tab-5]
+ if(key==='reply')detail=el.querySelector('.reply input').value.trim()
+ if(key==='submit')detail=el.querySelector(':checked').value||el.querySelector('input[placeholder]').value.trim()
+ show('<div role="status" class="receipt '+(cancelled?'skip':'')+'"><i>'+icon(cancelled?'close':'check')+'</i><div><strong>'+result+'</strong><small></small></div>'+act('reset','再试一次','link')+'</div>')
+ pane.querySelector('.receipt small').textContent=detail
+ toast(result)
+}
+document.addEventListener('input',e=>{
+ const el=e.target.closest('.prompt');if(!el)return
+ if(e.target.closest('.option')){
+  const radio=e.target.closest('.option').querySelector('input[type=radio]');radio.checked=true
+  el.querySelector('[data-pick=submit]').disabled=!(radio.value||el.querySelector('input[placeholder]').value.trim());return
+ }
+ const draft=Boolean(e.target.value.trim())
+ el.querySelectorAll('.choices button').forEach(b=>b.disabled=draft)
+ el.querySelector('.reply button').disabled=!draft;el.querySelector('.reply+small').hidden=!draft
+})
+let view='new',tab=5,timer
+const labels=['代码块','Markdown','可改卡片','交互 HTML','状态卡','授权','操作确认','主题','询问']
+$('.tabs').innerHTML=[5,6,7,8,4,2,0,1,3].map(i=>'<button data-tab="'+i+'">'+icon(['code','text','card','html','check','shield','file','theme','chat'][i])+labels[i]+'</button>').join('')
 $('[data-mode=night]').innerHTML=icon('moon')
 function toast(t){const el=$('.toast');el.hidden=false;el.textContent=t;clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,1600)}
 function button(act,txt,label){return '<button class="'+(act==='draft'?'primary':act)+'" data-action="'+act+'" aria-label="'+label+'" title="'+label+'">'+txt+'</button>'}
@@ -35,11 +143,10 @@ function reading(){return '<h2>启动速度快了多少？</h2><p>同一台手�
 function travel(modern){const field=(key,name,value,unit,min,max)=>'<div class="field"><div class="row"><span>'+name+'</span>'+(modern?'<div class="stepper">'+button('less','−','减少'+name)+'<b data-key="'+key+'">'+value+'</b>'+unit+button('more','＋','增加'+name)+'</div>':'</div><input aria-label="'+name+'" type="number" data-key="'+key+'" min="'+min+'" max="'+max+'" value="'+value+'"><div>')+'</div></div>';return '<p>去大理旅行，住宿按一间房算。按每天每人 180 元餐饮和市内交通估算，往返机票另计。</p><div class="panel"><div class="row"><strong>大理 · 旅行预算</strong><small>人民币</small></div><div class="amount" aria-live="polite"></div>'+field('people','同行人数',2,'人',1,2)+field('nights','住宿晚数',3,'晚',1,14)+'<div class="field"><div class="row"><label>每晚房价</label><b class="rate"></b></div><input aria-label="每晚房价" type="range" min="150" max="950" step="50" value="400"></div><div class="row actions">'+button('reset','重置','重置预算')+button('draft','放入输入栏','放入模拟输入栏')+'</div><div class="draft" hidden><div class="check"><textarea rows="3" aria-label="模拟输入栏"></textarea></div></div></div>'}
 function budget(panel){const numbers=['people','nights'].map(key=>panel.querySelector('[data-key='+key+']')); const [people,nights]=numbers.map((el,i)=>{const n=Number(el.value??el.textContent);if(el.tagName==='B'){el.previousElementSibling.disabled=n<=1;el.nextElementSibling.disabled=n>=(i?14:2)}return n});const rate=Number(panel.querySelector('[type=range]').value);const total=rate*nights+(nights+1)*180*people;const valid=numbers.every(n=>n.tagName==='B'||n.value&&n.validity.valid);panel.querySelector('.rate').textContent='¥'+rate;panel.querySelector('.amount').textContent=valid?'¥'+total.toLocaleString('zh-CN'):'请检查人数和晚数';panel.querySelector('[data-action=draft]').disabled=!valid;panel.querySelector('.draft').hidden=true;panel.dataset.summary=people+' 人去大理，住 '+nights+' 晚，每晚 ¥'+rate+'，预算 ¥'+total+'，不含往返机票。'}
 
-function landscape(modern){
- const id=modern?'interactive':'static'
+function lakeArt(id){
  const trees=Array.from({length:12},(_,i)=>{const x=i*16,y=192+0.54*x-0.00165*x*x,h=10+Math.cos(i*7)*7;return '<path d="M'+x+' '+y+'l'+h/3+' -'+h+' '+h/3+' '+h+'Z"/>'}).join('')
- return '<p>从洱海东岸望向苍山，看看一天中湖面光线的变化。</p>'+`
- <div class="scene"><svg viewBox="0 0 400 278" role="img" aria-label="洱海与苍山光影示意图">
+ return `
+ <svg viewBox="0 0 400 278" role="img" aria-label="洱海与苍山光影示意图">
  <defs><linearGradient id="sky${id}" x2="0" y2="1"><stop class="top"/><stop offset="1" class="bottom"/></linearGradient>
  <linearGradient id="lake${id}" x2="0" y2="1"><stop class="lake"/><stop offset="1" class="base"/></linearGradient></defs>
  <path fill="url(#sky${id})" d="M0 0H400V171H0z"/>
@@ -52,13 +159,20 @@ function landscape(modern){
  <g class="land"><path d="M0 120q62 13 129 38H0ZM400 130q-47 3-92 29h92ZM0 188Q100 244 208 229T400 182V278H0Z"/>${trees}</g>
  <path d="M166 204h30l-6 4h-19zm15-2v-26l-12 26zm2-1v-19l9 19Z" fill="#fff6db"/>
  <path d="M167 212h26m-19 4h13" stroke="#fff6db" opacity=".45"/>
- </svg><strong>洱海</strong><span></span></div>`+(modern?'<div class="meters"><div class="row"><b>光线模拟</b><output class="light"></output></div><input aria-label="时刻" type="range" min="6" max="20" value="18" step="0.25"><div class="presets">'+[7,12,18,20].map((h,i)=>'<button data-hour="'+h+'">'+['清晨','正午','傍晚','入夜'][i]+'</button>').join('')+'</div></div>':'')
+ </svg>`
+}
+function paintLake(pane,palette,x,y){
+ ;['top','bottom','far','ridge','lake','base','land'].forEach((name,i)=>{const el=pane.querySelector('.'+name);el.setAttribute(el.tagName==='stop'?'stop-color':'fill','#'+palette[i])})
+ pane.querySelector('.sun').setAttribute('transform','translate('+x+' '+y+')');pane.querySelector('.ripple').setAttribute('transform','translate('+x+' 0)')
+}
+function landscape(modern){
+ const id=modern?'interactive':'static'
+ return '<p>从洱海东岸望向苍山，看看一天中湖面光线的变化。</p><div class="scene">'+lakeArt(id)+`<strong>洱海</strong><span></span></div>`+(modern?'<div class="meters"><div class="row"><b>光线模拟</b><output class="light"></output></div><input aria-label="时刻" type="range" min="6" max="20" value="18" step="0.25"><div class="presets">'+[7,12,18,20].map((h,i)=>'<button data-hour="'+h+'">'+['清晨','正午','傍晚','入夜'][i]+'</button>').join('')+'</div></div>':'')
 }
 function updateSky(pane,h){
  const palette=h<9?['446b9d','ffdbac','9ba2b4','617d98','92b6c7','366785','214564']:h<16?['1967ad','c3eaf8','80b7cb','4688af','6ac5df','146186','103d5e']:h<19?['7e607f','ffb779','bd7874','885c70','f49c70','76476b','362e50']:['111a41','616693','434579','323661','435485','192a52','0c1835']
- ;['top','bottom','far','ridge','lake','base','land'].forEach((name,i)=>{const el=pane.querySelector('.'+name);el.setAttribute(el.tagName==='stop'?'stop-color':'fill','#'+palette[i])})
  const x=70+(h-6)*20,y=136-90*Math.sin(Math.PI*(h-6)/13)
- pane.querySelector('.sun').setAttribute('transform','translate('+x+' '+y+')');pane.querySelector('.ripple').setAttribute('transform','translate('+x+' 0)');pane.querySelector('.ripple').style.opacity=h>=19?.08:.72
+ paintLake(pane,palette,x,y);pane.querySelector('.ripple').style.opacity=h>=19?.08:.72
  const time=String(Math.floor(h)).padStart(2,'0')+':'+String(h%1*60).padStart(2,'0');pane.querySelector('.scene span').textContent='苍山  /  '+time
  if(pane.querySelector('.light'))pane.querySelector('.light').textContent=time
  pane.querySelectorAll('[data-hour]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.hour)===h))
@@ -91,9 +205,11 @@ function render(){
  $('main').innerHTML=['old','new'].map((v,i)=>{
  const modern=Boolean(i), title=modern?['整段复制 · 原位反馈','标题、引用与表格 · 示例数据','实时估算 · 可编辑草稿','拖动时间 · 浏览器演示','合并进度 · 模拟任务']:['按截图模拟','排版模拟 · 示例数据','表单模拟','静态示意','分散卡片 · 模拟任务']
  const check=tab===0?'<div class="check"><textarea rows="1" spellcheck="false" aria-label="粘贴核对" placeholder="粘贴到这里，核对复制内容"></textarea><output aria-live="polite"></output><small>可长按或拖选片段，用浏览器菜单复制。</small></div>':''
+ if(tab>=5)return '<section class="pane '+v+'"><div class="caption"><span>'+(modern?'新版提案':'原版模拟')+'</span><small>'+['系统授权','文件写入','主题试用','行程偏好'][tab-5]+' · 仅模拟</small></div><article></article></section>'
  return '<section class="pane '+v+'"><div class="caption"><span>'+(modern?'新版提案':'原版模拟')+'</span><small>'+title[tab]+'</small></div><article><div class="status">'+icon('check')+'已完成 · 6 秒</div>'+[codeSample,reading,travel,landscape,taskList][tab](modern)+'</article>'+check+'</section>'
  }).join('')
  selectView()
+ if(tab>=5)all('.pane').forEach((pane,i)=>showCard(pane,cardTypes[tab-5](Boolean(i))))
  if(tab===2)all('.panel').forEach(budget)
  if(tab===4){done=1;drawTasks()}
  if(tab===3)all('.pane').forEach(p=>updateSky(p,18))
@@ -154,11 +270,13 @@ function toolbar(b){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('.full .expand')?.click()})
 document.addEventListener('click',e=>{
+ if(e.target.matches('.option')){e.target.querySelector('input').click();return}
  const b=e.target.closest('button');if(!b)return
  const {mode,action,hour}=b.dataset
  if(mode){const on=document.body.classList.toggle(mode);b.setAttribute('aria-pressed',on);if(mode==='night')b.innerHTML=icon(on?'sun':'moon');return}
  if(b.dataset.view){view=b.dataset.view;selectView();return}
  if(b.dataset.tab!==undefined){if(tab!==Number(b.dataset.tab)){tab=Number(b.dataset.tab);render()}return}
+ if(b.dataset.pick)return decide(b)
  if(b.closest('.block'))return toolbar(b)
  const panel=b.closest('.panel')
  if(hour){const p=b.closest('.pane');p.querySelector('input').value=hour;updateSky(p,Number(hour));return}
