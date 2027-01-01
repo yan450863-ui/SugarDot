@@ -967,8 +967,8 @@ internal fun sessionActivityLabel(activity: SessionActivity): Int = when (activi
 }
 
 @Composable
-internal fun DockedRunStatus(text: String, active: Boolean) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
+internal fun DockedRunStatus(text: String, active: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier.wrapContentWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
         ShimmerText(text, DshType.row13, ChatPalette.processInk, active && rememberHomeMotion(),
             highlight = Dsh.colors.labelPrimary)
     }
@@ -978,7 +978,8 @@ internal fun DockedRunStatus(text: String, active: Boolean) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.jackwener.dsh.core.engine.EngineState? = null,
-                     screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown, docked: Boolean = false) {
+                     screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown,
+                     docked: Boolean = false, modifier: Modifier = Modifier) {
     val c = Dsh.colors
     val context = LocalContext.current
     val retry = (lastTurn?.blocks?.lastOrNull() as? Block.Notice)?.retry
@@ -1007,7 +1008,7 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
     if (docked) {
         val reconnecting = retry != null && activity.kind in setOf(SessionActivityKind.WaitingModel, SessionActivityKind.NextStep)
         DockedRunStatus(if (reconnecting) reconnectTitle(checkNotNull(retry)) else text,
-            working || activity.kind == SessionActivityKind.Replying || activity.kind == SessionActivityKind.Starting)
+            working || activity.kind == SessionActivityKind.Replying || activity.kind == SessionActivityKind.Starting, modifier)
         return
     }
     val now = visibleClock(live.running)
