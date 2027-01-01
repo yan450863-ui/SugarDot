@@ -86,8 +86,6 @@ internal fun FloatingPill(island: Boolean, label: Int, onOpen: () -> Unit) {
             StatusMark(label)
             Spacer(Modifier.width(36.dp))
             StatusLabel(label)
-            Spacer(Modifier.width(4.dp))
-            BarArrow(false)
         }
     }
 }
@@ -128,16 +126,15 @@ internal fun FloatingBar(
                 }, CircleShape, !draft.busy).padding(start = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusMark(label)
-                    Text(title, Modifier.weight(1f, fill = false).widthIn(max = 110.dp),
-                        color = Color.White, style = DshType.xs13m,
+                    Text(title, Modifier.weight(1f, fill = false).widthIn(max = 100.dp),
+                        color = Color.White, style = DshType.xxs12m,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BarArrow(choosing)
                 }
-                Row(Modifier.height(46.dp).pressable(onClose, CircleShape,
-                    onClickLabel = stringResource(R.string.user_msg_collapse)).padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.widthIn(max = 80.dp)) { StatusLabel(if (draft.busy) R.string.float_busy else label) }
-                    BarArrow(true)
+                Box(Modifier.height(46.dp).pressable(onClose, CircleShape,
+                    onClickLabel = stringResource(R.string.user_msg_collapse)).padding(horizontal = 4.dp).widthIn(max = 80.dp),
+                    contentAlignment = Alignment.Center) {
+                    StatusLabel(if (draft.busy) R.string.float_busy else label)
                 }
                 if (action != null) Crossfade(action, label = "task") { current ->
                     val pause = current == FloatAction.Pause
