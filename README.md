@@ -64,11 +64,11 @@
 <details>
 <summary>如何连接 Windows 电脑</summary>
 
-1. 在 Windows 上打开[连接助手](https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.1/SugarDotBridge.exe)，让手机和电脑连入同一局域网。
+1. 在 Windows 上打开[连接助手](https://github.com/yan450863-ui/SugarDot/releases/download/v4.3.2/SugarDotBridge.exe)，让手机和电脑连入同一局域网。
 2. 用糖点扫码配对，选择电脑上的 Codex 或 DSH NEXT 对话。
 3. 在手机上继续提问，查看电脑端的执行结果。[查看配对与共享步骤](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
 
-连接 Codex 无需插件。使用 [DSH NEXT 插件](https://github.com/yan450863-ui/SugarDot/releases/download/v4.2.0/sugardot-remote-bridge-1.13.0-lan.16.tgz)时，在连接助手的「插件管理」打开内置插件目录，在 DSH NEXT 中安装并启用插件，再回到助手首页扫码连接。
+连接 Codex 无需插件。使用 [DSH NEXT 插件](https://github.com/yan450863-ui/SugarDot/releases/download/v4.3.2/sugardot-remote-bridge-1.13.0-lan.19.tgz)时，在连接助手的「插件管理」打开内置插件目录，在 DSH NEXT 中安装并启用插件，再回到助手首页扫码连接。
 
 </details>
 
