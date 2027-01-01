@@ -170,7 +170,7 @@ private fun MutableList<ConversationRow>.appendTurn(
         val replyKeys = replies.mapTo(hashSetOf()) { it.key }
         turn.blocks.filterNot { it is Block.Text && it.key in replyKeys }
     }
-    var ordinal = appendProcessRows(turn, process, replies.any { it.text.isNotBlank() }, expanded)
+    var ordinal = appendProcessRows(turn, process, replies.any { it.text.isNotBlank() }, expanded, localStream = true)
     replies.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory, ordinal = ordinal++)) }
     if (!running) add(ConversationRow.Outcome(turn, directory))
     add(ConversationRow.Footer(turn, directory))
@@ -181,10 +181,12 @@ private fun MutableList<ConversationRow>.appendTurn(
 // actual folding and grouping rules without classifying commentary a second time.
 internal fun MutableList<ConversationRow>.appendProcessRows(
     turn: Turn, process: List<Block>, hasReply: Boolean, expanded: Map<String, Boolean>,
+    localStream: Boolean = false,
 ): Int {
     val running = turn.status == TurnStatus.Running
     val processKey = processExpansionKey(turn)
-    val open = expanded[processKey] ?: (!hasReply && (running || process.any { it is Block.Text }))
+    // A later tool can turn the live reply into commentary without a disclosure change.
+    val open = expanded[processKey] ?: ((localStream && running) || (!hasReply && (running || process.any { it is Block.Text })))
     val hasHeader = if (turn.status == TurnStatus.Steered) process.isNotEmpty()
         else process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
     if (hasHeader) {
@@ -207,14 +209,11 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
         }
         if (position - start > 1) {
             val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
-            val first = tools.first()
-            val integration = first.integrationCall()
+            val integration = tools.first().integrationCall()
             val key = "${turn.key}/group/${block.key}"
-            if (running || tools.size != process.size || integration != null || first.isImageView || fileActivity(first.name) != null) {
-                val show = expanded[key] == true
-                add(ConversationRow.Group(turn, tools, show, key))
-                if (!show) continue
-            }
+            val show = expanded[key] ?: localStream
+            add(ConversationRow.Group(turn, tools, show, key))
+            if (!show) continue
             if (integration == null) {
                 tools.forEach { add(ConversationRow.Step(turn, it, live = false, grouped = true)) }
                 continue
@@ -222,7 +221,7 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             for ((method, calls) in tools.groupBy { it.integrationCall()!!.method }) {
                 if (calls.size > 1) {
                     val methodKey = "$key/method/$method"
-                    val visible = expanded[methodKey] == true
+                    val visible = expanded[methodKey] ?: localStream
                     add(ConversationRow.Group(turn, calls, visible, methodKey, method))
                     if (!visible) continue
                 }
@@ -238,6 +237,40 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             add(ConversationRow.Step(turn, block, live, grouped = false))
         }
     }
-    if (hasReply && process.isNotEmpty()) add(ConversationRow.ReplyDivider(turn))
+    if (!(localStream && running) && hasReply && process.isNotEmpty()) add(ConversationRow.ReplyDivider(turn))
     return ordinal
+}
+
+// Hold the count and subsequent text together. Existing detail rows keep their lazy keys.
+internal fun List<ConversationRow>.joiningTools(): Set<String> = buildSet {
+    for (i in this@joiningTools.indices.reversed()) {
+        val row = this@joiningTools[i]
+        if (row.turn.key != this@joiningTools.last().turn.key) break
+        if (row is ConversationRow.Group && row.method == null) {
+            row.tools.drop(1).forEach { add(it.key) }
+        }
+    }
+}
+
+internal fun List<ConversationRow>.stageToolBatch(joining: Set<String>): List<ConversationRow> {
+    if (joining.isEmpty()) return this
+    val start = indexOfFirst { it.turn === last().turn && it is ConversationRow.Group && it.tools.any { t -> t.key in joining } }
+    if (start < 0) return this
+    return buildList {
+        addAll(this@stageToolBatch.subList(0, start))
+        for (i in start..this@stageToolBatch.lastIndex) {
+            when (val row = this@stageToolBatch[i]) {
+                is ConversationRow.Group -> {
+                    val previous = row.tools.filterNot { it.key in joining }
+                    if (previous.size >= 2) add(row.copy(tools = previous))
+                    if (!row.expanded) row.tools.filter { it.key in joining }.forEach {
+                        add(ConversationRow.Step(row.turn, it, live = false, grouped = false))
+                    }
+                }
+                is ConversationRow.Text, is ConversationRow.ReplyDivider,
+                is ConversationRow.Outcome, is ConversationRow.Footer -> break
+                else -> add(row)
+            }
+        }
+    }
 }

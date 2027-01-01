@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -135,7 +138,8 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
 
 /** One execution event. Keep its timing and raw arguments attached to this block, even when call IDs repeat. */
 @Composable
-fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, grouped: Boolean = false) {
+fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, grouped: Boolean = false,
+            merge: State<Float>? = null) {
     val context = LocalContext.current
     val info = remember(t.name) { ToolPresentation.info(t.name) }
     val integration = t.integrationCall()
@@ -169,11 +173,21 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, gro
             else -> summary
         }
         val title = compactTitle ?: integration?.method?.integrationLabel() ?: stringResource(info.title)
-        SugarActivityRow(info.sugarActivity(), title,
-            if (compactTitle == null) status else null, open, { onDisclosure(); open = !open },
-            icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1) {
-            if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = ChatPalette.processInk)
-            if (duration != null && compactTitle == null) Text(duration, style = DshType.xxs12, color = ChatPalette.processInk, maxLines = 1)
+        Box(if (merge == null) Modifier else Modifier.clipToBounds()) {
+            Box(if (merge == null) Modifier else Modifier.graphicsLayer { alpha = if (grouped) merge.value else 0f }) {
+                SugarActivityRow(info.sugarActivity(), title,
+                    if (compactTitle == null) status else null, open, { onDisclosure(); open = !open },
+                    icon = info.processIcon(integration), maxLines = if (integration != null) 2 else 1) {
+                    if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = ChatPalette.processInk)
+                    if (duration != null && compactTitle == null) Text(duration, style = DshType.xxs12, color = ChatPalette.processInk, maxLines = 1)
+                }
+            }
+            if (merge != null) Box(Modifier.graphicsLayer {
+                translationY = -size.height * merge.value
+                alpha = 1f - merge.value
+            }) {
+                SugarActivityRow(info.sugarActivity(), title, status, icon = R.drawable.dsw_check_outline, maxLines = 1)
+            }
         }
         ExpandBody(open, animate = false) {
             Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

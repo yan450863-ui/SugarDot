@@ -138,7 +138,7 @@ class CardRenderTest {
                                     return@Column
                                 }
                                 blocks.forEach { block ->
-                                    TurnProcessRow(ConversationRow.Step(turn, block, live = false, grouped = false), "s", null, {}, { _, _ -> })
+                                    TurnProcessRow(ConversationRow.Step(turn, block, live = false, grouped = false), "s", null, {}) { _, _ -> }
                                 }
                                 Spacer(Modifier.height(24.dp))
                                 if (!approval) QuestionCard(qs, { sent++; answer=it }, { error("whole form skipped") })

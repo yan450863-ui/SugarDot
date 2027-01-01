@@ -4,6 +4,7 @@ import io.github.jackwener.dsh.core.designsystem.*
 
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +41,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
@@ -128,7 +131,27 @@ import io.github.jackwener.dsh.core.designsystem.MenuDivider
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import androidx.compose.foundation.gestures.detectTapGestures
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@Composable
+private fun rememberToolBatch(rows: List<ConversationRow>, motion: Boolean): Pair<Set<String>, State<Float>> {
+    val tools = remember(rows, motion) { if (motion) rows.joiningTools() else emptySet() }
+    var settled by remember(motion) { mutableStateOf(tools) }
+    val latest by rememberUpdatedState(tools)
+    val progress = remember { Animatable(0f) }
+    val joining = tools - settled
+    // A fixed window absorbs more completions without restarting on every token.
+    LaunchedEffect(joining.isNotEmpty()) {
+        if (joining.isNotEmpty()) {
+            progress.snapTo(0f)
+            delay(140)
+            progress.animateTo(1f, tween(260))
+        }
+        settled = latest
+    }
+    return joining to progress.asState()
+}
 
 /**
  * The message stream (dsh ChatView): user bubbles, per-turn header, folded process rows, plain
@@ -189,9 +212,17 @@ internal fun ChatStream(
             previousMessage = latestMessage
         }
     }
+    val lastTurn = conv.turns.lastOrNull()
+    val activeKey = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let(::processExpansionKey)
+    LaunchedEffect(activeKey) {
+        if (activeKey != null && activeKey !in expanded) expanded[activeKey] = true
+    }
+    val motion = rememberHomeMotion()
     val savedExpansion = expanded.toMap()
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
-    val rows = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
+    val projected = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
+    val (joining, progress) = key(live.sessionId, lastTurn?.key) { rememberToolBatch(projected, motion && follow) }
+    val rows = remember(projected, joining) { projected.stageToolBatch(joining) }
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
     val restoreKey = remember(listState, following) { anchorKey.takeUnless { follow } }
@@ -286,7 +317,8 @@ internal fun ChatStream(
             }
         }
     }
-    LaunchedEffect(listState, following) {
+    LaunchedEffect(listState, following, motion) {
+        var firstLayout = true
         fun tailScroll(): Pair<Int, Int?>? {
             if (!follow || listState.isScrollInProgress || !listState.canScrollForward) return null
             val layout = listState.layoutInfo
@@ -297,14 +329,21 @@ internal fun ChatStream(
             return lastIndex to overflow
         }
         snapshotFlow { tailScroll() }.collect { target ->
+            val smooth = motion && !firstLayout
+            firstLayout = false
             if (target != null) {
                 // A gesture can cancel this scroll through Compose's MutatorMutex. Keep observing.
                 coroutineScope {
                     launch {
                         withFrameNanos { }
                         val (index, overflow) = tailScroll() ?: return@launch
-                        if (overflow == null) listState.scrollToItem(index)
-                        else if (overflow > 0) listState.scrollBy(overflow.toFloat())
+                        if (overflow == null) {
+                            if (smooth) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+                        } else if (overflow > 0) {
+                            // Re-evaluate the remaining distance each frame, including new lines.
+                            val step = if (smooth) (overflow * .22f).coerceAtLeast(1f) else overflow.toFloat()
+                            listState.scrollBy(step)
+                        }
                     }
                 }
             }
@@ -336,6 +375,7 @@ internal fun ChatStream(
             items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
                 val turn = row.turn
                 val rowActions = actions?.let { TurnActions(it, conv.turns, turn, turnActions != null) }
+                val movement = if (motion) Modifier.animateItem(tween(145), tween(210), tween(145)) else Modifier
                 when (row) {
                     is ConversationRow.User -> turn.user?.let { user ->
                         if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
@@ -343,7 +383,11 @@ internal fun ChatStream(
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
                     is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step, is ConversationRow.ReplyDivider ->
-                        TurnProcessRow(row, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing) { key, open -> expanded[key] = open }
+                        Box(movement) {
+                            val merging = row is ConversationRow.Step && row.turn === lastTurn && row.block.key in joining
+                            TurnProcessRow(row, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing,
+                                if (merging) progress else null) { name, open -> expanded[name] = open }
+                        }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
                         InlineWorkspaceImages(turn, artifacts, row.directory)
@@ -355,7 +399,7 @@ internal fun ChatStream(
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
                     }
-                    is ConversationRow.Text -> Column(Modifier.padding(vertical = skin.gap.dp)) {
+                    is ConversationRow.Text -> Column(movement.padding(vertical = skin.gap.dp)) {
                         val raw = row.block.text
                         val localReply = live.hostId == null && row.isReply && !compact && live.sessionId.isNotBlank()
                         val hasMarker = localReply && THEME_TAG in raw && raw.takeLast(2049).trimEnd().substringAfterLast('\n').startsWith(THEME_TAG)
@@ -499,7 +543,7 @@ private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) 
 internal fun TurnProcessRow(
     row: ConversationRow, sessionId: String,
     changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?,
-    onDisclosure: () -> Unit, toggle: (String, Boolean) -> Unit,
+    onDisclosure: () -> Unit, merge: State<Float>? = null, toggle: (String, Boolean) -> Unit,
 ) {
     val turn = row.turn
     when (row) {
@@ -529,7 +573,7 @@ internal fun TurnProcessRow(
                 is Block.Compaction -> CompactionRow(block, onDisclosure)
                 is Block.Notice -> if (block.kind == LLM_RETRY) ReconnectNotice(block, onDisclosure) else NoticeRow(block)
                 is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure, initiallyOpen = true) }
-                is Block.Tool -> ToolRow(block, sessionId, onDisclosure, row.grouped)
+                is Block.Tool -> ToolRow(block, sessionId, onDisclosure, row.grouped, merge)
                 else -> Unit
             }
         }
