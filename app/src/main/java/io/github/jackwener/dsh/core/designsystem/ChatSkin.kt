@@ -24,8 +24,26 @@ internal val Skin.userMaxWidth @Composable get() =
     (LocalConfiguration.current.screenWidthDp * (if (reading) 1f else userWidth / 100f)).dp
 internal val Skin.composerRadius get() = inputRadius ?: if (input == "docked") 0 else corner
 internal val Skin.composerShadow get() = when (input) { "floating" -> 9.dp; "docked" -> 0.dp; else -> 2.dp }
-internal fun Skin.composerColor(c: DshColors) =
-    (if (c.isDark) c.floating else SugarChatSurface.composer).copy(alpha = inputAlpha / 100f)
+internal fun Skin.composerColor(c: DshColors) = when {
+    inputFill.isNotEmpty() -> inputFill.skinColor()
+    c.isDark -> c.floating
+    else -> SugarChatSurface.composer
+}.copy(alpha = inputAlpha / 100f)
+
+internal fun Skin.titleColor(c: DshColors, plain: Boolean) = when {
+    plain -> Color.Transparent
+    headerFill.isNotEmpty() -> headerFill.skinColor()
+    c.isDark -> c.bgLayer1
+    else -> SugarChatSurface.title
+}
+
+internal fun Skin.barPalette(c: DshColors, fill: Color): DshColors {
+    val surface = fill.compositeOver(wallColor(c.isDark))
+    val dark = surface.contrastInk() == Color.White
+    val colors = if (dark == c.isDark) c else palette(if (dark) NightSugar else SugarDsh)
+    return colors.copy(labelPrimary = colors.labelPrimary.readableOn(surface),
+        labelSecondary = colors.labelSecondary.readableOn(surface), info = colors.info.readableOn(surface))
+}
 internal fun Modifier.composerPadding(skin: Skin, action: Boolean = false) =
     if (skin.input == "docked" && !action) this else padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
 private fun Modifier.composerInset(skin: Skin) =
@@ -37,9 +55,13 @@ internal fun Modifier.titleWidth(header: String) =
 internal fun ComposerSurface(modifier: Modifier = Modifier, active: Boolean = false, content: @Composable () -> Unit) {
     val skin = LocalSkin.current
     val c = Dsh.colors
-    Surface(Modifier.composerInset(skin).then(modifier), shape = RoundedCornerShape(skin.composerRadius.dp), color = skin.composerColor(c),
-        contentColor = c.labelPrimary, shadowElevation = skin.composerShadow,
-        border = BorderStroke(Hairline, if (active) c.info.copy(alpha = .4f) else c.borderL1), content = content)
+    val fill = skin.composerColor(c)
+    val colors = if (skin.inputFill.isEmpty()) c else skin.barPalette(c, fill)
+    Surface(Modifier.composerInset(skin).then(modifier), shape = RoundedCornerShape(skin.composerRadius.dp), color = fill,
+        contentColor = colors.labelPrimary, shadowElevation = skin.composerShadow,
+        border = BorderStroke(Hairline, if (active) colors.info.copy(alpha = .4f) else colors.borderL1)) {
+        CompositionLocalProvider(LocalDshColors provides colors, content = content)
+    }
 }
 
 internal fun Modifier.processIndent(timeline: Boolean, grouped: Boolean, ink: Color): Modifier {
@@ -61,7 +83,7 @@ private fun Color.readableOn(fill: Color): Color {
 internal fun Skin.userFill() = if (showUserBox) bubble.skinColor().copy(alpha = userAlpha / 100f) else Color.Transparent
 internal fun Skin.messageInk(user: Boolean, fill: Color, colors: DshColors): Color {
     val hex = if (user) userInk else replyInk
-    val background = fill.compositeOver(colors.bgBase)
+    val background = fill.compositeOver(wallColor(colors.isDark))
     val normal = if (user && showUserBox) background.contrastInk() else colors.labelPrimary
     return (if (hex.isEmpty()) normal else hex.skinColor()).readableOn(background)
 }

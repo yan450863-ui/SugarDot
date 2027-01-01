@@ -53,6 +53,7 @@ internal fun themeOffer(session: String, turns: List<Turn>, target: Turn, book: 
                     if (saved != null && saved.revision == user.seq) ThemeOffer(saved, null)
                     else {
                         val skin = base.mergeStyle(patch, user.seq)
+                        require(book.hasFace(skin.face))
                         val incoming = if (patch["wall"] == JsonPrimitive("photo")) user.attachments.firstOrNull {
                             it["type"] == JsonPrimitive("image")
                         } else null

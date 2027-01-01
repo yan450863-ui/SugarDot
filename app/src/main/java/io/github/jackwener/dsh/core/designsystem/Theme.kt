@@ -101,7 +101,7 @@ internal fun ThemeMode.useDarkPalette(systemDark: Boolean): Boolean = when (this
 fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val library = remember(context) { context.skinBooks() }.collectAsState(initial = null).value
-    val trial = remember(library) { androidx.compose.runtime.mutableStateOf<SkinTrial?>(null) }
+    val trial = remember(library?.current) { androidx.compose.runtime.mutableStateOf<SkinTrial?>(null) }
     val skin = trial.value?.skin ?: library?.current ?: io.github.jackwener.dsh.core.data.Skin(mode = mode)
     val dark = skin.mode.useDarkPalette(androidx.compose.foundation.isSystemInDarkTheme())
     val colors = remember(skin, dark) { skin.palette(if (dark) NightSugar else SugarDsh) }
@@ -128,6 +128,7 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
         LocalThemeLibrary provides library,
         LocalSkinTrial provides trial,
         LocalSkin provides skin,
+        LocalThemeFont provides themeFont(skin.face),
         LocalDshColors provides colors,
         LocalReading provides preset.intValue,
         LocalReadingNight provides night.value,

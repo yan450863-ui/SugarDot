@@ -2,7 +2,7 @@
     <string name="skin_title">Темы</string>
     <string name="skin_mine">Мои темы</string>
     <string name="skin_glow">По умолчанию</string>
-    <string name="skin_gradient">Сияние</string>
+    <string name="skin_gradient">Градиент</string>
     <string name="skin_meadow">Луг</string>
     <string name="skin_lake">Озеро</string>
     <string name="skin_dusk">Сакура</string>
@@ -86,4 +86,9 @@
     <string name="skin_bubble_alpha">Непрозрачность</string>
     <string name="skin_reply_radius">Углы ответов</string>
     <string name="skin_input_radius">Углы поля ввода</string>
+    <string name="skin_font_install">Установить шрифт</string>
+    <string name="skin_font_installed">Шрифт установлен</string>
+    <string name="skin_font_failed">Выберите шрифт TTF или OTF до 64 МБ</string>
+    <string name="skin_base_color">Фон</string>
+    <string name="skin_gradient_end">Конец градиента</string>
 </resources>

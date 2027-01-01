@@ -2,7 +2,7 @@
     <string name="skin_title">主题</string>
     <string name="skin_mine">我的主题</string>
     <string name="skin_glow">默认</string>
-    <string name="skin_gradient">蓝紫微光</string>
+    <string name="skin_gradient">渐变</string>
     <string name="skin_meadow">青原</string>
     <string name="skin_lake">晴湖</string>
     <string name="skin_dusk">晚樱</string>
@@ -86,4 +86,9 @@
     <string name="skin_bubble_alpha">气泡不透明度</string>
     <string name="skin_reply_radius">回复圆角</string>
     <string name="skin_input_radius">输入栏圆角</string>
+    <string name="skin_font_install">安装字体</string>
+    <string name="skin_font_installed">字体已安装</string>
+    <string name="skin_font_failed">请选择 64 MB 以内的 TTF 或 OTF 字体</string>
+    <string name="skin_base_color">底色</string>
+    <string name="skin_gradient_end">渐变末色</string>
 </resources>

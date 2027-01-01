@@ -362,7 +362,6 @@ internal fun SugarComposerFrame(
     imagesReady: @Composable (Boolean) -> Boolean = { true },
     trailing: @Composable () -> Unit = {}, popup: @Composable (Int) -> Unit = {},
 ) {
-    val colors = Dsh.colors
     val motion = rememberHomeMotion()
     val scope = rememberCoroutineScope()
     val launchScale = remember(motion) { Animatable(1f) }
@@ -431,6 +430,7 @@ internal fun SugarComposerFrame(
             .editorFlash(editing || focused, motion),
         active = editing || focused,
     ) {
+        val colors = Dsh.colors
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             header()
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {

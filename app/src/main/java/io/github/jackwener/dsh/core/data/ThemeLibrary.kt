@@ -6,6 +6,7 @@ import java.util.UUID
 
 internal val themeWalls = listOf("glow", "plain", "meadow", "lake", "dusk", "night", "coast", "photo")
 internal val themeFaces = listOf("system", "serif", "mono")
+internal val installedFace = Regex("font-[a-f0-9]{32}")
 internal val chatLayouts = listOf("chat", "reading", "reverse")
 internal val barStyles = listOf("capsule", "plain", "wide")
 internal val inputStyles = listOf("standard", "floating", "docked")
@@ -14,12 +15,14 @@ private val styleFields = setOf(
     "wall", "accent", "bubble", "base", "opacity", "blur", "position", "radius", "boxed", "face", "size",
     "leading", "corner", "layout", "header", "input", "timeline", "userBox", "margin", "gap", "userWidth",
     "replyWidth", "replyFill", "userInk", "replyInk", "userAlpha", "replyAlpha", "replyRadius", "weight",
-    "tracking", "paragraph", "inputAlpha", "inputRadius", "controlRadius",
+    "tracking", "paragraph", "inputAlpha", "inputRadius", "controlRadius", "headerFill", "inputFill", "gradientEnd", "wallFill",
 )
 
 // Only visual values cross the model boundary. In particular, never expose the name or private photo key.
 internal fun Skin.promptStyle() = buildJsonObject {
-    Json.encodeToJsonElement(this@promptStyle).jsonObject.forEach { (k, v) -> if (k in styleFields) put(k, v) }
+    Json.encodeToJsonElement(this@promptStyle).jsonObject.forEach { (k, v) ->
+        if (k in styleFields && (k != "face" || face in themeFaces)) put(k, v)
+    }
     if (mode != ThemeMode.System) put("mode", mode.name.lowercase())
 }
 
@@ -55,15 +58,17 @@ internal data class Skin(
     val userAlpha: Int = 100, val replyAlpha: Int = 94, val replyRadius: Int? = null,
     val weight: Int = 400, val tracking: Int = 0, val paragraph: Int = 5,
     val inputAlpha: Int = 100, val inputRadius: Int? = null, val controlRadius: Int? = null,
+    val headerFill: String = "", val inputFill: String = "", val gradientEnd: String = "", val wallFill: String = "",
 ) {
     init {
         require(name.length <= 48 && name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
-        require(wall in themeWalls && face in themeFaces && listOf(accent, bubble, base).all(themeHex::matches))
+        require(wall in themeWalls && (face in themeFaces || installedFace.matches(face)))
+        require(listOf(accent, bubble, base).all(themeHex::matches))
         require(opacity in 0..100 && blur in 0..24 && position in 0..100 && radius in 0..28)
         require(size in 13..22 && leading in 130..210 && corner in 0..28)
         require(layout in chatLayouts && header in barStyles && input in inputStyles)
         require(margin in 4..32 && gap in 0..28 && userWidth in 50..100 && replyWidth in 50..100)
-        require(listOf(replyFill, userInk, replyInk).all { it.isEmpty() || themeHex.matches(it) })
+        require(listOf(replyFill, userInk, replyInk, headerFill, inputFill, gradientEnd, wallFill).all { it.isEmpty() || themeHex.matches(it) })
         require(userAlpha in 0..100 && replyAlpha in 0..100 && inputAlpha in 55..100)
         require((replyRadius ?: radius) in 0..28 && (inputRadius ?: corner) in 0..28 && (controlRadius ?: 16) in 0..28)
         require(weight in 300..800 && tracking in -1..4 && paragraph in 0..24)
@@ -71,6 +76,7 @@ internal data class Skin(
     }
 
     val reading get() = layout == "reading"
+    val imageWall get() = wall != "glow" && wall != "plain"
     val showUserBox get() = userBox && !reading
     val showReplyBox get() = boxed && !reading
 }
@@ -89,12 +95,15 @@ internal data class ThemeLibrary(
     val active: String = "glow",
     val modes: Map<String, ThemeMode> = emptyMap(),
     val personal: Map<String, Skin> = emptyMap(),
+    val fonts: Map<String, String> = emptyMap(),
 ) {
+    fun hasFace(face: String) = face in themeFaces || face in fonts
     fun get(id: String): Skin = personal[id] ?: themePresets.getValue(id).let { it.copy(mode = modes[id] ?: it.mode) }
     val current get() = get(active)
 
     fun applied(skin: Skin): ThemeLibrary {
         check(!recovered)
+        require(hasFace(skin.face))
         require(skin.revision >= (personal[skin.id]?.revision ?: -1))
         if (skin.id in themePresets) {
             require(skin.copy(mode = get(skin.id).mode) == get(skin.id))

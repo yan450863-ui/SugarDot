@@ -2,10 +2,13 @@ package io.github.jackwener.dsh.core.designsystem
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -18,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -107,15 +111,16 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     val history = remember { mutableStateListOf<Edit>() }
     var panel by remember { mutableIntStateOf(0) }
     var reply by remember(panel) { mutableStateOf(false) }
+    var colorPart by remember(panel, skin.wall) { mutableIntStateOf(0) }
     val boxes = (if (skin.userBox) 1 else 0) + (if (skin.boxed) 2 else 0)
     val color = when (panel) {
-        R.string.skin_wall -> skin.base.takeIf { skin.wall in listOf("plain", "glow") }
-        R.string.skin_accent -> skin.accent
+        R.string.skin_wall -> when { skin.imageWall -> skin.wallFill; colorPart == 1 -> skin.gradientEnd; else -> skin.base }
+        R.string.skin_accent -> when (colorPart) { 1 -> skin.headerFill; 2 -> skin.inputFill; else -> skin.accent }
         R.string.skin_bubble -> if (reply) skin.replyFill else skin.bubble
         R.string.skin_text -> if (reply) skin.replyInk else skin.userInk
         else -> null
     }
-    var hex by remember(panel, color, reply) { mutableStateOf(color.orEmpty()) }
+    var hex by remember(panel, colorPart, color, reply) { mutableStateOf(color.orEmpty()) }
     val invalidColor = color != null && !themeHex.matches(hex) && !(color.isEmpty() && hex.isEmpty())
     var busy by remember { mutableStateOf(false) }
     val listScroll = rememberScrollState()
@@ -128,17 +133,37 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
         draft = next
     }
     fun modify(next: Skin) = change(draft.copy(skin = next))
-    @Composable fun ColorEditor(set: (String) -> Skin) {
+    @Composable fun ColorEditor(automatic: Boolean = false, set: (String) -> Skin) {
         ColorChoices(hex, invalidColor) {
             hex = it
             if (themeHex.matches(it)) modify(set(it))
         }
+        if (automatic && hex.isNotEmpty()) {
+            DButton(stringResource(R.string.skin_auto), { hex = ""; modify(set("")) }, variant = BtnVariant.Ghost)
+        }
     }
     @Composable fun SideColor(set: (String) -> Skin) {
         ChoiceChips(listOf(R.string.skin_sender, R.string.skin_assistant), if (reply) 1 else 0) { reply = it == 1 }
-        ColorEditor(set)
-        if ((reply || panel == R.string.skin_text) && hex.isNotEmpty()) {
-            DButton(stringResource(R.string.skin_auto), { hex = ""; modify(set("")) }, variant = BtnVariant.Ghost)
+        ColorEditor(reply || panel == R.string.skin_text, set)
+    }
+    val fontPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            try {
+                val face = withContext(Dispatchers.IO) {
+                    require(uri.scheme == "content")
+                    val resolver = context.contentResolver
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    context.installThemeFont(requireNotNull(name)) { requireNotNull(resolver.openInputStream(uri)) }
+                }
+                busy = false
+                modify(skin.copy(face = face))
+                feedback.show(context.getString(R.string.skin_font_installed))
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                busy = false
+                feedback.show(context.getString(R.string.skin_font_failed), error = true)
+            }
         }
     }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
@@ -203,7 +228,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                 R.string.skin_layout -> stringResource(layouts[chatLayouts.indexOf(skin.layout)])
                                 R.string.skin_bubble -> stringResource(bubbles[if (skin.reading) 0 else boxes])
                                 R.string.skin_corner -> skin.corner.toString()
-                                else -> "${skin.size} · ${skin.leading}%"
+                                else -> latest.fonts[skin.face] ?: "${skin.size} · ${skin.leading}%"
                             }
                             SettingsRow(stringResource(item), value, onClick = { panel = item }, divider = index > 0) {
                                 if (item == R.string.skin_wall && skin.wall == "photo") {
@@ -228,14 +253,32 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                 picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                             }, variant = BtnVariant.Outline, enabled = !busy)
                             ChoiceChips(walls.dropLast(1), themeWalls.indexOf(skin.wall)) { modify(skin.copy(wall = themeWalls[it])) }
-                            if (color != null) ColorEditor { skin.copy(base = it) }
+                            if (skin.wall == "glow") {
+                                ChoiceChips(listOf(R.string.skin_base_color, R.string.skin_gradient_end), colorPart) { colorPart = it }
+                            } else Text(stringResource(R.string.skin_base_color), style = DshType.s14m)
+                            ColorEditor(skin.imageWall || colorPart == 1) {
+                                when {
+                                    skin.imageWall -> skin.copy(wallFill = it)
+                                    colorPart == 1 -> skin.copy(gradientEnd = it)
+                                    else -> skin.copy(base = it)
+                                }
+                            }
                             RangeRow(R.string.skin_opacity, skin.opacity, 0..100) { modify(skin.copy(opacity = it)) }
-                            if (skin.wall !in listOf("plain", "glow")) {
+                            if (skin.imageWall) {
                                 RangeRow(R.string.skin_blur, skin.blur, 0..24) { modify(skin.copy(blur = it)) }
                                 RangeRow(R.string.skin_position, skin.position, 0..100) { modify(skin.copy(position = it)) }
                             }
                         }
-                        R.string.skin_accent -> ColorEditor { skin.copy(accent = it) }
+                        R.string.skin_accent -> {
+                            ChoiceChips(listOf(R.string.skin_accent, R.string.skin_header, R.string.skin_composer), colorPart) { colorPart = it }
+                            ColorEditor(colorPart != 0) {
+                                when (colorPart) {
+                                    1 -> skin.copy(headerFill = it, header = if (it.isNotEmpty() && skin.header == "plain") "capsule" else skin.header)
+                                    2 -> skin.copy(inputFill = it)
+                                    else -> skin.copy(accent = it)
+                                }
+                            }
+                        }
                         R.string.skin_layout -> {
                             ChoiceChips(layouts, chatLayouts.indexOf(skin.layout)) { modify(skin.copy(layout = chatLayouts[it])) }
                             Text(stringResource(R.string.skin_header), style = DshType.s14m)
@@ -273,6 +316,14 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                         }
                         R.string.skin_text -> {
                             ChoiceChips(listOf(R.string.skin_system, R.string.skin_serif, R.string.skin_mono), themeFaces.indexOf(skin.face)) { modify(skin.copy(face = themeFaces[it])) }
+                            if (latest.fonts.isNotEmpty()) {
+                                val fonts = latest.fonts.entries.toList()
+                                ChoiceTiles(fonts.map { it.value }, fonts.indexOfFirst { it.key == skin.face }) {
+                                    modify(skin.copy(face = fonts[it].key))
+                                }
+                            }
+                            DButton(stringResource(R.string.skin_font_install), { fontPicker.launch(arrayOf("*/*")) },
+                                variant = BtnVariant.Outline, enabled = !busy)
                             RangeRow(R.string.skin_size, skin.size, 13..22) { modify(skin.copy(size = it)) }
                             RangeRow(R.string.skin_leading, skin.leading, 130..210) { modify(skin.copy(leading = it)) }
                             RangeRow(R.string.skin_weight, skin.weight, 300..800) { modify(skin.copy(weight = it)) }
@@ -316,12 +367,15 @@ private fun ChoiceChips(labels: List<Int>, selected: Int, set: (Int) -> Unit) {
     val names = labels.map { stringResource(it) }
     if (labels.size <= 3) {
         ChoiceStrip(names, selected, Modifier.fillMaxWidth(), compact = true, onSelect = set)
-    } else {
-        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            names.forEachIndexed { i, name ->
-                Text(name, Modifier.choiceTile(i == selected) { set(i) }.padding(horizontal = 12.dp, vertical = 14.dp),
-                    style = DshType.s14m, color = if (i == selected) Dsh.colors.selectedInk else Dsh.colors.labelPrimary)
-            }
+    } else ChoiceTiles(names, selected, set)
+}
+
+@Composable
+private fun ChoiceTiles(names: List<String>, selected: Int, set: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        names.forEachIndexed { i, name ->
+            Text(name, Modifier.choiceTile(i == selected) { set(i) }.padding(horizontal = 12.dp, vertical = 14.dp),
+                style = DshType.s14m, color = if (i == selected) Dsh.colors.selectedInk else Dsh.colors.labelPrimary)
         }
     }
 }
@@ -336,8 +390,35 @@ private fun ColorChoices(value: String, invalid: Boolean, set: (String) -> Unit)
                 .padding(5.dp).background(hex.skinColor(), CircleShape).border(if (selected) 3.dp else Hairline, Dsh.colors.labelPrimary, CircleShape))
         }
     }
-    DInput(value, set, Modifier.semantics { contentDescription = "#RRGGBB" }, placeholder = "#RRGGBB", isError = invalid)
+    var mixing by remember { mutableStateOf(false) }
+    val rgb = value.takeIf(themeHex::matches) ?: "#808080"
+    DInput(value, set, Modifier.semantics { contentDescription = "#RRGGBB" }, placeholder = "#RRGGBB", isError = invalid,
+        trailing = {
+            Row(Modifier.choiceTile(mixing, role = Role.Button) { mixing = !mixing }.heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (themeHex.matches(value)) Box(Modifier.size(20.dp).background(rgb.skinColor(), CircleShape)
+                    .border(Hairline, Dsh.colors.borderL3, CircleShape))
+                Text("RGB", style = DshType.s14m, color = Dsh.colors.labelPrimary)
+            }
+        })
     if (invalid) Text(stringResource(R.string.skin_hex_error), style = DshType.xs13, color = Dsh.colors.error)
+    AnimatedVisibility(mixing) {
+        Column {
+            listOf(Color(0xFFC84248), Color(0xFF20825A), Color(0xFF386BC6)).forEachIndexed { i, tint ->
+                val channel = "RGB"[i].toString()
+                val start = 1 + 2 * i
+                val level = rgb.substring(start, start + 2).toInt(16)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(channel, Modifier.width(16.dp), style = DshType.s14m)
+                    DSlider(level.toFloat(), { next ->
+                        set(rgb.replaceRange(start, start + 2, "%02X".format(next.roundToInt())))
+                    }, Modifier.weight(1f).semantics { contentDescription = channel }, 0f..255f, accent = tint)
+                    Text(level.toString(), Modifier.widthIn(min = 28.dp), style = DshType.s14m)
+                }
+            }
+        }
+    }
 }
 
 @Composable

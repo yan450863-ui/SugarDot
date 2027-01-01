@@ -2,7 +2,7 @@
     <string name="skin_title">Themes</string>
     <string name="skin_mine">My themes</string>
     <string name="skin_glow">Default</string>
-    <string name="skin_gradient">Blue glow</string>
+    <string name="skin_gradient">Gradient</string>
     <string name="skin_meadow">Meadow</string>
     <string name="skin_lake">Lake</string>
     <string name="skin_dusk">Blossom</string>
@@ -86,4 +86,9 @@
     <string name="skin_bubble_alpha">Bubble opacity</string>
     <string name="skin_reply_radius">Reply corners</string>
     <string name="skin_input_radius">Composer corners</string>
+    <string name="skin_font_install">Install font</string>
+    <string name="skin_font_installed">Font installed</string>
+    <string name="skin_font_failed">Choose a TTF or OTF font up to 64 MB</string>
+    <string name="skin_base_color">Base color</string>
+    <string name="skin_gradient_end">End color</string>
 </resources>
