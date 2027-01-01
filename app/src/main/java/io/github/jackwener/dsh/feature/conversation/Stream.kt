@@ -664,6 +664,20 @@ private fun Modifier.longPress(onLongPress: () -> Unit): Modifier =
  */
 @Composable
 internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, offline: Boolean = false, onDisclosure: () -> Unit) {
+    val open = LocalBoard.current
+    val (body, boards) = remember(text) { splitBoardMessage(text) }
+    if (boards.isNotEmpty() && open != null) {
+        Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (body.isNotBlank()) UserTextBubble(body, Modifier, onLongPress, offline, onDisclosure)
+            for (part in boards) {
+                BoardMessageCard(part.boardId.orEmpty(), part.request, onLongPress = onLongPress)
+            }
+        }
+    } else UserTextBubble(text, modifier, onLongPress, offline, onDisclosure)
+}
+
+@Composable
+private fun UserTextBubble(text: String, modifier: Modifier, onLongPress: (() -> Unit)?, offline: Boolean, onDisclosure: () -> Unit) {
     val c = Dsh.colors
     val skin = LocalSkin.current
     val bubble = skin.bubble.skinColor()

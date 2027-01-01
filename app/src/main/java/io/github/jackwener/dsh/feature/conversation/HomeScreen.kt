@@ -128,6 +128,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     if (panelHost == null && panelId == currentId)
         PhoneRequests(vm, currentId, panelRunning)
     val panelComposer = rememberComposerState(panelId)
+    val board = rememberSaveable(currentId) { mutableStateOf<String?>(null) }
     var panelPage by rememberSaveable(currentId) { mutableStateOf(HeaderPage.Menu) }
     var recordId by rememberSaveable { mutableStateOf<String?>(null) }
     val openPanel: (HeaderPage) -> Unit = { target ->
@@ -363,6 +364,11 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 }
                 val entries = remember(visibleDownloads, visibleTasks) { drawerTasks(visibleDownloads, visibleTasks) }
                 SessionPanel(vm, panelPage, recordId, temporary == null,
+                    openBoard = { id ->
+                        if (vm.view.value != SessionView.Chat) vm.closeDetails()
+                        board.value = id
+                        scope.launch { menus.show(HomeMenu.Closed) }
+                    },
                     command = { prefix ->
                         if (vm.view.value != SessionView.Chat) vm.closeDetails()
                         panelComposer.text = taskDraft(panelComposer.text, if (prefix.trim() == "/goal") IntentKind.Goal else IntentKind.Plan)
@@ -404,7 +410,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 DesktopEmpty(stringResource(R.string.loading), Modifier.fillMaxSize())
             } else if (temporary != null) androidx.compose.runtime.key(temporary) {
                 temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { menus.show(HomeMenu.Left) } }) }
-            } else ConversationPane(vm, panelComposer, leftActive || rightActive, onMenu = {
+            } else ConversationPane(vm, panelComposer, board, leftActive || rightActive, onMenu = {
                 focusManager.clearFocus()
                 keyboard?.hide()
                 scope.launch { menus.show(HomeMenu.Left) }
@@ -470,7 +476,7 @@ internal fun composerBottomSpace(modelPicker: ModelPickerDock, pickerOpen: Boole
 }
 
 @Composable
-private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerOpen: Boolean,
+private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: androidx.compose.runtime.MutableState<String?>, drawerOpen: Boolean,
                              onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
                              downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit, onDesktop: (() -> Unit)?) {
     val c = Dsh.colors
@@ -557,16 +563,11 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     LaunchedEffect(pickerAllowed) {
         if (!pickerAllowed && (modelPicker.open || modelPicker.returningToEditor)) closeModelPicker()
     }
-    var boardId by rememberSaveable(currentId) { mutableStateOf<String?>(null) }
+    var boardId by board
     val boardContext = androidx.compose.ui.platform.LocalContext.current
     boardId?.let { id ->
-        if (live.sessionId == currentId && conv != null) androidx.compose.runtime.key(currentId, id) {
-            BoardEditor(currentId, id, conv.canvas[id], { boardId = null }) { patch, photo ->
-                if (photo != null && !addBitmap(boardContext, composer, photo) { vm.id == currentId }) return@BoardEditor false
-                composer.attachComponent("画布修改", patch)
-                boardId = null
-                true
-            }
+        if (live.hostId == null && conv != null && composer.sessionId == currentId) androidx.compose.runtime.key(currentId, id) {
+            BoardEditor(composer, id, conv.canvas[id], { vm.id == currentId }) { boardId = null }
         }
     }
     CompositionLocalProvider(

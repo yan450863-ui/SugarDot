@@ -11,7 +11,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,7 +24,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DshTheme
+import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.session.CanvasElement
+import io.github.jackwener.dsh.core.session.CanvasRegion
 import io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox
 import org.junit.Assert.*
 import org.junit.Test
@@ -50,12 +54,31 @@ class ImageGalleryTest {
             val first = encodeImage(source)
             val draft = ComposerState("chat").apply { images.add(first); text = "看这里" }
             var external by mutableStateOf(true)
+            lateinit var commands: List<ComposerCommand>
+            var boards by mutableStateOf(false)
+            var editing by mutableStateOf(false)
+            var opened: String? = null
+            val left = CanvasElement("a", "shape", width = 136f, height = 64f, text = "草图", color = "accent")
+            val flow = CanvasRegion(2, "把草图整理成流程图", listOf(left,
+                left.copy(id = "b", x = 218f, text = "流程图", color = "success"),
+                CanvasElement("ab", "arrow", from = "a", to = "b")), 0)
             val host = ComposeView(activity)
             activity.setContentView(host)
             host.setContent {
                 DshTheme {
-                    CompositionLocalProvider(LocalImageDraft provides draft) {
-                        if (external) PreviewBitmapLightbox(source.asImageBitmap()) { external = false }
+                    CompositionLocalProvider(LocalImageDraft provides draft, LocalBoard provides { opened = it }) {
+                        commands = drawingCommands(draft) {}
+                        if (editing) BoardEditor(draft, "flow", flow, { true }) { editing = false }
+                        else if (boards) {
+                            Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                UserBubble(boardMessage(boardPatch("flow", flow, listOf(left)), "把两个步骤连起来"),
+                                    Modifier.fillMaxWidth(.82f).align(androidx.compose.ui.Alignment.End)) {}
+                                BoardMessageCard("flow", flow.fallback, flow)
+                                BoardSection(mapOf("flow" to flow)) { opened = it }
+                            }
+                        }
+                        else if (external) PreviewBitmapLightbox(source.asImageBitmap()) { external = false }
                         else draft.images.getOrNull(1)?.let {
                             DraftImageThumbnail(draft, it, 1, Modifier.size(98.dp), Radius.md)
                         }
@@ -103,7 +126,10 @@ class ImageGalleryTest {
             }
             val preview = activity.getString(R.string.file_preview_zoom)
             find(preview)
+            click("形状")
+            capture("shapes")
             click("圈选")
+            repeat(3) { frame() }
             val center = find(preview).boundsInRoot.center
             gesture(center - Offset(115f, 68f), center + Offset(115f, 68f))
             find("撤销")
@@ -142,6 +168,76 @@ class ImageGalleryTest {
             click("完成")
             find("图片 2")
             assertSame(edited, draft.images[1])
+            assertEquals(listOf("绘画", "协作画布"), commands.map { it.label })
+            commands.last().run()
+            assertEquals("", opened)
+            opened = null
+            commands.first().run()
+            val paper = find(preview).boundsInRoot.center
+            gesture(paper - Offset(130f, 0f), paper + Offset(130f, 0f))
+            find("撤销")
+            click("橡皮擦")
+            assertTrue(find("橡皮擦").config[SemanticsProperties.Selected])
+            gesture(paper - Offset(0f, 60f), paper + Offset(0f, 60f))
+            click("画笔")
+            frame()
+            // Draw a roof over the erased span, keeping the centre white in the exported image.
+            gesture(paper - Offset(130f, 0f), paper - Offset(0f, 120f))
+            gesture(paper - Offset(0f, 120f), paper + Offset(130f, 0f))
+            gesture(paper - Offset(106f, 0f), paper + Offset(-106f, 156f))
+            gesture(paper + Offset(106f, 0f), paper + Offset(106f, 156f))
+            gesture(paper + Offset(-106f, 156f), paper + Offset(106f, 156f))
+            click("橙色")
+            click("形状")
+            click("圈选")
+            repeat(4) { frame() }
+            gesture(paper + Offset(88f, -240f), paper + Offset(192f, -136f))
+            click("画笔")
+            repeat(2) { frame() }
+            capture("drawing")
+            click("加入输入栏")
+            find("图片 2")
+            assertEquals(3, draft.images.size)
+            assertTrue(draft.components.isEmpty())
+            val result = draft.images.last().decodeBitmap()
+            assertTrue(Color.red(result.getPixel(result.width / 2, result.height / 2)) > 200)
+            assertTrue(Color.red(result.getPixel(result.width * 4 / 10, result.height / 2)) < 80)
+            boards = true
+            click("把两个步骤连起来")
+            assertEquals("flow", opened)
+            opened = null
+            capture("board")
+            click("收起协作画布")
+            repeat(4) { frame() }
+            click("收起协作画布")
+            repeat(4) { frame() }
+            assertNull(opened)
+            click(flow.fallback)
+            assertEquals("flow", opened)
+            click("我的草稿")
+            assertEquals("", opened)
+            click("展开协作画布")
+            repeat(4) { frame() }
+            click("展开协作画布")
+            repeat(4) { frame() }
+            click(flow.fallback)
+            assertEquals("flow", opened)
+            editing = true
+            find("交给 AI")
+            capture("editor")
+            click("加入输入栏")
+            find("把两个步骤连起来")
+            assertEquals(4, draft.images.size)
+            assertNull(draft.images.last().boardId)
+            assertTrue(draft.components.isEmpty())
+            editing = true
+            click("交给 AI")
+            find("希望 AI 怎么修改？")
+            click("加入输入栏")
+            find("把两个步骤连起来")
+            assertEquals("flow", draft.components.single().boardId)
+            assertEquals(4, draft.images.size)
+            assertEquals("看这里", draft.text)
         } finally { controller.pause().stop().destroy() }
     }
 }

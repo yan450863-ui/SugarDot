@@ -34,4 +34,53 @@
     <string name="mark_added">Added to draft</string>
     <string name="mark_add_failed">Draft full or image unavailable</string>
     <string name="mark_update_failed">Couldn’t update the image. Try again.</string>
+    <string name="drawing_title">Drawing</string>
+    <string name="mark_erase">Eraser</string>
+    <string name="mark_shapes">Shapes</string>
+    <string name="mark_line">Line</string>
+    <string name="mark_triangle">Triangle</string>
+    <string name="mark_diamond">Diamond</string>
+    <string name="mark_star">Star</string>
+    <string name="mark_heart">Heart</string>
+    <string name="mark_options">Image options</string>
+    <string name="mark_save_as">Save as</string>
+    <string name="board_draft">My draft</string>
+    <string name="board_collapse">Collapse shared canvas</string>
+    <string name="board_expand">Expand shared canvas</string>
+    <string name="board_edit">Edit canvas</string>
+    <string name="board_preview">Preview canvas</string>
+    <string name="mark_original">Original file</string>
+    <string name="mark_invalid">Cannot open image</string>
+    <string name="mark_failed">Try again</string>
+    <string name="mark_saved">Copy saved</string>
+    <string name="mark_save_error">Cannot open save location</string>
+    <string name="mark_clear">Clear selection</string>
+    <string name="mark_ocr">Read text</string>
+    <string name="mark_no_text">No text found</string>
+    <string name="mark_ocr_result">Image text</string>
+    <string name="mark_discard">Discard unsaved changes?</string>
+    <string name="mark_continue">Keep editing</string>
+    <string name="mark_discard_action">Discard</string>
+    <string name="board_share">Ask AI</string>
+    <string name="board_selected">Ask about selection</string>
+    <string name="board_request">What should AI change?</string>
+    <string name="board_with_photo">Include the background image</string>
+    <string name="board_menu">Canvas menu</string>
+    <string name="board_redo">Redo</string>
+    <string-array name="drawing_colors">
+        <item>Black</item>
+        <item>Gray</item>
+        <item>Brown</item>
+        <item>Red</item>
+        <item>Orange</item>
+        <item>Yellow</item>
+        <item>Green</item>
+        <item>Teal</item>
+        <item>Cyan</item>
+        <item>Blue</item>
+        <item>Indigo</item>
+        <item>Purple</item>
+        <item>Magenta</item>
+        <item>White</item>
+    </string-array>
 </resources>

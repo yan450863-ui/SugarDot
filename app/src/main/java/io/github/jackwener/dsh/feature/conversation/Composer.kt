@@ -97,7 +97,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 
-data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap, val privacyChecked: Boolean = false)
+data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap, val privacyChecked: Boolean = false,
+    val boardId: String? = null)
 
 internal fun ImageAttachment.decodeBitmap(): Bitmap {
     val bytes = Base64.decode(base64, Base64.NO_WRAP)
@@ -137,18 +138,22 @@ class ComposerState(val sessionId: String = "") {
     val files = mutableStateListOf<FileAttachment>()
     internal val components = mutableStateListOf<DraftComponent>()
 
-    internal fun attachComponent(label: String, body: String) {
+    internal fun attachComponent(label: String, body: String, boardId: String? = null, request: String = "") {
         if (body.isBlank()) return
-        val part = DraftComponent(label.trim().ifBlank { "组件" }.take(100), body.trim())
+        val part = DraftComponent(label.trim().ifBlank { "组件" }.take(100), body.trim(), boardId, request)
         if (part !in components) {
-            components.add(part)
+            val index = if (boardId == null) -1 else components.indexOfFirst { it.boardId == boardId }
+            if (index < 0) components.add(part) else components[index] = part
             draftRevision++
         }
         focusRequest++
     }
 
     internal fun removeComponent(part: DraftComponent) {
-        if (components.remove(part)) draftRevision++
+        if (components.remove(part)) {
+            if (part.boardId != null) images.removeAll { it.boardId == part.boardId }
+            draftRevision++
+        }
     }
     /** Picked attachments still decoding / copying; Send waits for them. */
     var pending by mutableStateOf(0)
@@ -184,7 +189,9 @@ class ComposerState(val sessionId: String = "") {
     internal fun restoreMessage(source: String, queued: Boolean = false) {
         val prompt = if (queued) restoredMessageFiles(source) else messageFiles(source)
         files.addAll(0, prompt.files)
-        text = listOf(prompt.body, text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        val (body, boards) = splitBoardMessage(prompt.body)
+        components.addAll(0, boards.filterNot { it in components })
+        text = listOf(body, text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
     }
 
     /** The text to send: the draft plus a reference line per attached file. */
@@ -269,6 +276,23 @@ object PresetUi {
 
 /** One entry of the "+" menu / "/" commands; [add]: attaches something (the menu's first section). */
 data class ComposerCommand(val id: String, val label: String, @DrawableRes val icon: Int, val description: String? = null, val add: Boolean = false, val run: () -> Unit)
+
+@Composable
+internal fun drawingCommands(state: ComposerState, closeEditor: () -> Unit): List<ComposerCommand> {
+    val board = LocalBoard.current
+    var drawing by remember(state) { mutableStateOf(false) }
+    if (drawing) DrawingSheet(state) { drawing = false }
+    return buildList {
+        add(ComposerCommand("drawing", stringResource(R.string.drawing_title), R.drawable.dsw_edit_outline, add = true) {
+            closeEditor()
+            drawing = true
+        })
+        if (board != null) add(ComposerCommand("board", stringResource(R.string.software_skill_canvas), R.drawable.sugar_board, add = true) {
+            closeEditor()
+            board("")
+        })
+    }
+}
 
 /** "/" commands in the composer: the draft is "/" plus at most one word; any other text is just text. */
 object SlashCommands {
@@ -369,6 +393,7 @@ fun Composer(
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.dsw_fullscreen_outline, add = true) {
             pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         })
+        addAll(drawingCommands(state) { keyboard?.hide() })
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, add = true) { pickFile.launch(arrayOf("*/*")) })
         if (showChips) {
             if (remoteLabel == null) add(ComposerCommand("model", stringResource(R.string.cmd_model), R.drawable.dsw_data_outline, stringResource(R.string.cmd_model_desc)) { modelOpen = true })
@@ -792,7 +817,7 @@ internal fun draftImagesReady(draft: ComposerState, showProgress: Boolean = true
                 protectImage(context, old.decodeBitmap()).also { check(it.privacyChecked) }
             }
             val index = draft.images.indexOfFirst { it === old }
-            if (index >= 0) draft.images[index] = next
+            if (index >= 0) draft.images[index] = next.copy(boardId = old.boardId)
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
     }
@@ -818,6 +843,7 @@ internal fun encodeImage(bmp: Bitmap): ImageAttachment {
 
 /** Check the draft and the original attachment again after encoding. */
 suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, replace: ImageAttachment? = null,
+    boardId: String? = null,
     canAttach: () -> Boolean = { true }): Boolean {
     if (replace == null && state.images.size + state.pending >= MAX_IMAGES) return false
     state.pending += 1
@@ -828,10 +854,10 @@ suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, repla
             protectImage(context, scaled)
         }
         if (!canAttach()) return false
-        if (replace == null) state.images += img else {
+        if (replace == null) state.images += img.copy(boardId = boardId) else {
             val index = state.images.indexOfFirst { it === replace }
             if (index < 0) return false
-            state.images[index] = img
+            state.images[index] = img.copy(boardId = boardId ?: replace.boardId)
         }
         return true
     } catch (failure: CancellationException) {

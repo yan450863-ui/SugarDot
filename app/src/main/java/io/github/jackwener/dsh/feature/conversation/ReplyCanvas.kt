@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.feature.conversation
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +35,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -55,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.pressable
@@ -70,10 +69,39 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 @Composable
-internal fun ReplyCanvas(region: CanvasRegion) {
-    var full by rememberSaveable(region.fallback) { mutableStateOf(false) }
-    CanvasPicture(region, false) { full = true }
-    if (full) io.github.jackwener.dsh.core.designsystem.CapsulePreview(region.fallback, { full = false }) {
+internal fun BoardMessageCard(id: String, caption: String, region: CanvasRegion? = null, onLongPress: (() -> Unit)? = null) {
+    val open = LocalBoard.current
+    var full by rememberSaveable(id) { mutableStateOf(false) }
+    var expanded by rememberSaveable(id) { mutableStateOf(true) }
+    val edit = { if (open != null) open(id) else full = true }
+    val action = stringResource(if (open != null) R.string.board_edit else R.string.board_preview)
+    WorkCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).pressable(edit, Radius.md, onLongClick = onLongPress, onClickLabel = action).height(40.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                DIcon(R.drawable.sugar_board, size = 18.dp, tint = Dsh.colors.link)
+                Text(stringResource(R.string.software_skill_canvas), Modifier.padding(start = 8.dp),
+                    color = Dsh.colors.labelPrimary, style = DshType.s14m)
+            }
+            if (expanded && open != null && region != null) IconBtn(R.drawable.dsw_fullscreen_outline, { full = true },
+                contentDescription = stringResource(R.string.board_preview))
+            if (region != null || caption.isNotBlank()) {
+                IconBtn(if (expanded) R.drawable.dsw_close_outline else R.drawable.dsw_chevron_right_outline,
+                    { expanded = !expanded }, contentDescription = stringResource(if (expanded) R.string.board_collapse else R.string.board_expand))
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+            Column {
+                if (region != null) CanvasPicture(region, false, edit)
+                if (caption.isNotBlank()) Text(caption, Modifier.fillMaxWidth()
+                    .pressable(edit, Radius.md, onLongClick = onLongPress, onClickLabel = action)
+                    .padding(vertical = 6.dp), color = if (region == null) Dsh.colors.labelPrimary else Dsh.colors.labelSecondary,
+                    style = if (region == null) DshType.s14 else DshType.xs13,
+                    maxLines = if (region == null) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    if (full && region != null) io.github.jackwener.dsh.core.designsystem.CapsulePreview(region.fallback, { full = false }) {
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CanvasPicture(region, true) { full = false }
         }

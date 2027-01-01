@@ -54,22 +54,26 @@ internal enum class BoardOutput(val title: String, val extension: String, val mi
 private fun String.xmlText() = replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 private fun Color.rgbString() = "#" + (toArgb() and 0xffffff).toString(16).padStart(6,'0')
 
+internal fun boardBitmap(items: List<CanvasElement>, photo: Bitmap?, palette: Map<String, Color>,
+    ink: Color, paper: Color, measure: TextMeasurer, maxEdge: Int = 2800): Bitmap {
+    val bounds = boardFrame(items, photo).inflate(8f)
+    val factor = minOf(3f, maxEdge / maxOf(bounds.width, bounds.height))
+    val bitmap = Bitmap.createBitmap(ceil(bounds.width * factor).toInt(), ceil(bounds.height * factor).toInt(), Bitmap.Config.ARGB_8888)
+    bitmap.eraseColor(paper.toArgb())
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(bitmap.width.toFloat(), bitmap.height.toFloat())) {
+        withTransform({ scale(factor, factor, Offset.Zero); translate(-bounds.left, -bounds.top) }) {
+            if (photo != null) drawImage(photo.asImageBitmap(), dstSize = IntSize(480, (480 * photo.height / photo.width).coerceIn(1, 4096)))
+            CanvasDrawing(items).draw(this, palette, ink, paper, measure, 1f)
+        }
+    }
+    return bitmap
+}
+
 internal fun writeBoard(output: OutputStream, kind: BoardOutput, items: List<CanvasElement>, photo: Bitmap?,
     palette: Map<String, Color>, ink: Color, paper: Color, measure: TextMeasurer) {
     require(items.boardValid())
-    val drawing = CanvasDrawing(items)
-    val bounds = boardFrame(items, photo).inflate(8f)
-    val photoHeight = photo?.let { (480f * it.height / it.width).coerceIn(1f,4096f) } ?: 0f
     if (kind == BoardOutput.Png) {
-        val factor = minOf(3f, 2800f / maxOf(bounds.width, bounds.height))
-        val bitmap = Bitmap.createBitmap(ceil(bounds.width * factor).toInt(), ceil(bounds.height * factor).toInt(), Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(paper.toArgb())
-        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(bitmap.width.toFloat(), bitmap.height.toFloat())) {
-            withTransform({ scale(factor, factor, Offset.Zero); translate(-bounds.left, -bounds.top) }) {
-                if (photo != null) drawImage(photo.asImageBitmap(), dstSize = IntSize(480,photoHeight.toInt()))
-                drawing.draw(this, palette, ink, paper, measure, 1f)
-            }
-        }
+        val bitmap = boardBitmap(items, photo, palette, ink, paper, measure)
         check(bitmap.compress(Bitmap.CompressFormat.PNG,100,output))
         return
     }
@@ -84,6 +88,9 @@ internal fun writeBoard(output: OutputStream, kind: BoardOutput, items: List<Can
         output.write(text.toByteArray())
         return
     }
+    val drawing = CanvasDrawing(items)
+    val bounds = boardFrame(items, photo).inflate(8f)
+    val photoHeight = photo?.let { (480f * it.height / it.width).coerceIn(1f,4096f) } ?: 0f
     val svg = buildString {
         appendLine("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="${bounds.left} ${bounds.top} ${bounds.width} ${bounds.height}" width="${bounds.width}" height="${bounds.height}">""")
         appendLine("""<rect x="${bounds.left}" y="${bounds.top}" width="${bounds.width}" height="${bounds.height}" fill="${paper.rgbString()}"/>""")

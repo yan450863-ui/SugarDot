@@ -34,4 +34,53 @@
     <string name="mark_added">已加入输入栏</string>
     <string name="mark_add_failed">附件已满或无法加入草稿</string>
     <string name="mark_update_failed">图片未更新，请重试</string>
+    <string name="drawing_title">绘画</string>
+    <string name="mark_erase">橡皮擦</string>
+    <string name="mark_shapes">形状</string>
+    <string name="mark_line">直线</string>
+    <string name="mark_triangle">三角形</string>
+    <string name="mark_diamond">菱形</string>
+    <string name="mark_star">星形</string>
+    <string name="mark_heart">爱心</string>
+    <string name="mark_options">图片操作</string>
+    <string name="mark_save_as">另存</string>
+    <string name="board_draft">我的草稿</string>
+    <string name="board_collapse">收起协作画布</string>
+    <string name="board_expand">展开协作画布</string>
+    <string name="board_edit">编辑画布</string>
+    <string name="board_preview">预览画布</string>
+    <string name="mark_original">原文件</string>
+    <string name="mark_invalid">无法打开图片</string>
+    <string name="mark_failed">处理失败，请重试</string>
+    <string name="mark_saved">已另存图片</string>
+    <string name="mark_save_error">无法打开保存位置</string>
+    <string name="mark_clear">清选区</string>
+    <string name="mark_ocr">识别文字</string>
+    <string name="mark_no_text">没有识别到文字</string>
+    <string name="mark_ocr_result">图片文字</string>
+    <string name="mark_discard">放弃未保存的修改？</string>
+    <string name="mark_continue">继续编辑</string>
+    <string name="mark_discard_action">放弃</string>
+    <string name="board_share">交给 AI</string>
+    <string name="board_selected">局部 AI</string>
+    <string name="board_request">希望 AI 怎么修改？</string>
+    <string name="board_with_photo">同时加入底图</string>
+    <string name="board_menu">协作画布菜单</string>
+    <string name="board_redo">重做</string>
+    <string-array name="drawing_colors">
+        <item>黑色</item>
+        <item>灰色</item>
+        <item>棕色</item>
+        <item>红色</item>
+        <item>橙色</item>
+        <item>黄色</item>
+        <item>绿色</item>
+        <item>青绿</item>
+        <item>天蓝</item>
+        <item>蓝色</item>
+        <item>靛蓝</item>
+        <item>紫色</item>
+        <item>品红</item>
+        <item>白色</item>
+    </string-array>
 </resources>

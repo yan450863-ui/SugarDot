@@ -68,7 +68,14 @@ class ComposerDraftJournalTest {
             assertEquals(128, image.thumb.height)
             val text = "草稿\n\"/\\🙂".repeat(500)
             val attachment = FileAttachment("中文.txt", file.path, 0L)
-            val draft = ComposerDraftJournal.Draft(text, List(50) { image.copy(privacyChecked = true) }, listOf(attachment))
+            val composer = ComposerState("chat").apply {
+                attachComponent("协作画布", "初稿", "region1")
+                attachComponent("协作画布", "修改稿", "region1", "调整箭头")
+            }
+            assertEquals("修改稿", composer.outgoingText(context))
+            val draft = ComposerDraftJournal.Draft(text, List(50) {
+                image.copy(privacyChecked = true, boardId = if (it == 0) "region1" else null)
+            }, listOf(attachment), composer.components)
             val output = java.io.StringWriter()
             ComposerDraftJournal.writeDraft(android.util.JsonWriter(output), draft)
             val json = org.json.JSONObject(output.toString())
@@ -76,7 +83,12 @@ class ComposerDraftJournalTest {
             val restored = ComposerDraftJournal.readDraft(android.util.JsonReader(json.put("extra", true).toString().reader()))
             assertEquals(text, restored.text)
             assertEquals(listOf(attachment), restored.files)
+            assertEquals(listOf(DraftComponent("协作画布", "修改稿", "region1", "调整箭头")), restored.components)
             assertEquals(50, restored.images.size)
+            assertEquals("region1", restored.images.first().boardId)
+            composer.images.addAll(restored.images)
+            composer.removeComponent(restored.components.single())
+            assertEquals(49, composer.images.size)
             assertTrue(restored.images.all { !it.privacyChecked && it.base64 == image.base64 })
         } finally { file.delete() }
     }

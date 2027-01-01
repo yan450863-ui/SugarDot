@@ -229,7 +229,6 @@ internal fun SugarComposer(
     val openImages = { images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     if (stickersOpen) StickerSheet(state) { stickersOpen = false }
     val openFile = { file.launch(arrayOf("*/*")) }
-    val board = LocalBoard.current
     val commands = buildList {
         add(ComposerCommand("camera", stringResource(R.string.sugar_camera), R.drawable.sugar_camera) {
             keyboard?.hide()
@@ -237,12 +236,12 @@ internal fun SugarComposer(
             onTakePicture()
         })
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.sugar_gallery, run = openImages))
+        addAll(drawingCommands(state, ::closeEditor))
         add(ComposerCommand("stickers", stringResource(R.string.stickers), R.drawable.sticker_face) {
             closeEditor()
             stickersOpen = true
         })
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, run = openFile))
-        if (board != null) add(ComposerCommand("board", "画布", R.drawable.sugar_board) { closeEditor(); board("") })
         actions.onPlan?.let { add(ComposerCommand("plan", stringResource(R.string.chat_plan), R.drawable.dsw_plan_outline, run = it)) }
         actions.onGoal?.let { add(ComposerCommand("goal", stringResource(R.string.chat_goal), R.drawable.dsw_goal_outline, run = it)) }
     }

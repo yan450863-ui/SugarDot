@@ -96,7 +96,9 @@ internal object ComposerDraftJournal {
     internal fun writeDraft(out: JsonWriter, draft: Draft) = with(out) {
         beginObject().name("text").value(draft.text).name("images").beginArray()
         for (image in draft.images) {
-            beginObject().name("mime").value(image.mime).name("base64").value(image.base64).endObject()
+            beginObject().name("mime").value(image.mime).name("base64").value(image.base64)
+            if (image.boardId != null) name("board").value(image.boardId)
+            endObject()
         }
         endArray().name("files").beginArray()
         for (file in draft.files) {
@@ -104,7 +106,9 @@ internal object ComposerDraftJournal {
         }
         endArray().name("components").beginArray()
         for (part in draft.components) {
-            beginObject().name("label").value(part.label).name("body").value(part.body).endObject()
+            beginObject().name("label").value(part.label).name("body").value(part.body)
+            if (part.boardId != null) name("board").value(part.boardId).name("request").value(part.request)
+            endObject()
         }
         endArray().endObject()
         flush()
@@ -123,10 +127,12 @@ internal object ComposerDraftJournal {
                 while (hasNext()) {
                     var mime: String? = null
                     var base64: String? = null
+                    var board: String? = null
                     beginObject()
                     while (hasNext()) when (nextName()) {
                         "mime" -> mime = nextString()
                         "base64" -> base64 = nextString()
+                        "board" -> board = nextString()
                         else -> skipValue()
                     }
                     endObject()
@@ -134,7 +140,7 @@ internal object ComposerDraftJournal {
                     val bytes = Base64.decode(encoded, Base64.NO_WRAP)
                     val thumb = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 8 })
                     // Restored images must pass the current privacy policy again.
-                    if (thumb != null) images.add(ImageAttachment(requireNotNull(mime), encoded, thumb))
+                    if (thumb != null) images.add(ImageAttachment(requireNotNull(mime), encoded, thumb, boardId = board))
                 }
                 endArray()
             }
@@ -143,14 +149,18 @@ internal object ComposerDraftJournal {
                 while (hasNext()) {
                     var label = ""
                     var body = ""
+                    var board: String? = null
+                    var request = ""
                     beginObject()
                     while (hasNext()) when (nextName()) {
                         "label" -> label = nextString()
                         "body" -> body = nextString()
+                        "board" -> board = nextString()
+                        "request" -> request = nextString()
                         else -> skipValue()
                     }
                     endObject()
-                    if (label.isNotBlank() && body.isNotBlank()) components.add(DraftComponent(label, body))
+                    if (label.isNotBlank() && body.isNotBlank()) components.add(DraftComponent(label, body, board, request))
                 }
                 endArray()
             }
