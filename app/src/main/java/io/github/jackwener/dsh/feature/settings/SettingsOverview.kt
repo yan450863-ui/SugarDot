@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelProvider
@@ -134,7 +133,7 @@ internal fun SettingsTitle(title: String, back: () -> Unit, scroll: ScrollState,
                 }
             }
             Text(title, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = DshType.xl24.copy(fontSize = 32.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold),
+                style = DshType.xl24.copy(fontWeight = DshType.base16.fontWeight),
                 modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
                     val width = constraints.maxWidth
                     val left = start.roundToPx()
@@ -143,7 +142,7 @@ internal fun SettingsTitle(title: String, back: () -> Unit, scroll: ScrollState,
                     layout(width, text.height) {
                         val t = (scroll.value / 92.dp.toPx()).coerceIn(0f, 1f)
                         val fraction = if (motion) t*t*(3-2*t) else if (t > .5f) 1f else 0f
-                        val scale = 1f - (10f / 32f) * fraction
+                        val scale = 1f - .25f * fraction
                         val centered = ((width - text.width * scale) / 2).coerceAtMost(right - text.width * scale).coerceAtLeast(left.toFloat())
                         text.placeRelativeWithLayer(left, 0) {
                             transformOrigin = TransformOrigin(0f, .5f)
@@ -240,11 +239,12 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, vm: Setti
         installed.message == R.string.overview_none -> stringResource(R.string.overview_native)
         else -> stringResource(installed.message ?: R.string.overview_unknown)
     }
-    val displayModel = if (modelName == io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL) "—" else modelName
+    val displayModel = if (modelName == io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL) "—"
+        else modelName.substringAfterLast('/').ifBlank { stringResource(R.string.overview_unknown) }
     var panel by remember { mutableStateOf<RuntimePanelKind?>(null) }
-    RuntimePanel(hostLabel, status, displayModel.ifBlank { stringResource(R.string.overview_unknown) }, env, remote != null) { panel = it }
+    RuntimePanel(hostLabel, status, displayModel, env, remote != null) { panel = it }
     panel?.let { kind ->
-        RuntimeDetails(kind, home, vm, hostLabel, status, env, installed, remote, model) { panel = null }
+        RuntimeDetails(kind, home, vm, hostLabel, status, env, installed, remote, model, displayModel) { panel = null }
     }
 }
 
@@ -254,7 +254,7 @@ internal enum class RuntimePanelKind { Device, State, Model, Environment }
 private fun RuntimeDetails(kind: RuntimePanelKind, home: HomeViewModel, vm: SettingsViewModel,
     device: String, status: Int, env: String, installed: Installation,
     remote: io.github.jackwener.dsh.feature.conversation.RemoteView?,
-    model: io.github.jackwener.dsh.core.session.ResolvedModel, close: () -> Unit) {
+    model: io.github.jackwener.dsh.core.session.ResolvedModel, displayModel: String, close: () -> Unit) {
     val c = Dsh.colors
     val choice = model.choice
     val local = remote == null
@@ -262,14 +262,12 @@ private fun RuntimeDetails(kind: RuntimePanelKind, home: HomeViewModel, vm: Sett
     val title = when (kind) {
         RuntimePanelKind.Device -> stringResource(R.string.runtime_devices)
         RuntimePanelKind.State -> stringResource(if (local) R.string.runtime_state else R.string.runtime_connection)
-        RuntimePanelKind.Model -> if (available) choice.model else remote?.host?.model ?: stringResource(R.string.overview_model)
+        RuntimePanelKind.Model -> displayModel
         RuntimePanelKind.Environment -> stringResource(R.string.overview_env)
     }
     DDialogFrame(close) {
-        Row(Modifier.padding(start = 20.dp, top = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), color = c.labelPrimary, style = DshType.base16m.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold))
-            IconBtn(R.drawable.dsw_close_outline, close, contentDescription = stringResource(R.string.close), size = 48.dp, iconSize = 20.dp)
-        }
+        Text(title, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+            color = c.labelPrimary, style = DshType.base16)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 14.dp)) {
             when (kind) {
                 RuntimePanelKind.Device -> {
@@ -285,8 +283,6 @@ private fun RuntimeDetails(kind: RuntimePanelKind, home: HomeViewModel, vm: Sett
                 }
                 RuntimePanelKind.Model -> {
                     val settings by vm.settings.collectAsStateWithLifecycle()
-                    val provider = if (available) choice.provider?.name ?: "DeepSeek" else remote?.host?.provider ?: "—"
-                    RuntimeValue(R.string.prov_title, provider)
                     RuntimeValue(R.string.provider_unified_context, if (available) Fmt.tokens(choice.contextWindow) + " tokens" else "—")
                     val tools = when {
                         !available -> null
@@ -339,7 +335,7 @@ private fun RuntimeValue(label: Int, value: String) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(label), color = Dsh.colors.labelSecondary, style = DshType.s14)
-        Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, color = Dsh.colors.labelPrimary, style = DshType.base16m)
+        Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, color = Dsh.colors.labelPrimary, style = DshType.s14)
     }
     HDivider(Modifier.padding(horizontal = 14.dp))
 }
@@ -373,11 +369,8 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(48.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("SugarDot", style = DshType.base16m.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold), color = c.labelPrimary)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(hostLabel, Modifier.weight(1f, fill = false), style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        DIcon(R.drawable.dsw_chevron_right_outline, tint = c.labelSecondary)
-                    }
+                    Text("SugarDot", style = DshType.base16, color = c.labelPrimary)
+                    Text(hostLabel, style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Box(Modifier.heightIn(min = 48.dp).widthIn(max = 138.dp).homeClick(.94f, engineTitle) {
@@ -391,16 +384,15 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
                         status == R.string.overview_error -> DIcon(R.drawable.dsw_warning_triangle_outline, size = 16.dp, tint = tone)
                         else -> StateDot(DotKind.Idle)
                     }
-                    Text(stringResource(status), color = if (ready) c.positiveInk else lerp(tone, c.labelPrimary, .28f), style = DshType.xs13m)
+                    Text(stringResource(status), color = if (ready) c.positiveInk else lerp(tone, c.labelPrimary, .28f), style = DshType.xxs12)
                 }
             }
         }
         HDivider(Modifier.padding(vertical = 9.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RuntimeMetric(Modifier.weight(1.15f), R.string.overview_model, modelName) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            RuntimeMetric(Modifier.weight(1.55f), R.string.overview_model, modelName) {
                 open(RuntimePanelKind.Model)
             }
-            Spacer(Modifier.padding(horizontal = 9.dp).size(1.dp, 40.dp).background(c.borderL2))
             RuntimeMetric(Modifier.weight(1f), R.string.overview_env, env) {
                 open(RuntimePanelKind.Environment)
             }
@@ -413,10 +405,7 @@ private fun RuntimeMetric(modifier: Modifier, label: Int, value: String, open: (
     Column(modifier.heightIn(min = 48.dp).homeClick(.96f, onClick = open).padding(horizontal = 4.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
         Text(stringResource(label), color = Dsh.colors.labelSecondary, style = DshType.xxs12)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(value, Modifier.weight(1f), color = Dsh.colors.labelPrimary, style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
-        }
+        Text(value, color = Dsh.colors.labelPrimary, style = DshType.s14, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -428,36 +417,32 @@ internal fun DshColors.categoryInk(tone: Color): Color = if (isDark) lerp(tone, 
     else -> labelSecondary
 }
 
-private data class Tile(val section: SettingsSection, val tone: Color, val glyph: CrystalGlyph, val status: String)
+private data class Tile(val section: SettingsSection, val glyph: CrystalGlyph, val status: String)
 
 @Composable
 internal fun CoreTiles(provider: String = "—", usage: String = "—", extensions: String = "—", permissions: String = "—",
                        open: (SettingsSection) -> Unit) {
     val c = Dsh.colors
     val tiles = listOf(
-        Tile(SettingsSection.Model, c.kindMessages, CrystalGlyph.Layers, provider),
-        Tile(SettingsSection.Usage, c.success, CrystalGlyph.Usage, usage),
-        Tile(SettingsSection.Extensions, c.kindTools, CrystalGlyph.Modules, extensions),
-        Tile(SettingsSection.Phone, c.amber, CrystalGlyph.Shield, permissions),
+        Tile(SettingsSection.Model, CrystalGlyph.Layers, provider),
+        Tile(SettingsSection.Usage, CrystalGlyph.Usage, usage),
+        Tile(SettingsSection.Extensions, CrystalGlyph.Modules, extensions),
+        Tile(SettingsSection.Phone, CrystalGlyph.Shield, permissions),
     )
     val single = LocalConfiguration.current.screenWidthDp < 320 || LocalDensity.current.fontScale > 1.35f
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (pair in tiles.chunked(if (single) 1 else 2)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for ((section, tone, glyph, status) in pair) {
+                for ((section, glyph, status) in pair) {
                     Column(Modifier.weight(1f).fillMaxHeight().homeClick(.96f) { open(section) }
                         .clip(card).crystalSurface(c, glyph.accent).border(1.dp, glyph.accent.copy(.36f), card)
                         .padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically) {
-                            CrystalIcon(glyph, Modifier.size(32.dp))
-                            DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.categoryInk(tone))
-                        }
+                        CrystalIcon(glyph, Modifier.size(32.dp))
                         Spacer(Modifier.height(9.dp))
                         Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
-                            color = c.labelPrimary, style = DshType.base16m.copy(fontWeight = FontWeight.SemiBold))
+                            color = c.labelPrimary, style = DshType.s14)
                         Spacer(Modifier.height(2.dp))
-                        Text(status, style = DshType.xs13, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(status, style = DshType.xxs12, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
