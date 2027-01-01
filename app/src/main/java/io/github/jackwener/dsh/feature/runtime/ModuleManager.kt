@@ -140,13 +140,26 @@ internal class LinuxSetupViewModel @Inject constructor(@ApplicationContext priva
                 try { loadLinux(before, action.target, action.imported) } finally { action.imported?.delete() }
             }
             is ModuleAction.LoadKit -> process(label(R.string.module_preparing)) { before ->
-                check(before.ready && before.linuxOn) { label(R.string.module_need_linux) }
-                val parts = transfer { KitDownload.fetch(context, action.plan, progress()) }
-                ProgrammingKit.installOnline(context, action.plan, parts)
-                runCatching { KitDownload.clear(context) }
-                ModuleNotice(label(if (before.kit.removable == null) R.string.module_installed else R.string.module_updated))
+                loadKit(before, action.plan)
             }
         }
+    }
+
+    private suspend fun loadKit(before: LinuxSetupState, plan: KitSources): ModuleNotice {
+        check(before.ready && before.linuxOn) { label(R.string.module_need_linux) }
+        val parts = transfer { KitDownload.fetch(context, plan, progress()) }
+        ProgrammingKit.installOnline(context, plan, parts)
+        runCatching { KitDownload.clear(context) }
+        return ModuleNotice(label(if (before.kit.removable == null) R.string.module_installed else R.string.module_updated))
+    }
+
+    fun installMissing(withKit: Boolean) = process(label(R.string.module_preparing)) { before ->
+        if (before.repair) return@process ModuleNotice(label(R.string.overview_broken), true)
+        val installed = if (!before.ready) loadLinux(before, null, null) else null
+        if (!withKit) return@process installed
+        val after = inspect()
+        if (after.kit.v2 == ProgrammingKit.State.Installed) return@process installed
+        loadKit(after, KitSources.bundled(context))
     }
 
     fun linux() = process(label(R.string.module_preparing)) { before ->

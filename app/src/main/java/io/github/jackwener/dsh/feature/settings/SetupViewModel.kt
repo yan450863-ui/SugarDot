@@ -13,7 +13,6 @@ import io.github.jackwener.dsh.core.magpie.MagpieGateway
 import io.github.jackwener.dsh.core.provider.CUSTOM
 import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
 import io.github.jackwener.dsh.core.provider.normalizeBaseUrl
-import io.github.jackwener.dsh.core.provider.presetOf
 import io.github.jackwener.dsh.core.session.SessionModel
 import io.github.jackwener.dsh.core.session.SessionModels
 import io.github.jackwener.dsh.core.session.SessionStore
@@ -49,11 +48,13 @@ internal class SetupViewModel @Inject constructor(
     private val gateway: MagpieGateway,
     private val sessions: SessionStore,
 ) : ViewModel() {
+    var lastStep = 1
     val catalog = gateway.catalog
-    var preset by mutableStateOf("deepseek")
+    var address by mutableStateOf("")
         private set
-    var address by mutableStateOf(presetOf(preset)!!.baseUrl)
-        private set
+    private val base get() = normalizeBaseUrl(address).let { if ("://" in it) it else "https://$it" }
+    val host get() = base.toHttpUrlOrNull()?.host.orEmpty()
+    val brand get() = serviceBrand(host)
     var key by mutableStateOf("")
         private set
     private var listing by mutableStateOf<JSONObject?>(null)
@@ -74,7 +75,7 @@ internal class SetupViewModel @Inject constructor(
     private var fetchJob: Job? = null
     val canCancelFetch get() = fetchJob?.isActive == true
     val ready get() = choices.any { it.id == selected }
-    val canFetch get() = key.isNotBlank() && normalizeBaseUrl(address).toHttpUrlOrNull()?.let {
+    val canFetch get() = key.isNotBlank() && base.toHttpUrlOrNull()?.let {
         it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
     } == true
 
@@ -94,7 +95,7 @@ internal class SetupViewModel @Inject constructor(
             else -> return
         }
         choices = available
-        if (!ready) selected = available.firstOrNull()?.id.orEmpty()
+        if (!ready) selected = ""
     }
 
     fun select(model: String) { if (!busy) selected = model }
@@ -108,40 +109,25 @@ internal class SetupViewModel @Inject constructor(
         providerId = newProviderId()
     }
 
-    fun choosePreset(id: String) {
-        if (id == preset || busy) return
-        val item = presetOf(id) ?: return
-        preset = id
-        address = item.baseUrl
-        key = ""
-        resetListing()
-    }
-
     fun editAddress(value: String) {
-        if (value == address || busy) return
+        if (value == address) return
+        cancelFetch()
         address = value
-        key = ""
         resetListing()
     }
 
     fun editKey(value: String) {
-        if (key == value || busy) return
+        if (key == value) return
+        cancelFetch()
         key = value
         resetListing()
-        // The preset has a known enabled model. A relay need not expose GET /models.
-        initialSetupListing(preset, canFetch)?.let { draft ->
-            listing = draft
-            choices = draft.strings("enabledModels").map { SetupChoice(it) }
-            selected = choices.firstOrNull()?.id.orEmpty()
-        }
     }
 
     private fun request(): JSONObject {
-        val base = normalizeBaseUrl(address)
-        val name = if (preset == CUSTOM) checkNotNull(base.toHttpUrlOrNull()).host else presetOf(preset)!!.name
-        val endpoint = newServiceEndpoint(preset)
+        val name = serviceNameFromHost(host)
+        val endpoint = newServiceEndpoint(if (brand == "claude-color") "anthropic" else CUSTOM)
         return JSONObject().put("id", providerId).put("name", name).put(endpoint, base).put("base", base)
-            .put("icon", if (preset == CUSTOM) "" else serviceBrand(checkNotNull(base.toHttpUrlOrNull()).host) ?: preset).put("key", key.trim())
+            .put("icon", brand.orEmpty()).put("key", key.trim())
     }
 
     fun fetch() {
@@ -155,12 +141,11 @@ internal class SetupViewModel @Inject constructor(
                 check(ids.isNotEmpty())
                 listing = reply
                 choices = ids.map { SetupChoice(it) }
-                selected = ids.first()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 error = R.string.magpie_listing_failed
-            } finally { busy = false }
+            } finally { if (fetchJob == coroutineContext[Job]) busy = false }
         }
     }
 
@@ -181,9 +166,9 @@ internal class SetupViewModel @Inject constructor(
         return SessionModel("magpie-core-$providerId", entry.getString("id"))
     }
 
-    fun skip() = complete { settings.skipSetup() }
+    fun skip() = complete({ settings.skipSetup() })
 
-    fun save(sessionId: String) = complete {
+    fun save(sessionId: String, onDone: (() -> Unit)? = null) = complete({
         check(ready)
         val model = when (service) {
             SetupService.DeepSeek -> { check(account.signedIn); SessionModel("", selected) }
@@ -198,9 +183,9 @@ internal class SetupViewModel @Inject constructor(
         if (live.model != null && !live.running && SessionModels.acceptsRecentChoice(live)) {
             sessions.setModel(sessionId, model)
         }
-    }
+    }, onDone)
 
-    private fun complete(action: suspend () -> Unit) {
+    private fun complete(action: suspend () -> Unit, onDone: (() -> Unit)? = null) {
         if (busy || finished) return
         busy = true
         error = null
@@ -208,7 +193,7 @@ internal class SetupViewModel @Inject constructor(
             try {
                 action()
                 key = ""
-                finished = true
+                if (onDone != null) onDone() else finished = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

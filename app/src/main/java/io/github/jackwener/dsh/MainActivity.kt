@@ -67,12 +67,10 @@ import io.github.jackwener.dsh.feature.startup.StartupMascotHandoff
 import io.github.jackwener.dsh.feature.startup.StartupSplash
 import io.github.jackwener.dsh.core.account.PlatformPage
 import io.github.jackwener.dsh.nav.HomeRoute
-import io.github.jackwener.dsh.feature.settings.SetupService
 import io.github.jackwener.dsh.nav.PlatformWebRoute
 import io.github.jackwener.dsh.nav.dshGraph
 import io.github.jackwener.dsh.nav.onboardingOnStack
 import io.github.jackwener.dsh.nav.startOnboarding
-import io.github.jackwener.dsh.nav.openSetupModel
 import io.github.jackwener.dsh.nav.toHome
 import io.github.jackwener.dsh.service.AccessibilityRecovery
 import io.github.jackwener.dsh.service.TapTargets
@@ -330,7 +328,7 @@ class MainActivity : ComponentActivity() {
         // The dialog is a window of its own: hidden while the Platform screen is up.
         if (accountState.loginVisible && platformPage == null) SignInDialog(account, onUseApiKey = {
             lifecycleScope.launch {
-                if (nav.onboardingOnStack()) nav.openSetupModel(SetupService.Api)
+                if (nav.onboardingOnStack()) nav.popBackStack<io.github.jackwener.dsh.nav.OnboardingRoute>(inclusive = false)
                 else nav.openSettings(SettingsSection.Model.name)
             }
         })

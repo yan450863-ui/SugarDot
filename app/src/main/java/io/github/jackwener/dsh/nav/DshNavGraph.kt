@@ -39,6 +39,7 @@ import io.github.jackwener.dsh.feature.settings.NotificationAppsScreen
 import io.github.jackwener.dsh.feature.settings.SetupStart
 import io.github.jackwener.dsh.feature.settings.SetupModel
 import io.github.jackwener.dsh.feature.settings.SetupPermissions
+import io.github.jackwener.dsh.feature.settings.SetupEnhancements
 import io.github.jackwener.dsh.feature.settings.SetupViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderScreen
 import io.github.jackwener.dsh.feature.settings.SettingsIndexScreen
@@ -51,6 +52,13 @@ import io.github.jackwener.dsh.feature.settings.SettingsSectionScreen
  * (`nav.up(entry)`, the same popBackStack system Back does) and `open` (a plain navigate one level
  * deeper). [home] is the activity-scoped conversation ViewModel.
  */
+private inline fun <reified T : Any> NavGraphBuilder.setupDestination(
+    crossinline page: @Composable (NavBackStackEntry) -> Unit,
+) {
+    composable<T>(enterTransition = { androidx.compose.animation.EnterTransition.None },
+        exitTransition = { androidx.compose.animation.ExitTransition.None }) { page(it) }
+}
+
 fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) {
     val open: (Route) -> Unit = { nav.navigate(it) }
     composable<HomeRoute> { entry ->
@@ -58,20 +66,28 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
             if (nav.currentBackStackEntry == entry) nav.navigate(RemoteHostRoute(id)) { launchSingleTop = true }
         }, onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) })
     }
-    composable<OnboardingRoute> { entry ->
+    setupDestination<OnboardingRoute> { entry ->
         SetupStart(hiltViewModel(), onChoose = { if (nav.currentBackStackEntry == entry) nav.openSetupModel(it) },
             finish = { nav.finishOnboarding() })
     }
-    composable<OnboardingModelRoute> { entry ->
+    setupDestination<OnboardingModelRoute> { entry ->
         val root = remember(entry) { nav.getBackStackEntry<OnboardingRoute>() }
-        SetupModel(hiltViewModel<SetupViewModel>(root), home().id, entry.toRoute<OnboardingModelRoute>().service,
+        SetupModel(hiltViewModel<SetupViewModel>(root), entry.toRoute<OnboardingModelRoute>().service,
             back = { nav.up(entry) }, permissions = {
                 if (nav.currentBackStackEntry == entry) nav.navigate(OnboardingAccessRoute) { launchSingleTop = true }
             }, finish = { nav.finishOnboarding() })
     }
-    composable<OnboardingAccessRoute> { entry ->
+    setupDestination<OnboardingAccessRoute> { entry ->
         val root = remember(entry) { nav.getBackStackEntry<OnboardingRoute>() }
-        SetupPermissions(hiltViewModel<SetupViewModel>(root), home().id, back = { nav.up(entry) }, finish = { nav.finishOnboarding() })
+        SetupPermissions(hiltViewModel<SetupViewModel>(root), home().id, back = { nav.up(entry) },
+            next = { if (nav.currentBackStackEntry == entry) nav.navigate(OnboardingEnhancementsRoute) { launchSingleTop = true } },
+            finish = { home().newSession("你有什么能力"); nav.finishOnboarding() })
+    }
+    setupDestination<OnboardingEnhancementsRoute> { entry ->
+        val root = remember(entry) { nav.getBackStackEntry<OnboardingRoute>() }
+        SetupEnhancements(hiltViewModel<SetupViewModel>(root), home().id,
+            back = { nav.up(entry) },
+            finish = { home().newSession("你有什么能力"); nav.finishOnboarding() })
     }
     composable<PlatformWebRoute> {
         val account = LocalAccount.current
