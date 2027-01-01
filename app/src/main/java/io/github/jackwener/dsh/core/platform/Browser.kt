@@ -19,12 +19,16 @@ import androidx.browser.customtabs.CustomTabsIntent
  */
 object Browser {
     /** Opens [url] (http/https) in the default browser; false when nothing could handle it. */
-    fun openExternal(context: Context, url: String): Boolean {
+    fun openExternal(context: Context, url: String, browserOnly: Boolean = false): Boolean {
         val uri = Uri.parse(url)
         if (uri.scheme != "http" && uri.scheme != "https") return false
         val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Resolve a generic HTTPS page so a domain-specific app cannot take the link.
+        if (browserOnly) intent.selector = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
         return try { context.startActivity(intent); true } catch (e: ActivityNotFoundException) {
             Log.w("Browser", "no browser for ${uri.host}"); false
+        } catch (e: SecurityException) {
+            Log.w("Browser", "external browser not allowed", e); false
         }
     }
 

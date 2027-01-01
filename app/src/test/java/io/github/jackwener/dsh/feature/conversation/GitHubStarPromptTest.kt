@@ -44,17 +44,17 @@ class GitHubStarPromptTest {
         assertFalse(prefs.starInviteDue(first.plusDays(7)))
     }
 
-    @Test fun onlyTheGitHubButtonOpensTheProjectInTheBrowser() {
+    @Test fun onlyTheGitHubButtonOpensAnExternalBrowser() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
-            val opened = mutableListOf<String>()
+            val app = shadowOf(RuntimeEnvironment.getApplication())
             for (label in listOf("不用了", "去 GitHub")) {
                 var dismissed = false
                 val host = ComposeView(controller.get())
                 controller.get().setContentView(host)
                 host.setContent {
                     DshTheme {
-                        CompositionLocalProvider(LocalReplyLinkOpener provides { url -> opened.add(url) }) {
+                        CompositionLocalProvider(LocalReplyLinkOpener provides { error("Internal browser used") }) {
                             StarInviteDialog { dismissed = true }
                         }
                     }
@@ -71,13 +71,17 @@ class GitHubStarPromptTest {
                     view.draw(Canvas(image))
                     File("build/star-invite.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
-                assertTrue(opened.isEmpty())
+                assertNull(app.peekNextStartedActivity())
                 assertTrue(button.config[SemanticsActions.OnClick].action!!.invoke())
                 assertTrue(dismissed)
-                if (label == "不用了") assertTrue(opened.isEmpty())
+                if (label == "不用了") assertNull(app.peekNextStartedActivity())
                 host.disposeComposition()
             }
-            assertEquals(listOf(EngineUpdateManifest.REPO), opened)
+            val intent = checkNotNull(app.nextStartedActivity)
+            assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
+            assertEquals(EngineUpdateManifest.REPO, intent.dataString)
+            assertEquals("https", intent.selector?.scheme)
+            assertTrue(intent.selector!!.hasCategory(android.content.Intent.CATEGORY_BROWSABLE))
         } finally { controller.pause().stop().destroy() }
     }
 }

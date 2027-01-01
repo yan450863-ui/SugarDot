@@ -34,7 +34,9 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.update.AppUpdater
-import io.github.jackwener.dsh.feature.settings.projectLink
+import io.github.jackwener.dsh.core.platform.Browser
+import io.github.jackwener.dsh.core.update.EngineUpdateManifest
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.feature.startup.LocalStartupMascotHandoff
 import java.time.LocalDate
 import kotlinx.coroutines.delay
@@ -77,8 +79,10 @@ internal fun GitHubStarPrompt(updater: AppUpdater, idle: Boolean) {
 }
 
 @Composable
-internal fun StarInviteDialog(onDismiss: () -> Unit) = ReplyLinkPreview {
-    val openProject = projectLink()
+internal fun StarInviteDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val feedback = rememberFeedback()
+    val error = stringResource(R.string.optimization_open_error)
     val colors = Dsh.colors
     DDialogFrame(onDismiss, maxWidth = 284.dp) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -90,7 +94,10 @@ internal fun StarInviteDialog(onDismiss: () -> Unit) = ReplyLinkPreview {
                     color = colors.labelPrimary, textAlign = TextAlign.Center)
                 Text(stringResource(R.string.star_invite_body), Modifier.padding(top = 6.dp, bottom = 16.dp),
                     style = DshType.s14, color = colors.labelSecondary, textAlign = TextAlign.Center)
-                DButton(stringResource(R.string.star_invite_open), { onDismiss(); openProject() },
+                DButton(stringResource(R.string.star_invite_open), {
+                    if (Browser.openExternal(context, EngineUpdateManifest.REPO, browserOnly = true)) onDismiss()
+                    else feedback.show(error, error = true)
+                },
                     Modifier.fillMaxWidth(), size = BtnSize.Lg)
                 DButton(stringResource(R.string.star_invite_skip), onDismiss,
                     Modifier.fillMaxWidth().padding(top = 2.dp), variant = BtnVariant.Ghost)
