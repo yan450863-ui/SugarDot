@@ -211,7 +211,7 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
             val integration = tools.first().integrationCall()
             val key = "${turn.key}/group/${block.key}"
-            val show = expanded[key] ?: localStream
+            val show = expanded[key] == true
             add(ConversationRow.Group(turn, tools, show, key))
             if (!show) continue
             if (integration == null) {
@@ -221,7 +221,7 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             for ((method, calls) in tools.groupBy { it.integrationCall()!!.method }) {
                 if (calls.size > 1) {
                     val methodKey = "$key/method/$method"
-                    val visible = expanded[methodKey] ?: localStream
+                    val visible = expanded[methodKey] == true
                     add(ConversationRow.Group(turn, calls, visible, methodKey, method))
                     if (!visible) continue
                 }
@@ -263,7 +263,8 @@ internal fun List<ConversationRow>.stageToolBatch(joining: Set<String>): List<Co
                 is ConversationRow.Group -> {
                     val previous = row.tools.filterNot { it.key in joining }
                     if (previous.size >= 2) add(row.copy(tools = previous))
-                    if (!row.expanded) row.tools.filter { it.key in joining }.forEach {
+                    // Keep the first standalone row in place until its group header is ready.
+                    if (!row.expanded) row.tools.filter { previous.size < 2 || it.key in joining }.forEach {
                         add(ConversationRow.Step(row.turn, it, live = false, grouped = false))
                     }
                 }
