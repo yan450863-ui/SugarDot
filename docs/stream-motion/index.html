@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>糖点 · 流式对话</title>
+<style>
+:root{font:15px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#141822;--muted:#656974;--accent:#4265d7}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(155deg,#f1f5fc,#f7f7fa 55%,#e9eef8);min-height:100dvh;display:grid;place-items:center}
+button,input{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button{border:0;background:none;display:grid;place-items:center;padding:0;transition:transform .15s,color .15s}
+button:active{transform:scale(.94)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+main{width:min(896px,95vw);height:clamp(540px,100dvh,950px);display:flex;flex-direction:column;padding:18px 0 12px;gap:14px}
+#scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,3vw,40px);flex:1;min-height:0}
+section{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+h2{margin:0;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:16px}
+h2 svg{color:#526690;width:19px}
+.phone{flex:1;min-height:0;background:white;box-shadow:0 16px 42px #2d405411,0 1px 3px #122c4610,inset 0 0 0 1px #1328580c;border-radius:30px;overflow:hidden;display:flex;flex-direction:column;container-type:size}
+.nav,.compose,.brand,.run,.line,.prompt,.status,.bar,.playback{display:flex;align-items:center}
+.nav{justify-content:space-between;padding:14px 20px 6px;color:#232426;flex:none}
+.brand{height:36px;padding:0 14px 0 18px;gap:8px;background:#f3f3f4;border-radius:22px;font-size:16px;font-weight:600}
+.brand small{font-size:11px;font-weight:400;color:#777b80}
+.brand svg{width:15px;color:#858991}
+.feed{flex:1;min-height:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;overflow-anchor:none;mask-image:linear-gradient(transparent,#000 15px,#000 calc(100% - 13px),transparent)}
+.sheet{padding:0 18px 21px}
+.previous{padding:12px 0}
+.previous time{display:block;text-align:center}
+.prompt{flex-direction:column;align-items:flex-end;gap:6px;padding:14px 0}
+.bubble{border-radius:21px 21px 6px 21px;background:#242426;color:white;font-size:15px;padding:10px 16px;max-width:91%}
+time{font-size:12px;color:#919297;margin-right:2px}
+.run{gap:8px;color:var(--muted);min-height:43px;font-size:15px}
+.run>svg{width:20px}
+.phase{display:grid}
+.phase span,.action svg{grid-area:1/1}
+.run .count{font-size:13px;color:#747880}
+.run .arrow{margin-left:auto}
+.arrow svg,.brand svg{width:16px;height:16px}
+.clip{overflow:hidden}
+.body{display:flex;flex-direction:column}
+p{font-size:16px;line-height:1.64;margin:8px 0 14px;letter-spacing:.015em;overflow-wrap:anywhere;color:#17181b}
+.body p+p{margin-top:0}
+.line{color:var(--muted);gap:8px;font-size:14px;min-height:35px;line-height:1.45}
+.line svg{width:17px;height:17px;flex:none}
+.line span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.line small{font-size:12px;color:#8b8d93}
+.answer{display:flow-root}
+.answer p{margin:9px 0 14px}
+.answer span{opacity:0}
+.dock{padding:1px 14px 15px;flex:none}
+.status{height:28px;margin-bottom:5px;justify-content:center;position:relative;color:#767a82;font-size:13px;overflow:hidden}
+.status span{position:absolute}
+.compose{gap:12px}
+.compose>svg{width:25px;height:25px;stroke-width:2.2}
+.bar{background:#f5f5f6;flex:1;justify-content:space-between;height:54px;padding:7px 8px 7px 17px;color:#777b80;border-radius:30px;font-size:16px}
+.action{height:39px;width:39px;background:#171719;color:white;border-radius:50%;display:grid;place-items:center}
+.action svg{width:20px}
+@container (height < 710px){
+ .line{min-height:31px}
+ .body p,.answer p{margin:6px 0 9px;line-height:1.55}
+ .prompt{padding:8px 0}
+}
+@container (height < 630px){
+ .nav{padding:9px 18px 4px}
+ .dock{padding-bottom:10px}
+ .line{min-height:29px}
+ .body .older{display:none}
+}
+@container (height < 545px){
+ .body .extra{display:none}
+ .line{min-height:27px}
+ p{font-size:15px}
+}
+@container (width < 365px){
+ .sheet{padding-inline:13px}
+ .line{gap:6px;font-size:12.5px}
+ .run{font-size:14px;gap:6px}
+ .run .count{font-size:12px}
+ .body .older{display:none}
+ p{font-size:15px}
+}
+.playback{gap:12px;width:min(514px,92vw);height:50px;margin:auto;justify-content:center;color:#374258;flex:none}
+.playback button{width:42px;height:42px;flex:none;border-radius:50%}
+#play{background:#202838;color:white}
+#play svg{width:18px;height:18px}
+#rate{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;width:48px}
+#rate[aria-pressed=true]{color:var(--accent);background:#e4ebff}
+input{appearance:none;flex:1;min-width:0;height:38px;margin:0;background:transparent;--progress:0%}
+input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,#445579 var(--progress),#d4dbe8 var(--progress))}
+input::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:#354563;box-shadow:0 1px 3px #24385c22}
+input::-moz-range-track{height:4px;background:#d4dbe8}
+input::-moz-range-progress{background:#445579}
+#choices{display:none}
+@media(max-width:735px){
+ main{width:min(100%,450px);padding:10px 0 max(5px,env(safe-area-inset-bottom));gap:8px}
+ #scenes{display:flex}
+ section{flex:1}
+ section:not(.selected),h2{display:none}
+ #choices{position:relative;display:flex;isolation:isolate;margin:auto;background:#e3e9f3;border-radius:15px;height:42px;padding:3px;flex:none}
+ #choices::before{content:"";position:absolute;inset:3px auto 3px 3px;width:112px;background:white;border-radius:12px;z-index:-1;box-shadow:0 1px 4px #192d5221;transition:transform .27s cubic-bezier(.32,.72,0,1)}
+ #choices:has(button:last-child[aria-pressed=true])::before{transform:translateX(100%)}
+ #choices button{font-size:14px;width:112px;color:var(--muted);border-radius:12px}
+ #choices button[aria-pressed=true]{color:#171d28;font-weight:600}
+ .playback{gap:7px;height:44px}
+}
+@media(max-width:450px){
+ body{background:#f2f5fa}
+ .phone{border-radius:22px;box-shadow:0 1px 4px #2d405411}
+}
+@media(prefers-reduced-motion:reduce){button,#choices::before{transition:none}}
+</style>
+</head>
+<body>
+<main aria-label="糖点流式对话动效样稿">
+  <div id="choices" role="group" aria-label="演示方式">
+    <button aria-pressed="true">折叠后回复</button>
+    <button aria-pressed="false">连续上移</button>
+  </div>
+  <div id="scenes"></div>
+  <div class="playback">
+    <button id="play" aria-label="暂停"></button>
+    <input id="seek" aria-label="播放进度" type="range" min="0" max="7200" step="1" value="0">
+    <button id="rate" aria-label="半速播放" aria-pressed="false">1×</button>
+    <button id="replay" aria-label="重播" title="重播"></button>
+  </div>
+</main>
+<template id="screen">
+  <section>
+    <h2></h2>
+    <div class="phone">
+      <div class="nav" aria-hidden="true">
+        <i data-icon="menu"></i>
+        <div class="brand">继续 <small>7</small><i data-icon="down"></i></div>
+        <i data-icon="globe"></i>
+      </div>
+      <div class="feed" tabindex="0" aria-label="对话内容">
+        <div class="sheet">
+          <div class="previous">
+            <div class="line"><i data-icon="file"></i>已读取 TransferParsing.kt</div>
+            <p>我会逐个核对今天上传的文件，核验通过后再删除对应的本地备份。</p>
+            <time>13:09</time>
+          </div>
+          <div class="prompt"><div class="bubble">为什么核验时一直在读同一屏？</div><time>13:10</time></div>
+          <div class="run"><i data-icon="cmd"></i><span class="phase"><span>正在执行</span><span>已完成</span></span>
+            <span class="count">搜索 1 · 文件 5</span><i class="arrow" data-icon="right"></i>
+          </div>
+          <div class="clip">
+            <div class="body">
+              <p class="older">我会检查核验列表为什么重复读取同一屏，保留核验通过后才删除本地备份的条件。</p>
+              <div class="line extra"><i data-icon="search"></i><span>搜索文件内容 scroll|Scroll|核验|delete</span><small>75ms</small></div>
+              <div class="line"><i data-icon="file"></i><span>已读取 4 个文件</span></div>
+              <p>找到原因了。核验只检查了当前屏幕，没有翻页，也没有累计前几屏的文件记录。我会补上翻页和跨屏核验。</p>
+              <div class="line extra"><i data-icon="file"></i>已读取 TransferParsing.kt</div>
+              <div class="line"><i data-icon="file"></i><span>已编辑 QuarkUploadAccessibilityService.kt</span></div>
+              <div class="line fresh"><i data-icon="file"></i><span>已读取 QuarkUploadAccessibilityService.kt</span></div>
+              <div class="line fresh"><i data-icon="file"></i><span>已编辑 QuarkUploadAccessibilityService.kt</span></div>
+            </div>
+          </div>
+          <div class="answer">
+            <p>已经修好了。核验完当前屏幕后，会自动向下翻页，接着检查下一屏。</p>
+            <p>两屏之间有重复的文件时，只核验一次。滑到列表末尾，就会停下来。</p>
+            <p>删除条件保持不变。每个文件都要先通过核验，才会删除对应的本地备份。</p>
+          </div>
+        </div>
+      </div>
+      <div class="dock">
+        <div class="status"><span>等待模型回应</span><span>正在回复</span></div>
+        <div class="compose" aria-hidden="true"><i data-icon="plus"></i><div class="bar">发消息…<i class="action"></i></div></div>
+      </div>
+    </div>
+  </section>
+</template>
+<script>
+const $ = selector => document.querySelector(selector)
+const icons = {
+  menu:'<path d="M3 6h18M3 12h14M3 18h18"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+  right:'<path d="m9 5 7 7-7 7"/>', down:'<path d="m6 9 6 6 6-6"/>',
+  cmd:'<path d="m4 5 7 7-7 7m10 0h7" stroke-width="2.3"/>',
+  search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
+  file:'<path d="M6 2h8l5 5v14H5V2h1M13 2v6h6M9 12h6M9 16h6"/>',
+  plus:'<path d="M3 12h18M12 3v18"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+  up:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
+  fold:'<path d="M3 4h18M5 13l7-6 7 6m-7-6v14"/>',
+  scroll:'<path d="m5 10 7-6 7 6m-14 9 7-6 7 6"/>',
+  play:'<path d="M6 4.5Q6 3 8 4l12 7q2 1 0 2L8 20q-2 1-2-.5Z" fill="currentColor"/>',
+  pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+  reset:'<path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/>'
+}
+const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24">'+icons[name]+'</svg>'
+const choices = [...document.querySelectorAll('#choices button')]
+const seek = $('#seek'), end = Number(seek.max)
+const closeAt = 2350, closeDuration = 560, freshAt = [650,1290]
+const clamp = n => Math.max(0,Math.min(1,n))
+function ease(t, start, duration) {
+  const x = clamp((t-start)/duration)
+  return x*x*(3-2*x)
+}
+function makeScene(choice, index) {
+  const fold = index === 0
+  const scene = $('#screen').content.firstElementChild.cloneNode(true)
+  scene.classList.toggle('selected',fold)
+  const get = name => scene.querySelector('.'+name)
+  scene.querySelector('h2').innerHTML = icon(fold?'fold':'scroll') + choice.textContent
+  scene.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
+  $('#scenes').append(scene)
+  const feed=get('feed'), sheet=get('sheet'), clip=get('clip'), body=get('body'), answer=get('answer')
+  const [wait,reply]=get('status').children, fresh=[...scene.querySelectorAll('.fresh')]
+  const [executing,completed]=get('phase').children, arrow=get('arrow')
+  get('action').innerHTML=icon('stop')+icon('up')
+  const [stop,send]=get('action').children
+  // 预先测量换行位置，抽屉收完之前不显示正文。
+  const start = fold ? closeAt+closeDuration+40 : closeAt
+  let clock=start, height, rowHeight, moves
+  const chars=[]
+  for (const paragraph of answer.children) {
+    const text=paragraph.textContent
+    paragraph.textContent=''
+    for (const c of text) {
+      const span=document.createElement('span')
+      span.textContent=c
+      paragraph.append(span)
+      chars.push({span,at:clock})
+      clock+='，。'.includes(c) ? 91 : 26
+    }
+    clock+=140
+  }
+  function measure(){
+    if (!feed.clientWidth) return
+    sheet.style.paddingTop='0px'
+    clip.style.height='auto'
+    answer.style.display='flow-root'
+    height=body.offsetHeight
+    rowHeight=fresh[0].offsetHeight
+    const viewport=feed.clientHeight
+    const headerBottom=clip.getBoundingClientRect().top-sheet.getBoundingClientRect().top
+    const gap=21
+    const pad=Math.max(0,viewport-headerBottom-height+2*rowHeight-gap)
+    sheet.style.paddingTop=pad+'px'
+    const top=headerBottom+pad
+    const limit=y=>Math.max(0,y+gap-viewport)
+    let target=limit(top+height-rowHeight*2)
+    moves=[{at:-500,delta:target}]
+    function follow(at, y){
+      const next=Math.max(target,limit(y))
+      moves.push({at:at-55,delta:next-target})
+      target=next
+    }
+    freshAt.forEach((at,i)=>follow(at,top+height-rowHeight*(1-i)))
+    // 预留收起让出的高度，避免浏览器把上方正在阅读的内容拉回。
+    sheet.style.minHeight= Math.ceil(viewport+target)+'px'
+    const origin=answer.getBoundingClientRect().top
+    let last=0
+    for (const {span,at} of chars) {
+      const bottom=span.getBoundingClientRect().bottom-origin
+      if (bottom>last+1) {
+        follow(at,top+(fold?0:height)+bottom+6)
+        last=bottom
+      }
+    }
+  }
+  function render(t) {
+    if (!feed.clientWidth) return
+    const fade=fold?ease(t,closeAt,closeDuration):0
+    const travel=fold?ease(t,closeAt+55,closeDuration-55):0
+    const remaining=height*(1-travel)
+    let reveal=0
+    fresh.forEach((line,i)=>{
+      const v=ease(t,freshAt[i]-55,325)
+      reveal+=v
+      line.style.opacity=ease(t,freshAt[i],230)
+    })
+    clip.style.height=Math.max(0,remaining-rowHeight*(2-reveal))+'px'
+    body.style.transform='translateY('+(-height*travel)+'px)'
+    body.style.opacity=1-fade*.96
+    clip.style.maskImage=fade>0 && fade<1
+      ? 'linear-gradient(transparent,black '+(Math.min(80,remaining)*Math.min(1,fade*9))+'px)' : 'none'
+    arrow.style.transform='rotate('+(90*(1-ease(t,closeAt,300)*Number(fold)))+'deg)'
+    answer.style.display=t<start?'none':'flow-root'
+    for(const {span,at} of chars) span.style.opacity=ease(t,at,135)
+    const responding=ease(t,start,185), done=ease(t,clock+30,205)
+    wait.style.opacity=1-responding
+    wait.style.transform='translateY('+(-9*responding)+'px)'
+    reply.style.opacity=responding*(1-done)
+    reply.style.transform='translateY('+(9*(1-responding))+'px)'
+    executing.style.opacity=stop.style.opacity=1-done
+    completed.style.opacity=send.style.opacity=done
+    // 相继换行的位移相加，前一行的速度不重置。
+    feed.scrollTop=moves.reduce((y,m)=>y+m.delta*ease(t,m.at,390),0)
+  }
+  feed.addEventListener('wheel',()=>setPlaying(false),{passive:true})
+  feed.addEventListener('touchmove',()=>setPlaying(false),{passive:true})
+  return {scene,measure,render}
+}
+const scenes=choices.map(makeScene)
+let time=0, speed=1, playing=false, previous=0, frame
+function paint(t) {
+  time=Math.min(t,end)
+  seek.value=time
+  seek.style.setProperty('--progress',(100*time/end)+'%')
+  seek.setAttribute('aria-valuetext',(time/1000).toFixed(1)+' 秒')
+  scenes.forEach(s=>s.render(time))
+}
+function layout() {
+  scenes.forEach(s=>s.measure())
+  paint(time)
+}
+function tick(now) {
+  paint(time+Math.max(0,now-previous)*speed)
+  previous=now
+  if(time>=end) setPlaying(false)
+  else frame=requestAnimationFrame(tick)
+}
+function setPlaying(value) {
+  cancelAnimationFrame(frame)
+  playing=value
+  if(playing) {
+    if(time>=end) paint(0)
+    previous=performance.now()
+    frame=requestAnimationFrame(tick)
+  }
+  const label=value?'暂停':time>=end?'重新播放':'播放'
+  $('#play').innerHTML=icon(value?'pause':'play')
+  $('#play').setAttribute('aria-label',label)
+  $('#play').title=label
+}
+function replay() {paint(0);setPlaying(true)}
+$('#play').onclick=()=>setPlaying(!playing)
+$('#replay').innerHTML=icon('reset')
+$('#replay').onclick=replay
+$('#rate').onclick=()=>{
+  speed=speed===1 ? 0.5 : 1
+  $('#rate').textContent=speed+'×'
+  $('#rate').setAttribute('aria-pressed',speed===.5)
+}
+seek.oninput=()=>{setPlaying(false);paint(Number(seek.value))}
+choices.forEach((button,index)=>button.onclick=()=>{
+  choices.forEach((item,i)=>{
+    item.setAttribute('aria-pressed',i===index)
+    scenes[i].scene.classList.toggle('selected',i===index)
+  })
+  layout()
+  replay()
+})
+window.addEventListener('resize',layout)
+document.addEventListener('visibilitychange',()=>{previous=performance.now()})
+layout()
+setPlaying(!matchMedia('(prefers-reduced-motion:reduce)').matches)
+</script>
+</body>
+</html>

@@ -8,4 +8,12 @@
     <string name="screen_not_granted">Нет доступа</string>
     <string name="screen_return_hint">Если система не разрешает доступ или нет переключателя, пропустите этот шаг. Можно общаться и отправлять снимки экрана.</string>
     <string name="screen_settings">Настройки</string>
+    <string name="screen_restore">Восстановление спецвозможностей после смахивания</string>
+    <string name="screen_restore_consent">ADB разрешит менять защищённые настройки системы. После смахивания SugarDot восстановит спецвозможности при следующем запуске.</string>
+    <string name="screen_restore_usb">Выполните команду на компьютере, затем включите эту настройку.</string>
+    <string name="screen_restore_grant">Разрешить через ADB</string>
+    <string name="screen_restore_copy">Копировать команду</string>
+    <string name="screen_restore_grant_failed">Не удалось дать разрешение. Проверьте беспроводную отладку.</string>
+    <string name="screen_restored">Спецвозможности восстановлены</string>
+    <string name="screen_restore_failed">Не удалось восстановить спецвозможности</string>
 </resources>

@@ -919,7 +919,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                     SettingsCard {
                         capabilityPermissions.forEachIndexed { index, (item, granted, systemBlocked) ->
                             if (item.id == "accessibility") {
-                                val label = stringResource(screen.state.label ?: R.string.shizuku_unauthorized)
+                                val label = stringResource(screen.state.label ?: R.string.screen_not_granted)
                                 val hint = screen.state.hint?.let { stringResource(it) } ?: item.why(zh)
                                 SettingsRow(item.title(zh), "$label · $hint", divider = index > 0,
                                     leading = { StateDot(if (screen.connected) DotKind.Done else DotKind.Idle) },
@@ -927,6 +927,10 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                                         if (screen.canOpen) DButton(stringResource(R.string.screen_settings), screen.open,
                                             variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = requested == null)
                                     })
+                                if (capability.screenControls && android.os.Build.VERSION.SDK_INT >= 30 &&
+                                    KeepAliveLauncher.rom.vendor == RomKeepAlive.Vendor.Xiaomi) {
+                                    AccessibilityRecoveryRow(screen.connected)
+                                }
                                 return@forEachIndexed
                             }
                             val status = when {
