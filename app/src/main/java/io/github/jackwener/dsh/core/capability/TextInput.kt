@@ -15,16 +15,7 @@ import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Agent displays use a verified node, bound IME or display and UID targeted keys. Main display fallbacks require the same
- * focused editor and unchanged content:
- *  1. AccessibilityNodeInfo ACTION_SET_TEXT (verified);
- *  2. Android 13+: the accessibility service's own input connection (flagInputMethodEditor);
- *  3. DSH 输入法 ([DshInputMethodService]) when it is the current keyboard;
- *  4. Shizuku: `input text` for ASCII; otherwise switch to DSH 输入法 with `ime set`, commit, and
- *     switch back to the user's keyboard;
- *  5. clipboard + ACTION_PASTE, restoring the previous clip.
- */
+/** Prefer direct node actions. Only legacy global keyboard paths need an existing input focus. */
 @Singleton
 class TextInput @Inject constructor(@ApplicationContext private val context: Context, private val shizuku: DeviceShell) {
 
@@ -38,7 +29,7 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
      */
     suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean,
                      displayId: Int = Display.DEFAULT_DISPLAY, keys: (suspend (String) -> Boolean)? = null,
-                     allowIme: suspend () -> Boolean = { false }): Typed? {
+                     preferred: String? = null, allowIme: suspend () -> Boolean = { false }): Typed? {
         if (target == null || target.isPassword) return null
         val main = displayId == Display.DEFAULT_DISPLAY
         val window = target.windowId
@@ -49,12 +40,11 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         // Only use a focus-based fallback when the original field is still the actual input target.
         fun valid(focused: Boolean): Boolean {
             if (DshAccessibilityService.instance !== svc || io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return false
-            if (!target.refresh() || target.isPassword || !target.isVisibleToUser || !target.isEnabled || !target.isEditable ||
+            if (!target.refresh() || target.isPassword || !target.isVisibleToUser || !target.isEnabled || !target.canWriteText ||
                 target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != before) return false
             val snap = svc.snapshot(displayId)
             if (snap.windowId != window || snap.packageName != pkg || target !in snap.nodes) return false
-            return !focused || target.isFocused && (if (main) svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                else snap.nodes.singleOrNull { it.isEditable && it.isFocused && it.windowId == window }) == target
+            return !focused || target.isFocused && svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) == target
         }
         suspend fun result(method: String): Typed {
             val shown = verify(target, full, before)
@@ -66,41 +56,40 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
 
         if (!valid(false)) return null
         if (before == full) return Typed("unchanged", before)
+        fun sameEditor(): Boolean {
+            val page = svc.snapshot(displayId)
+            return page.windowId == window && page.packageName == pkg && !target.isPassword &&
+                (page.inputTarget(context.packageName) as? InputTarget.Editor)?.node == target
+        }
+        suspend fun connectedWrite(wait: Boolean): Typed? {
+            if (Build.VERSION.SDK_INT < 34 || !allowIme() || !sameEditor()) return null
+            val owner = BackgroundIme.Owner(displayId, window, pkg)
+            fun connection() = BackgroundIme.connected(svc, owner, preferred)
+            val ime = if (wait) DiveWait(svc.diveSignals).until(350, 100, ::connection) { it != null } else connection()
+            return ime?.write(svc, owner, text, append, before) { allowIme() && sameEditor() }
+        }
+        suspend fun displayKeys(): Typed? {
+            if (main || keys == null || before != "" || !simpleKeys(text) || !allowIme() || !valid(false) || !sameEditor()) return null
+            return if (keys(pkg)) result("display_keys") else Typed("display_keys", null)
+        }
+        val canPaste = main && target.actionList.any { it.id == AccessibilityNodeInfo.ACTION_PASTE }
+        suspend fun directPaste() = paste(target, full, before, { valid(false) }, ::result)
+        val preferPaste = canPaste && preferred == "paste"
+        when {
+            preferred == "a11y_ime" || preferred == "dsh_ime" -> connectedWrite(false)
+            preferred == "display_keys" -> displayKeys()
+            preferPaste -> directPaste()
+            else -> null
+        }?.let { return it }
+        if (preferred != null && !valid(false)) return null
         val accepted = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
-            })
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
+        })
         if (accepted) return result("set_text")
         if (!valid(false) || !canFallback(before, full, shownText(target))) return Typed("set_text", null)
-        if (!main) {
-            // Only fall back after explicit rejection and unchanged content.
-            if (Build.VERSION.SDK_INT < 34 || !allowIme() || !valid(false)) return null
-            val previous = if (target.isFocused) null else {
-                val old = BackgroundIme.current(svc)
-                if (!target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) return null
-                old
-            }
-            val owner = BackgroundIme.Owner(displayId, window, pkg)
-            val ime = DiveWait(svc.diveSignals).until(350, 100, {
-                BackgroundIme.current(svc)?.takeIf { it !== previous && it.owner == owner }
-            }) { it != null }
-            if (ime != null) return ime.write(svc, owner, text, append, before) {
-                allowIme() && target.refresh() && target.isFocused && target.isEditable && !target.isPassword &&
-                    target.windowId == window && target.packageName?.toString() == pkg &&
-                    svc.snapshot(displayId).nodes.singleOrNull { it.isEditable && it.isFocused } == target
-            }
-            if (previous?.owner == owner && BackgroundIme.current(svc) === previous) return null
-            if (keys != null && before == "" && simpleKeys(text) && allowIme() && valid(true)) {
-                val completed = keys(pkg)
-                return if (completed) result("display_keys") else Typed("display_keys", null)
-            }
-            return null
-        }
-
-        if (!target.isFocused) {
-            if (!valid(false)) return null
-            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            if (!valid(true) && valid(false)) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        }
+        connectedWrite(true)?.let { return it }
+        if (!main) return displayKeys()
+        if (canPaste && !preferPaste) directPaste()?.let { return it }
         if (!valid(true)) return null
         if (svc.commitViaA11yInput(text, replace = !append)) return result("a11y_input")
         if (DshInputMethodService.isCurrent(context) && valid(true) &&
@@ -116,18 +105,21 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
             } else if (viaImeSwitch(text, !append) { valid(true) }) return result("shell_ime")
         }
 
-        if (valid(true)) {
-            if (!append && !before.isNullOrEmpty() && !clear(target)) return null
-            val cm = context.getSystemService(ClipboardManager::class.java)
-            val saved = runCatching { cm.primaryClip }.getOrNull()
-            cm.setPrimaryClip(ClipData.newPlainText("dsh", text))
-            try {
-                if (valid(true) && target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return result("paste")
-            } finally {
-                runCatching { if (saved != null) cm.setPrimaryClip(saved) else if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() }
-            }
+        return if (canPaste) null else paste(target, full, before, { valid(true) }, ::result)
+    }
+
+    private suspend fun paste(target: AccessibilityNodeInfo, full: String, before: String?, valid: () -> Boolean,
+                              result: suspend (String) -> Typed): Typed? {
+        if (!valid() || !before.isNullOrEmpty() && !clear(target)) return null
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        val saved = runCatching { cm.primaryClip }.getOrNull()
+        cm.setPrimaryClip(ClipData.newPlainText("dsh", full))
+        try {
+            if (valid() && target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return result("paste")
+            return if (valid()) null else Typed("paste", null)
+        } finally {
+            runCatching { if (saved != null) cm.setPrimaryClip(saved) else if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() }
         }
-        return null
     }
 
     private fun clear(n: AccessibilityNodeInfo): Boolean =

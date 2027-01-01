@@ -72,6 +72,27 @@ class AppExperienceTest {
         assertTrue(AppNotes(file, { version }).all.value.isEmpty())
     }
 
+    @Test fun inputMethodPreferenceSurvivesRestartAndFallsBackToKnownField() = runBlocking {
+        val file = File(tmp.root, AppNotes.FILE)
+        val notes = AppNotes(file, { "1" })
+        val pkg = "com.shop"
+        val spot = AppNotes.EditorSpot("agent:720x1440", 330, 1110, 17)
+        val first = spot.copy(ime = "ime.one/.Keyboard", method = "a11y_ime")
+        val second = spot.copy(ime = "ime.two/.Keyboard", method = "dsh_ime")
+        val call = CallContext("s1", "type", false, viaEngine = true)
+        val x = AppExperience(notes, { true }) { it }
+        x.newTurn("s1", "搜索")
+        for (candidate in listOf(spot, first, second)) x.learnEditor(call, pkg, candidate, x.tracker.token("s1"))
+        val reopened = AppExperience(AppNotes(file, { "2" }), { true }) { it }
+        assertEquals(2, reopened.editors(pkg, spot.layout).size)
+        for (candidate in listOf(first, second))
+            assertEquals(candidate, reopened.savedEditor(pkg, spot.layout, candidate.ime) { true }?.editor)
+        assertTrue(reopened.savedEditor(pkg, spot.layout, "other") { true }!!.editor!!.sameField(spot))
+        assertNull(reopened.savedEditor(pkg, spot.layout, first.ime) { false })
+        x.learnEditor(call, pkg, first.copy(y = 210), x.tracker.token("s1"))
+        assertNull(x.savedEditor(pkg, spot.layout, first.ime) { true })
+    }
+
     @Test fun editorLearningRequiresCurrentInteractiveTurn() = runBlocking {
         val notes = AppNotes(File(tmp.root, AppNotes.FILE), { "1" })
         var learning = false

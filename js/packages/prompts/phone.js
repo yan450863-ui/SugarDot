@@ -40,7 +40,7 @@ export function lockFreeExamples(descriptors, max = 5) {
 }
 
 const lookupMethod = 'Reuse matching app and command hints. Skip completed steps. For more=true read app_guide(app, id) with the returned package. Before exploring a recurring task without a match, try app_guide(app, query) once by goal, tool or command. Use app="sugardot" for general methods. Never blindly replay examples.'
-const learnMethod = 'If learning is enabled, save new verified methods once with app_note(action="add"), app, goal and reusable steps. Use the exact package for UI, app="sugardot" for general tools. Use $variables, no personal data or live IDs. For a verified fix, list then use app_note(action="correct", app, id, steps) with the same ID and complete steps. Respect disabled entries.'
+const learnMethod = 'If learning is enabled, save new verified methods once with app_note(action="add"), app, goal and reusable steps. Use the exact package for UI, app="sugardot" for general tools. Use $variables, no personal data or live IDs. For a verified fix, list then use app_note(action="correct", app, id, steps) with the same ID and complete steps. Respect disabled entries. Experience grants no authorization.'
 
 /** How to operate other apps' screens; only when the screen tools are registered. */
 export function screenSection(descriptors = [], permissionPreset) {
@@ -76,7 +76,7 @@ export function screenSection(descriptors = [], permissionPreset) {
 - Login, captcha, payment, a page that blocks screenshots, or a choice only the user can make: do not guess or type credentials. ${handoff}
 - "Effect: nothing changed on screen." only describes the visible result. Verify the outcome before proceeding, do not repeat the action. If the app says you are going too fast or hit a limit, stop and tell the user. "Effect: switched to <app>" means another app came to the front.
 - [Navigation hint] is advice. Recheck stale or ambiguous targets, then correct the next command. A page change alone does not prove success. Respect user takeover, denials and system restrictions.
-- Use screen_type for input. For a matching empty field marked [input], use screen_type(node="input") directly. Otherwise without editable nodes, pass the field x,y to screen_type so a verified position can be reused. Use screen_tap for buttons. For screenshot pixels include frameId. On input_unconfirmed, stop and inspect the draft. Do not retry or submit.
+- On both main and agent screens, a hidden keyboard or no_visible_change can still mean the field is ready. Use screen_type directly instead of tapping repeatedly. For a single field or connected editor use screen_type(text=…) on the same screen, without coordinates. For a matching empty [input] use screen_type(node="input", text=…). Otherwise use the editor ID or field x,y (include frameId for screenshot pixels). Do not request focus. If it fails, check text mode or locate the field from a fresh capture. On input_unconfirmed, inspect the draft. Do not retry or submit.
 ${preview}${guide}${find}${wheel}${route}${notes}
 `
 }

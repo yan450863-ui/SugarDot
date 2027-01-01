@@ -17,6 +17,7 @@ import androidx.annotation.RequiresApi
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.BackgroundIme
+import io.github.jackwener.dsh.core.capability.canWriteText
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.Frame
 import io.github.jackwener.dsh.core.capability.UiElement
@@ -368,14 +369,15 @@ class DshAccessibilityService : AccessibilityService() {
         if (!n.isVisibleToUser) return
         val text = n.text?.toString()?.take(120)
         val desc = n.contentDescription?.toString()?.take(120)
-        val interesting = !text.isNullOrBlank() || !desc.isNullOrBlank() || n.isClickable || n.isEditable || n.isScrollable || n.isCheckable
+        val writable = n.canWriteText
+        val interesting = !text.isNullOrBlank() || !desc.isNullOrBlank() || n.isClickable || writable || n.isScrollable || n.isCheckable
         var d = depth
         if (interesting && depth < 40) {
             out += n
             val r = Rect().also(n::getBoundsInScreen)
             val flags = buildList {
                 if (n.isClickable || n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) add("click")
-                if (n.isLongClickable) add("long"); if (n.isEditable) add("edit")
+                if (n.isLongClickable) add("long"); if (writable) add("edit")
                 if (n.isScrollable) add("scroll"); if (n.isCheckable) add(if (n.isChecked) "checked" else "unchecked")
                 if (!n.isEnabled) add("disabled"); if (n.isFocused) add("focused")
                 if (n.isSelected) add("selected")
@@ -383,7 +385,7 @@ class DshAccessibilityService : AccessibilityService() {
                 if (isWheel(n)) add("wheel")
             }
             els += UiElement(n.className?.toString()?.substringAfterLast('.') ?: "View", text, desc, n.viewIdResourceName?.substringAfter(":id/"),
-                r.centerX(), r.centerY(), depth, flags, n.isEditable, system)
+                r.centerX(), r.centerY(), depth, flags, writable, system)
             d = depth + 1
         }
         for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d, system, out, els) }

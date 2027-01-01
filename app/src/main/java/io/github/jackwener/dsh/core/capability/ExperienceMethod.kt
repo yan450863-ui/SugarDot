@@ -45,13 +45,14 @@ internal object ExperienceMethod {
         }
     }
 
-    private fun validValue(value: JsonElement, depth: Int = 0): Boolean {
+    private fun validValue(value: JsonElement, depth: Int = 0, screenType: Boolean = false): Boolean {
         if (depth > 8) return false
         return when (value) {
             is JsonArray -> value.all { validValue(it, depth + 1) }
             is JsonObject -> value.all { (k, v) ->
                 toolName.matches(k) && !sensitiveKey.containsMatchIn(k) &&
-                    (!liveKey.matches(k) || v is JsonPrimitive && v.isString && slot.matches(v.content)) &&
+                    (!liveKey.matches(k) || screenType && k == "node" && v == JsonPrimitive("input") ||
+                        v is JsonPrimitive && v.isString && slot.matches(v.content)) &&
                     validValue(v, depth + 1)
             }
             is JsonPrimitive -> value !is JsonNull && (if (value.isString) validText(value.content)
@@ -63,9 +64,10 @@ internal object ExperienceMethod {
 
     fun problem(steps: JsonArray): String? {
         if (steps.isEmpty()) return "请提供实际步骤。"
-        for (step in steps) {
-            val obj = step as? JsonObject ?: return "每步需要一个对象。"
-            val verb = obj.keys.singleOrNull { it in verbs } ?: return "每步只写一种操作。"
+        for ((index, step) in steps.withIndex()) {
+            val at = "第${index + 1} 步"
+            val obj = step as? JsonObject ?: return "$at 需要一个对象，如 {\"tap\":\"我的\"}。"
+            val verb = obj.keys.singleOrNull { it in verbs } ?: return "$at 只写一种操作：command、tool、tap、swipe、scroll 或 check。"
             val target = obj.str(verb) ?: return "缺少操作。"
             if (obj.any { (k, v) -> k !in setOf("args", "durationMs", "distancePct") &&
                     (v !is JsonPrimitive || !v.isString || v.content.isBlank()) }) return "请核对步骤字段。"
@@ -74,7 +76,7 @@ internal object ExperienceMethod {
                     (obj.str("via") ?: "bash") in shells
                 "tool" -> obj.keys.all { it == verb || it == "args" } && toolName.matches(target) &&
                     target !in setOf("app_note", "app_guide", "screen_swipe") &&
-                    (obj["args"]?.let { it is JsonObject && validValue(it) } ?: true)
+                    (obj["args"]?.let { it is JsonObject && validValue(it, screenType = target == "screen_type") } ?: true)
                 "tap", "check" -> obj.size == 1 && validText(target)
                 else -> {
                     fun inRange(key: String, range: IntRange): Boolean = key !in obj ||
@@ -84,7 +86,11 @@ internal object ExperienceMethod {
                         inRange("distancePct", 1..100) && inRange("durationMs", 50..5000)
                 }
             }
-            if (!valid) return "请核对步骤格式。动态参数用变量，滑动用方向和相对距离，勿保存隐私数据。"
+            if (!valid) return when {
+                target == "screen_type" -> "$at 的输入示例：{\"tool\":\"screen_type\",\"args\":{\"node\":\"input\",\"text\":\"\$query\"}}。唯一输入栏可省略 node。"
+                target == "screen_swipe" || verb == "swipe" -> "$at 用相对滑动，如 {\"swipe\":\"up\",\"distancePct\":50,\"durationMs\":300}。"
+                else -> "$at 请核对 $verb 格式。动态参数用 \$变量，勿保存隐私数据。"
+            }
         }
         return null
     }

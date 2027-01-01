@@ -36,6 +36,15 @@ class AppExperience internal constructor(
 
     internal fun editors(pkg: String, layout: String) = notes.editors(pkg, layout)
 
+    internal fun hasEditor(pkg: String) = notes.all.value.any { it.pkg == pkg && it.editor != null && it.enabled && it.approved }
+
+    internal fun savedEditor(pkg: String, layout: String, ime: String?, matches: (AppNotes.EditorSpot) -> Boolean): AppNotes.Note? {
+        val candidates = editors(pkg, layout).filter { it.editor?.let(matches) == true }
+        val first = candidates.firstOrNull()?.editor ?: return null
+        if (!candidates.all { first.sameField(it.editor!!) }) return null
+        return candidates.firstOrNull { it.editor?.ime == ime } ?: candidates.maxByOrNull { it.lastConfirmedAt }
+    }
+
     private val reflections = LinkedHashMap<String, RouteTracker.End>()
 
     fun newTurn(sessionId: String, prompt: String) {

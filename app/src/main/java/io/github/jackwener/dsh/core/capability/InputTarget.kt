@@ -12,6 +12,11 @@ internal sealed interface InputTarget {
     data object WindowChanged : InputTarget
 }
 
+internal val AccessibilityNodeInfo.canWriteText: Boolean
+    get() = isEditable || actionList.any {
+        it.id == AccessibilityNodeInfo.ACTION_SET_TEXT || it.id == AccessibilityNodeInfo.ACTION_PASTE
+    }
+
 private fun AccessibilityNodeInfo.bounds() = Rect().also(::getBoundsInScreen)
 internal fun ScreenSnapshot.inputTarget(ownPackage: String, native: AccessibilityNodeInfo? = null,
                                        ocr: Point? = null): InputTarget {
@@ -24,7 +29,7 @@ internal fun ScreenSnapshot.inputTarget(ownPackage: String, native: Accessibilit
         ocr != null -> n.bounds().contains(ocr.x, ocr.y)
         else -> true
     }
-    val editors = usable.filter { it.isEditable }
+    val editors = usable.filter { it.canWriteText }
     if (editors.isNotEmpty()) {
         val candidates = if (native != null || ocr != null) editors.filter(::matchesTarget)
             else editors.filter { it.isFocused }.ifEmpty { editors }

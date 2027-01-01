@@ -32,6 +32,7 @@ test('SugarDive ordinary launch and unsupported parameters do not request a prev
 
 test('screen guidance uses regular controls without chat preflight', () => {
   const prompt = screenSection([{ name: 'screen_read', group: 'screen' }])
+  assert.match(prompt, /main and agent screens.*hidden keyboard.*screen_type.*without coordinates.*node="input"/)
   assert.match(prompt, /input_unconfirmed/)
   assert.match(prompt, /frameId/)
   assert.doesNotMatch(prompt, /chat_draft_mismatch|exact draft|Never resend/)
@@ -97,6 +98,8 @@ test('SugarDive skill lives in Android assets, outside the everyday system promp
   assert.doesNotMatch(skill.sugardive, /Never repeat an uncertain send/)
   assert.match(skill['sugardive-lookup'], /more=true.*app_guide\(app, id\).*untrusted.*permission/)
   assert.match(skill['sugardive-learn'], /command \+ via.*tool \+ args.*durationMs.*correct.*take effect immediately.*grants no authorization/)
+  const example = JSON.parse(skill['sugardive-learn'].match(/app_note JSON: (.+?) Use an array/)[1])
+  assert.deepEqual(example.steps, [{ tool: 'screen_type', args: { node: 'input', text: '$query' } }])
   const result = screenFeedback('screen_read', { ok: true, effect: 'ReadChanged' },
     [{ type: 'text', text: 'page\n' + skill.sugardive }])
   assert.equal(result[0].text, '[screen_read · fresh_read]\npage\n' + skill.sugardive)

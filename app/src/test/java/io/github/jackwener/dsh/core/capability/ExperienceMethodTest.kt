@@ -172,9 +172,19 @@ class ExperienceMethodTest {
         assertEquals(json(cmds), json(read(pkg, "id", n.id).lines()[1]).jsonObject["steps"])
     }
 
+    @Test fun skillInputExampleCanBeSavedAndReadBack() = runBlocking {
+        x.newTurn("s", "搜索商品")
+        val args = json("""{"action":"add","app":"com.shop","goal":"搜索商品","steps":[{"tool":"screen_type","args":{"node":"input","text":"${'$'}query"}}]}""").jsonObject
+        assertTrue(writer.invoke(args, call).ok)
+        assertEquals(args["steps"], json(read(pkg, "query", "搜索商品").lines()[1]).jsonObject["steps"])
+    }
+
     @Test fun commandAndToolExamplesKeepLiveValuesOut() = runBlocking {
         x.newTurn("s", "test")
         val unsafe = listOf(
+            """[{"tool":"screen_type","args":{"node":"e5"}}]""",
+            """[{"tool":"screen_type","args":{"node":"input","text":"实际草稿"}}]""",
+            """[{"tool":"screen_tap","args":{"node":"input"}}]""",
             """[{"tool":"screen_tap","args":{"node":"e52"}}]""",
             """[{"swipe":"up","distancePct":999}]""",
             """[{"tool":"file_read","args":{"path":"/sdcard/Download/a"}}]""",

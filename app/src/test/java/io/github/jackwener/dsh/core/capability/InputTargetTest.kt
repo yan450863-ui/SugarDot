@@ -105,7 +105,7 @@ class InputTargetTest {
         assertTrue((page(a).inputTarget(app.packageName) as InputTarget.Editor).node.isPassword)
     }
 
-    private fun withEditor(displayId: Int = 7, check: suspend (TextInput, DshAccessibilityService, AccessibilityNodeInfo) -> Unit) = runBlocking {
+    private fun withEditor(displayId: Int = 7, expectedClipChanges: Int = 0, check: suspend (TextInput, DshAccessibilityService, AccessibilityNodeInfo) -> Unit) = runBlocking {
         val service = DshAccessibilityService()
         ReflectionHelpers.setField(service, "mBase", app)
         val editor = node()
@@ -138,7 +138,7 @@ class InputTargetTest {
         ReflectionHelpers.setStaticField(DshAccessibilityService::class.java, "instance", service)
         try {
             check(input, service, editor)
-            assertEquals(0, clipChanges)
+            assertEquals(expectedClipChanges, clipChanges)
             assertEquals("前台", clipboard.primaryClip!!.getItemAt(0).text.toString())
         } finally {
             ReflectionHelpers.setStaticField(DshAccessibilityService::class.java, "instance", null)
@@ -177,14 +177,83 @@ class InputTargetTest {
         assertNull(ime.write(service, owner, "123", false, "旧") { true })
     }
 
-    @Test fun focusChangeCannotReusePreviousFieldConnection() = withEditor { input, service, editor ->
-        bind(service, { "" }) { fail("Previous field must never receive the new draft") }
-        shadowOf(editor).setOnPerformActionListener { action, _ ->
-            if (action == AccessibilityNodeInfo.ACTION_FOCUS) editor.isFocused = true
-            action == AccessibilityNodeInfo.ACTION_FOCUS
+    @Test fun actionOnlyNodesAreDiscoveredAndWrittenWithoutFocusOnBothScreens() {
+        for (display in listOf(0, 7)) withEditor(display) { input, service, editor ->
+            editor.isEditable = false
+            editor.isClickable = false
+            editor.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+            val page = service.snapshot(display)
+            assertTrue(page.elements.single().editable)
+            assertEquals(editor, (page.inputTarget(app.packageName) as InputTarget.Editor).node)
+            shadowOf(editor).setOnPerformActionListener { action, args ->
+                assertEquals(AccessibilityNodeInfo.ACTION_SET_TEXT, action)
+                editor.text = args.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)
+                true
+            }
+            assertEquals("草稿", input.type(service, editor, "草稿", false, display)?.fieldText)
+            assertFalse(editor.isFocused)
         }
-        assertNull(input.type(service, editor, "123", false, 7) { true })
-        assertTrue(editor.isFocused)
+    }
+
+    @Test fun liveImeWorksWithoutFieldFocusAndReusesVerifiedMethodOnBothScreens() {
+        for (display in listOf(0, 7)) withEditor(display) { input, service, editor ->
+            val window = service.windowsOnAllDisplays.get(display).single()
+            shadowOf(window).setFocused(false)
+            shadowOf(service).setWindowsOnDisplay(display, listOf(window))
+            shadowOf(editor).setOnPerformActionListener { action, _ ->
+                assertEquals(AccessibilityNodeInfo.ACTION_SET_TEXT, action)
+                false
+            }
+            var writes = 0
+            val ime = BackgroundIme(owner.copy(display = display), info, "a11y_ime", { true }, {
+                val value = editor.text.toString()
+                SurroundingText(value, value.length, value.length, 0)
+            }, { _, _ -> fail() }, { writes++; editor.text = editor.text.toString() + it })
+            ReflectionHelpers.setField(service, "backgroundIme", ime)
+            assertEquals("第一", input.type(service, editor, "第一", false, display) { true }?.fieldText)
+            assertEquals("第一行", input.type(service, editor, "行", true, display, preferred = "a11y_ime") { true }?.fieldText)
+            assertEquals(listOf(AccessibilityNodeInfo.ACTION_SET_TEXT), shadowOf(editor).performedActions)
+            assertEquals(2, writes)
+            assertFalse(editor.isFocused)
+        }
+    }
+
+    @Test fun savedPasteUsesNodeDirectlyAndRestoresClipboard() = withEditor(0, expectedClipChanges = 2) { input, service, editor ->
+        editor.isEditable = false
+        editor.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE)
+        shadowOf(editor).setOnPerformActionListener { action, _ ->
+            assertEquals(AccessibilityNodeInfo.ACTION_PASTE, action)
+            editor.text = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text
+            true
+        }
+        assertEquals("直接粘贴", input.type(service, editor, "直接粘贴", false, preferred = "paste")?.fieldText)
+        assertFalse(editor.isFocused)
+    }
+
+    @Test fun savedKeysBypassRejectedNodeOnAgentDisplay() = withEditor { input, service, editor ->
+        val result = input.type(service, editor, "abc", false, 7, keys = { editor.text = "abc"; true },
+            preferred = "display_keys") { true }
+        assertEquals("abc", result?.fieldText)
+        assertTrue(shadowOf(editor).performedActions.isEmpty())
+    }
+
+    @Test fun hiddenEditorOnEitherScreenUsesLiveChannelOnce() {
+        for (display in listOf(0, 7)) withEditor(display) { _, service, editor ->
+            editor.isEditable = false
+            val target = owner.copy(display = display)
+            var draft = ""
+            var writes = 0
+            val ime = BackgroundIme(target, info, "a11y_ime", { true }, {
+                SurroundingText(draft, draft.length, draft.length, 0)
+            }, { _, _ -> fail() }, { writes++; draft = it })
+            ReflectionHelpers.setField(service, "backgroundIme", ime)
+            assertSame(ime, BackgroundIme.connected(service, target, "dsh_ime"))
+            assertNull(BackgroundIme.connected(service, target.copy(window = 1)))
+            val current = requireNotNull(BackgroundIme.connected(service, target, "a11y_ime"))
+            assertEquals("搜索", current.write(service, target, "搜索", false) { true }?.fieldText)
+            assertEquals(1, writes)
+            assertTrue(shadowOf(editor).performedActions.isEmpty())
+        }
     }
 
     @Test fun noNodeReplacementAndAppendAreReadBackOnce() = withEditor { _, service, editor ->
@@ -233,8 +302,8 @@ class InputTargetTest {
         }
     }
 
-    @Test fun keysRequireUniqueFocusedEmptyEditorAndPlainText() = withEditor { input, service, editor ->
-        editor.isFocused = true
+    @Test fun keysRequireUniqueEmptyEditorAndPlainText() = withEditor { input, service, editor ->
+        editor.isFocused = false
         editor.text = ""
         shadowOf(editor).setOnPerformActionListener { _, _ -> false }
         var writes = 0

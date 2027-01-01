@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
 internal class BackgroundIme(
     val owner: Owner,
     private val info: EditorInfo,
-    private val method: String,
+    val method: String,
     private val active: () -> Boolean,
     private val read: (Int) -> SurroundingText?,
     private val select: (Int, Int) -> Unit,
@@ -26,7 +26,7 @@ internal class BackgroundIme(
 ) {
     data class Owner(val display: Int, val window: Int, val pkg: String)
 
-    fun matches(svc: DshAccessibilityService, target: Owner) = owner == target && active() && current(svc) === this &&
+    fun matches(svc: DshAccessibilityService, target: Owner) = owner == target && active() && current(svc, method) === this &&
         DshAccessibilityService.instance === svc && owner(svc, info) == target
 
     private fun draft(): SurroundingText? = read(8192)?.takeIf {
@@ -69,11 +69,18 @@ internal class BackgroundIme(
         fun sensitive(label: CharSequence?) = label != null &&
             (ScreenDecision.takeover(label.toString()) in listOf("login", "payment") || sensitiveField.containsMatchIn(label))
 
-        fun current(svc: DshAccessibilityService): BackgroundIme? =
-            DshInputMethodService.instance?.backgroundIme ?: svc.backgroundIme
+        fun current(svc: DshAccessibilityService, preferred: String? = null): BackgroundIme? {
+            val keyboard = DshInputMethodService.instance?.backgroundIme
+            val accessibility = svc.backgroundIme
+            return if (accessibility != null && preferred == accessibility.method &&
+                (keyboard == null || keyboard.owner == accessibility.owner)) accessibility else keyboard ?: accessibility
+        }
+
+        fun connected(svc: DshAccessibilityService, owner: Owner, preferred: String? = null) =
+            current(svc, preferred)?.takeIf { it.matches(svc, owner) }
 
         // EditorInfo has no display ID. At connection start and again before use, resolve its
-        // package to a single focused app window across displays. A hidden keyboard is OK.
+        // package to a single app window across displays. A hidden keyboard is OK.
         fun owner(svc: DshAccessibilityService, info: EditorInfo): Owner? {
             val pkg = info.packageName?.takeIf { it.isNotBlank() } ?: return null
             if (KeychainWindow.active || pkg == svc.packageName || pkg == "com.android.systemui" ||
@@ -92,7 +99,7 @@ internal class BackgroundIme(
                     if (app == null && w.isFocused) return null
                     if (display == Display.DEFAULT_DISPLAY && app != null) mainKnown = true
                     if (app != pkg) continue
-                    if (!w.isFocused || match != null) return null
+                    if (match != null) return null
                     match = Owner(display, w.id, pkg)
                 }
             }

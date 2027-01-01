@@ -113,8 +113,9 @@ internal class AppNoteTool(
                 return@withContext ToolResult.error("not_authorized", "Calibration requires an active conversation with learning enabled.")
             return@withContext host?.update(args) ?: HostProfiles.unavailable()
         }
-        if (args.any { (key, value) -> if (key == "steps") value !is JsonArray
-            else (value as? JsonPrimitive)?.isString != true }) return@withContext invalid()
+        if ("steps" in args && args["steps"] !is JsonArray)
+            return@withContext ToolResult.error("invalid_args", "steps 需要对象数组，如 [{\"tap\":\"我的\"}]。")
+        if (args.any { (key, value) -> key != "steps" && (value as? JsonPrimitive)?.isString != true }) return@withContext invalid()
         val action = args.str("action") ?: return@withContext invalid()
         val app = args.str("app") ?: return@withContext invalid()
         val pkg = if (app == "sugardot") ownPackage ?: return@withContext invalid() else app

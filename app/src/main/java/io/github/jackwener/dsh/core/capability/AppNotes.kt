@@ -33,7 +33,13 @@ class AppNotes internal constructor(
     @Serializable enum class Kind(val zh: String) { entry("入口"), trap("易错"), fact("事实"), route("路线") }
 
     @Serializable
-    data class EditorSpot(val layout: String, val x: Int, val y: Int, val shape: Long)
+    data class EditorSpot(
+        val layout: String, val x: Int, val y: Int, val shape: Long,
+        val ime: String? = null, val method: String? = null,
+    ) {
+        fun sameField(other: EditorSpot) = layout == other.layout && shape == other.shape &&
+            kotlin.math.abs(x - other.x) <= 48 && kotlin.math.abs(y - other.y) <= 24
+    }
 
     @Serializable
     data class Note(
@@ -130,9 +136,8 @@ class AppNotes internal constructor(
 
     internal fun learnEditor(pkg: String, spot: EditorSpot, revision: Long) = synchronized(lock) {
         if (revision != userRevision) return@synchronized
-        val old = state.value.firstOrNull {
-            it.pkg == pkg && it.editor?.layout == spot.layout && it.editor.shape == spot.shape
-        }
+        val fields = state.value.filter { it.pkg == pkg && it.editor?.sameField(spot) == true }
+        val old = fields.firstOrNull { it.editor?.ime == spot.ime } ?: fields.firstOrNull { it.editor?.ime == null }
         val display = if (spot.layout.startsWith("agent:")) "副屏" else "主屏"
         val title = "${display}输入框 · ${spot.x}, ${spot.y}"
         if (old == null) {
