@@ -27,7 +27,7 @@ import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
+import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,8 +48,8 @@ internal fun SystemPresetSettings() {
     val kinds = listOf("project" to R.string.settings_preset_projects,
         "temporary" to R.string.temporary_chat_title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ChoiceStrip(kinds.map { stringResource(it.second) }, selected,
-            Modifier.align(Alignment.CenterHorizontally), compact = true, framed = true) { selected = it }
+        Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it },
+            Modifier.align(Alignment.CenterHorizontally), compact = true)
         kinds.forEachIndexed { index, (kind, title) ->
             key(kind) { PresetEditor(kind, stringResource(title), selected == index) }
         }

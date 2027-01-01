@@ -23,7 +23,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -90,7 +89,7 @@ internal fun ChoiceStrip(
     compact: Boolean = false, enabled: (Int) -> Boolean = { true },
     badge: (Int) -> String? = { null }, weights: List<Float>? = null,
     icon: (@Composable (Int, Color) -> Unit)? = null, motion: Boolean = true,
-    artwork: ChoiceArtwork? = null, framed: Boolean = false,
+    artwork: ChoiceArtwork? = null,
     showLabels: Boolean = icon == null && artwork != ChoiceArtwork.DayNight, role: Role = if (tabs) Role.Tab else Role.RadioButton,
     onSelect: (Int) -> Unit,
 ) {
@@ -155,13 +154,13 @@ internal fun ChoiceStrip(
     fraction += extra - squeeze
     start += squeeze / 2f
     val shape = Radius.lg
-    val track = if (c.isDark) Color(0xFF111925) else Color(0xFFEDF1F6)
+    val track = if (c.isDark) Color(0xFF111925) else Color(0xFFDFE6F0)
     val face = if (c.isDark) Color(0xFF344156) else Color.White
     val interact = labels.indices.any(enabled)
     var replay by remember { mutableIntStateOf(0) }
-    val strip = if (framed && longest > 0) {
+    val strip = if (compact && artwork == null && longest > 0) {
         val labelWidth = with(density) { longest.toDp() }
-        modifier.width((labelWidth + 36.dp) * count + pad * 2)
+        modifier.widthIn(max = (labelWidth + 36.dp) * count + pad * 2)
     } else modifier
     Row(strip.height(IntrinsicSize.Min).graphicsLayer { alpha = if (interact) 1f else .58f }
         .selectableGroup().onSizeChanged { pixels = it.width }
@@ -169,7 +168,7 @@ internal fun ChoiceStrip(
         .drawWithCache {
             val inset = pad.toPx()
             val bar = 3.dp.toPx()
-            val top = if (artwork == null && !framed) 6.dp.toPx() else inset
+            val top = if (artwork == null) 6.dp.toPx() else inset
             val area = size.width - 2 * inset
             val cell = area * fraction
             val x = inset + choiceLeft(start, fraction, layoutDirection) * area
@@ -183,7 +182,6 @@ internal fun ChoiceStrip(
                     val bounds = Size(size.width, size.height - 2 * top)
                     val radius = CornerRadius(15.dp.toPx())
                     drawRoundRect(track, Offset(0f, top), bounds, radius)
-                    if (framed) drawRoundRect(c.borderL2, Offset(0f, top), bounds, radius, style = Stroke(1.dp.toPx()))
                     if (valid) {
                         val box = Size(cell, size.height-2*(top+inset))
                         val corner = CornerRadius(12.dp.toPx())
