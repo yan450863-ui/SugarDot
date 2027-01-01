@@ -1089,8 +1089,26 @@ function probeResults(){
 }
 function iconEditor(){
  const choices=[['openai','OpenAI'],['deepseek-color','DeepSeek'],['qwen-color','通义千问'],['claude-color','Claude'],['gemini-color','Gemini'],['grok','Grok'],['kimi','Kimi'],['doubao-color','豆包'],['zhipu-color','智谱'],['magpie','Magpie']];
- const html='<div class="iconChoices">'+choices.map(([key,name])=>'<button type="button" data-act="iconpick:'+key+'" aria-label="选择'+name+'">'+(logos[key]||icon('db'))+'</button>').join('')+'</div><label class="field">图片地址<input name="iconUrl" type="url" placeholder="https://"></label><label class="field">上传图片<input name="iconFile" type="file" accept="image/*"></label>';
- popup('修改图标',html,'保存',data=>{const url=data.get('iconUrl').trim();if(!url)return false;p.customIcon=url;render();toast('图标已更新')});
+ const html='<div class="iconChoices">'+choices.map(([key,name])=>'<button type="button" data-act="iconpick:'+key+'" aria-label="选择'+name+'">'+(logos[key]||icon('db'))+'</button>').join('')+'</div><label class="field">网站图标地址<input name="iconUrl" inputmode="url" placeholder="https://example.com/favicon.ico"></label><label class="field">上传图片<input name="iconFile" type="file" accept="image/*"></label>';
+ popup('修改图标',html,'保存',data=>{
+  const raw=data.get('iconUrl').trim();
+  let url;
+  try{url=new URL(raw.includes('://')?raw:'https://'+raw)}catch{return invalid('请输入网站图标地址')}
+  if(!['https:','http:'].includes(url.protocol))return invalid('请输入网站图标地址');
+  if(url.pathname==='/'&&!url.search)url=new URL('/favicon.ico',url);
+  const img=new Image();
+  const current=()=>dialog.open&&input.isConnected&&input.value.trim()===raw;
+  img.onload=()=>{
+   if(!current())return;
+   p.customIcon=url.href;dialog.close();render();toast('图标已更新');
+  };
+  img.onerror=()=>{if(current())invalid('未找到网站图标')};
+  img.src=url.href;
+  return false;
+ });
+ const input=dialog.querySelector('[name=iconUrl]');
+ if(/^https?:\/\//i.test(p.customIcon))input.value=p.customIcon;
+ function invalid(message){input.setCustomValidity(message);input.reportValidity();input.setCustomValidity('');return false}
  const file=dialog.querySelector('[name=iconFile]');
  file.onchange=()=>{const f=file.files[0];if(!f)return;const reader=new FileReader();reader.onload=()=>{p.customIcon=reader.result;dialog.close();render();toast('图标已更新')};reader.readAsDataURL(f)};
 }
@@ -1171,7 +1189,7 @@ document.addEventListener('click',e=>{
  case 'cap':floating(b,esc(b.ariaLabel),true);break;
  case 'iconMenu':floating(b,btn('iconEdit','更换','edit','item')+btn('iconRefresh','刷新','refresh','item'));break;
  case 'iconEdit':iconEditor();break;
- case 'iconRefresh':delete p.customIcon;render();toast('图标已刷新');break;
+ case 'iconRefresh':if(!/^https?:\/\//i.test(p.customIcon))delete p.customIcon;render();toast('图标已刷新');break;
  case 'accountLogin':accountLogin(b);break;
  case 'switchAccount':if(i)setAccounts([p.users[i],...p.users.filter((_,j)=>j!==i)],'已切换账号');break;
  case 'logout':ask('退出当前账号',p.users[0],'退出',()=>setAccounts(p.users.slice(1),'已退出'),'取消',true);break;
