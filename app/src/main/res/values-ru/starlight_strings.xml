@@ -1,10 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="starlight_hello">Привет, я SugarDot</string>
-    <string name="starlight_good_morning">Доброе утро, я SugarDot</string>
-    <string name="starlight_good_afternoon">Добрый день, я SugarDot</string>
-    <string name="starlight_good_evening">Добрый вечер, я SugarDot</string>
-    <string name="starlight_prompt">Чем займёмся сегодня?</string>
+    <string-array name="starlight_morning">
+        <item>Доброе утро</item>
+        <item>С добрым утром!</item>
+        <item>Привет!</item>
+    </string-array>
+    <string-array name="starlight_noon">
+        <item>Добрый день</item>
+        <item>Хорошего дня!</item>
+        <item>Здравствуйте!</item>
+    </string-array>
+    <string-array name="starlight_afternoon">
+        <item>Добрый день</item>
+        <item>Привет!</item>
+        <item>Как ваш день?</item>
+    </string-array>
+    <string-array name="starlight_evening">
+        <item>Добрый вечер</item>
+        <item>Доброго вечера!</item>
+        <item>Как ваш вечер?</item>
+    </string-array>
+    <string-array name="starlight_hello">
+        <item>Привет</item>
+        <item>Здравствуйте</item>
+        <item>Приятно видеть вас</item>
+        <item>Как дела?</item>
+    </string-array>
     <string name="starlight_candy">SugarDot</string>
     <string name="starlight_ripple">Пустить волну</string>
 </resources>

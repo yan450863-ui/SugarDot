@@ -3,6 +3,8 @@ package io.github.jackwener.dsh.feature.conversation
 import android.graphics.PathMeasure
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -53,6 +57,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -64,8 +69,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.Hairline
+import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
 import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import io.github.jackwener.dsh.core.designsystem.pressable
@@ -104,14 +112,16 @@ internal fun HomeStarlight(
             }
         }
     }
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 6..11 -> R.string.starlight_good_morning
-            in 12..17 -> R.string.starlight_good_afternoon
-            in 18..23 -> R.string.starlight_good_evening
-            else -> R.string.starlight_hello
-        }
+    val hour = rememberSaveable { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val greetingPool = when (hour) {
+        in 6..10 -> R.array.starlight_morning
+        in 11..13 -> R.array.starlight_noon
+        in 14..17 -> R.array.starlight_afternoon
+        in 18..23 -> R.array.starlight_evening
+        else -> R.array.starlight_hello
     }
+    val greetings = stringArrayResource(greetingPool)
+    val greeting = rememberSaveable(greetingPool) { greetings.indices.random() }
     val colors = Dsh.colors
     val pixelsPerDp = LocalDensity.current.density
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
@@ -167,17 +177,31 @@ internal fun HomeStarlight(
                         })
             }
             Spacer(Modifier.weight(if (compact) .58f else .49f))
-            Text(stringResource(greeting), style = if (compact) DshType.xl24 else DshType.display30,
+            Text(greetings[greeting], style = if (compact) DshType.xl24 else DshType.display30,
                 color = colors.labelPrimary, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!compact) Text(stringResource(R.string.starlight_prompt), Modifier.padding(top = 6.dp),
-                style = DshType.s14, color = colors.labelSecondary, textAlign = TextAlign.Center)
+            recent?.let { session ->
+                val mark = when (recentStatus) {
+                    RowStatus.Running -> SugarCandy.Tool
+                    RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
+                    RowStatus.Idle -> SugarCandy.Done
+                }
+                val label = stringResource(when (recentStatus) {
+                    RowStatus.Running -> R.string.reply_process_running
+                    RowStatus.Approval, RowStatus.Question -> R.string.sugar_activity_attention
+                    RowStatus.Idle -> R.string.sugar_home_continue
+                })
+                QuickStartRow("$label · ${session.title}", mark, resume = true,
+                    modifier = Modifier.padding(top = if (compact) 6.dp else 14.dp).widthIn(max = 360.dp)) {
+                    onOpen(session.id)
+                }
+            }
             TextButton(onClick = { quickStart = true }) {
                 Text(stringResource(R.string.sugar_home_quick), color = colors.labelSecondary)
             }
             Spacer(Modifier.weight(if (compact) .04f else .12f))
         }
     }
-    if (quickStart) StarlightQuickStart(recent, recentStatus, onDismiss = { quickStart = false }, onOpen, onQuickStart)
+    if (quickStart) StarlightQuickStart(onDismiss = { quickStart = false }, onQuickStart)
 }
 
 private class StarlightLayout {
@@ -192,10 +216,7 @@ private class StarlightLayout {
 }
 
 @Composable
-private fun StarlightQuickStart(
-    recent: SessionEntity?, recentStatus: RowStatus, onDismiss: () -> Unit,
-    onOpen: (String) -> Unit, onQuickStart: (String) -> Unit,
-) {
+private fun StarlightQuickStart(onDismiss: () -> Unit, onQuickStart: (String) -> Unit) {
     val entries = remember {
         listOf(
             Triple(R.string.sugar_quick_files, R.string.sugar_quick_files_prompt, SugarCandy.File),
@@ -205,22 +226,6 @@ private fun StarlightQuickStart(
         )
     }
     DDialog(onDismiss, stringResource(R.string.sugar_home_quick), buttons = {}) {
-        recent?.let { session ->
-            val mark = when (recentStatus) {
-                RowStatus.Running -> SugarCandy.Tool
-                RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
-                RowStatus.Idle -> SugarCandy.Done
-            }
-            val status = when (recentStatus) {
-                RowStatus.Running -> stringResource(R.string.reply_process_running)
-                RowStatus.Approval, RowStatus.Question -> stringResource(R.string.waiting_approval)
-                RowStatus.Idle -> null
-            }
-            QuickStartRow(listOfNotNull(session.title, status).joinToString(" · "), mark) {
-                onDismiss()
-                onOpen(session.id)
-            }
-        }
         entries.forEach { (title, prompt, mark) ->
             val text = stringResource(prompt)
             QuickStartRow(stringResource(title), mark) {
@@ -232,11 +237,19 @@ private fun StarlightQuickStart(
 }
 
 @Composable
-private fun QuickStartRow(title: String, mark: SugarCandy, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().pressable(onClick, onClickLabel = title).heightIn(min = 48.dp).padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun QuickStartRow(
+    title: String, mark: SugarCandy, modifier: Modifier = Modifier, resume: Boolean = false, onClick: () -> Unit,
+) {
+    val colors = Dsh.colors
+    val surface = if (resume) modifier.background(colors.bgLayer1, Radius.lg).border(Hairline, colors.borderL1, Radius.lg)
+        else modifier.fillMaxWidth()
+    Row(surface.pressable(onClick, shape = if (resume) Radius.lg else Radius.md, onClickLabel = title)
+        .heightIn(min = 48.dp).padding(horizontal = if (resume) 14.dp else 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SugarCandyMark(mark, 18.dp)
-        Text(title, style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f, fill = false), style = DshType.s14m, color = colors.labelPrimary,
+            maxLines = if (resume) 1 else 2, overflow = TextOverflow.Ellipsis)
+        if (resume) DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary)
     }
 }
 
