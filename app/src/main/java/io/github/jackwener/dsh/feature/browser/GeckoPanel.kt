@@ -1,21 +1,20 @@
 package io.github.jackwener.dsh.feature.browser
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.view.SurfaceControlViewHost.SurfacePackage
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LifecycleStartEffect
 import cn.jian.ecosystem.browser.IBrowserBridge
 import io.github.jackwener.dsh.core.browser.BrowserFailure
 import io.github.jackwener.dsh.core.browser.BrowserPageState
@@ -145,38 +144,64 @@ internal class GeckoPanel(private val client: JianBrowserClient, private val pre
 @RequiresApi(30)
 @Composable
 internal fun GeckoSurface(panel: GeckoPanel) {
-    // A stopped window may skip recomposition until after the next start.
-    var host by remember(panel) { mutableStateOf<Any?>(null) }
-    LifecycleStartEffect(panel) {
-        host = Any()
-        onStopOrDispose {
-            host = null
-            panel.display(null)
-        }
-    }
-    val current = host ?: return
-    key(current) { GeckoHost(panel) { host === current } }
+    AndroidView(modifier = Modifier.fillMaxSize(), factory = { GeckoHost(it, panel) })
 }
 
+/** Keep the dialog host mounted even when its Compose lifecycle is stopped. */
 @RequiresApi(30)
-@Composable
-private fun GeckoHost(panel: GeckoPanel, active: () -> Boolean) {
-    AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
-        SurfaceView(context).apply {
-            setZOrderOnTop(panel.page.manualControl)
-            if (!panel.page.manualControl) {
-                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                setOnTouchListener { _, _ -> true }
+private class GeckoHost(context: Context, private val panel: GeckoPanel) : FrameLayout(context) {
+    private var child: SurfaceView? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (windowVisibility == VISIBLE) showSurface()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) showSurface() else hideSurface()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus && child?.holder?.surface?.isValid != true) post {
+            if (hasWindowFocus() && windowVisibility == VISIBLE && child?.holder?.surface?.isValid != true) {
+                hideSurface()
+                showSurface()
             }
-            holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) = Unit
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                    if (active()) panel.display(this@apply)
-                }
-                override fun surfaceDestroyed(holder: SurfaceHolder) {
-                    if (active()) panel.display(null)
-                }
-            })
         }
-    })
+    }
+
+    override fun onDetachedFromWindow() {
+        hideSurface()
+        super.onDetachedFromWindow()
+    }
+
+    private fun hideSurface() {
+        val view = child ?: return
+        child = null
+        panel.display(null)
+        removeView(view)
+    }
+
+    private fun showSurface() {
+        if (child != null || !isAttachedToWindow) return
+        val view = SurfaceView(context)
+        child = view
+        view.setZOrderOnTop(panel.page.manualControl)
+        if (!panel.page.manualControl) {
+            view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            view.setOnTouchListener { _, _ -> true }
+        }
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                if (child === view) panel.display(view)
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                if (child === view) panel.display(null)
+            }
+        })
+        addView(view, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    }
 }
