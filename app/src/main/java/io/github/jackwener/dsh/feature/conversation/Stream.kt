@@ -5,6 +5,8 @@ import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -133,6 +135,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+// Change the measured height so the following rows move with the drawer.
+private fun Modifier.disclose(progress: State<Float>) = clipToBounds().layout { measurable, constraints ->
+    val child = measurable.measure(constraints)
+    val fraction = progress.value
+    val height = (child.height * fraction).roundToInt()
+    layout(child.width, height) {
+        child.placeRelativeWithLayer(0, height - child.height) { alpha = fraction }
+    }
+}
 
 @Composable
 private fun rememberToolBatch(rows: List<ConversationRow>, motion: Boolean): Pair<Set<String>, State<Float>> {
@@ -213,16 +226,38 @@ internal fun ChatStream(
         }
     }
     val lastTurn = conv.turns.lastOrNull()
-    val activeKey = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let(::processExpansionKey)
-    LaunchedEffect(activeKey) {
-        if (activeKey != null && activeKey !in expanded) expanded[activeKey] = true
-    }
     val motion = rememberHomeMotion()
+    var clicked by remember(live.sessionId) { mutableStateOf<String?>(null) }
     val savedExpansion = expanded.toMap()
+    // Keep the children mounted while a manual close is in progress.
+    val manual = clicked
+    val mounted = if (manual != null) savedExpansion + (manual to true) else savedExpansion
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
-    val projected = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
-    val (joining, progress) = key(live.sessionId, lastTurn?.key) { rememberToolBatch(projected, motion && follow) }
-    val rows = remember(projected, joining) { projected.stageToolBatch(joining) }
+    val projected = remember(conv.turns, mounted, rowCache) { rowCache.project(conv, mounted) }
+    val header = projected.lastOrNull { it is ConversationRow.Header && it.turn === lastTurn } as? ConversationRow.Header
+    val drawer = manual ?: header?.expansionKey
+    val open = if (manual != null) savedExpansion[manual] == true else header?.hasProcess != true || header.expanded
+    val state = remember(live.sessionId, drawer, manual, motion) { MutableTransitionState(if (manual == null) open else !open) }
+    state.targetState = open
+    val transition = rememberTransition(state, label = "process")
+    val reveal = transition.animateFloat(transitionSpec = {
+        tween(280, delayMillis = if (manual == null && !open) 140 else 0)
+    }, label = "height") { if (it) 1f else 0f }
+    val moving = motion && !state.isIdle
+    LaunchedEffect(manual, moving) { if (!moving) clicked = null }
+    // A short-lived preview may become commentary. Hold the body until the drawer closes.
+    val staged = if (moving && manual == null && !open && header != null) remember(header.process, savedExpansion, drawer) {
+        buildList {
+            addAll(projected.subList(0, projected.indexOf(header)))
+            appendProcessRows(header.turn, header.process, false, mounted + (header.expansionKey to true), localStream = true)
+        }
+    } else projected
+    val (joining, progress) = key(live.sessionId, lastTurn?.key) { rememberToolBatch(staged, motion && follow) }
+    val rows = remember(staged, joining) { staged.stageToolBatch(joining) }
+    val animating = moving || manual != null
+    val children = remember(rows, animating, drawer) {
+        if (animating && drawer != null) rows.disclosureRows(drawer) else emptySet()
+    }
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
     val restoreKey = remember(listState, following) { anchorKey.takeUnless { follow } }
@@ -377,8 +412,11 @@ internal fun ChatStream(
             items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
                 val turn = row.turn
                 val rowActions = actions?.let { TurnActions(it, conv.turns, turn, turnActions != null) }
-                // While following, the list itself moves the rows together.
-                val movement = if (motion) Modifier.animateItem(tween(145), if (follow) null else tween(210), tween(145)) else Modifier
+                val movement = when {
+                    row.key in children -> Modifier.disclose(reveal)
+                    motion -> Modifier.animateItem(tween(145), null, tween(145))
+                    else -> Modifier
+                }
                 when (row) {
                     is ConversationRow.User -> turn.user?.let { user ->
                         if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
@@ -388,8 +426,16 @@ internal fun ChatStream(
                     is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step, is ConversationRow.ReplyDivider ->
                         Box(movement) {
                             val merging = row is ConversationRow.Step && row.turn === lastTurn && row.block.key in joining
-                            TurnProcessRow(row, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing,
-                                if (merging) progress else null) { name, open -> expanded[name] = open }
+                            val displayed = when {
+                                !open && row is ConversationRow.Header && row.expansionKey == drawer -> row.copy(expanded = false)
+                                !open && row is ConversationRow.Group && row.expansionKey == drawer -> row.copy(expanded = false)
+                                else -> row
+                            }
+                            TurnProcessRow(displayed, live.sessionId, artifacts?.changes(turn.endTime), pauseFollowing,
+                                if (merging) progress else null) { name, show ->
+                                expanded[name] = show
+                                clicked = if (motion) name else null
+                            }
                         }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)

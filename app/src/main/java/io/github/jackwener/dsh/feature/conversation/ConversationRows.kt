@@ -185,8 +185,9 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
 ): Int {
     val running = turn.status == TurnStatus.Running
     val processKey = processExpansionKey(turn)
-    // A later tool can turn the live reply into commentary without a disclosure change.
-    val open = expanded[processKey] ?: ((localStream && running) || (!hasReply && (running || process.any { it is Block.Text })))
+    val open = expanded[processKey] ?: if (hasReply) {
+        running && process.any { it is Block.Tool && it.state == ToolState.Running }
+    } else running || process.any { it is Block.Text }
     val hasHeader = if (turn.status == TurnStatus.Steered) process.isNotEmpty()
         else process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
     if (hasHeader) {
@@ -239,6 +240,29 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
     }
     if (!(localStream && running) && hasReply && process.isNotEmpty()) add(ConversationRow.ReplyDivider(turn))
     return ordinal
+}
+
+// A disclosure owns only the rows before the next sibling or the reply.
+internal fun List<ConversationRow>.disclosureRows(key: String): Set<String> = buildSet {
+    val start = this@disclosureRows.indexOfLast {
+        (it is ConversationRow.Header && it.expansionKey == key) || (it is ConversationRow.Group && it.key == key)
+    }
+    if (start < 0) return@buildSet
+    val owner = this@disclosureRows[start]
+    val tools = (owner as? ConversationRow.Group)?.tools?.mapTo(hashSetOf()) { it.key }
+    for (i in start + 1..this@disclosureRows.lastIndex) {
+        val row = this@disclosureRows[i]
+        if (row.turn !== owner.turn) break
+        val child = when (row) {
+            is ConversationRow.Group -> tools == null || row.key.startsWith("$key/method/")
+            is ConversationRow.Step -> tools == null || row.block.key in tools
+            is ConversationRow.Text -> tools == null && !row.isReply
+            is ConversationRow.ReplyDivider -> tools == null
+            else -> false
+        }
+        if (!child) break
+        add(row.key)
+    }
 }
 
 // Hold the count and subsequent text together. Existing detail rows keep their lazy keys.

@@ -127,7 +127,7 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
             onToggle = { onDisclosure(); open = !open }) {
             b.durationMs?.let { Text(Fmt.shortDuration(it), style = DshType.xxs12, color = ChatPalette.processInk) }
         }
-        ExpandBody(open, animate = false) {
+        ExpandBody(open) {
             Column(Modifier.padding(start = 22.dp, top = 4.dp, bottom = 4.dp)) {
                 if (live) DshMarkdown(b.text, compact = true)
                 else ReasoningTranslation(b.key, b.text, onDisclosure)
@@ -189,7 +189,7 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, gro
                 SugarActivityRow(info.sugarActivity(), title, status, icon = R.drawable.dsw_check_outline, maxLines = 1)
             }
         }
-        ExpandBody(open, animate = false) {
+        ExpandBody(open) {
             Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val timestamp = remember(t.startTime) { Fmt.dateTime(t.startTime).substringAfter(' ') }
                 if (t.isImageView) toolSummary?.let { Text(it, style = DshType.xxs12, color = ChatPalette.processInk) }
@@ -292,7 +292,7 @@ fun CompactionRow(b: Block.Compaction, onDisclosure: () -> Unit = {}) {
         SugarActivityRow(SugarActivity.Context, if (after != null) summary else stringResource(R.string.sugar_activity_context),
             if (after != null) "" else summary, open,
             if (b.summary.isNotBlank()) ({ onDisclosure(); open = !open }) else null)
-        ExpandBody(open, animate = false) { Box(Modifier.padding(start = 22.dp)) { DshMarkdown(b.summary, compact = true) } }
+        ExpandBody(open) { Box(Modifier.padding(start = 22.dp)) { DshMarkdown(b.summary, compact = true) } }
     }
 }
 

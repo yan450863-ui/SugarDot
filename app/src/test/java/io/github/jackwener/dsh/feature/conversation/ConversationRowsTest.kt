@@ -161,7 +161,7 @@ class ConversationRowsTest {
         assertEquals(listOf(failure, active), rows.filterIsInstance<ConversationRow.Step>().filterNot { it.grouped }.map { it.block })
     }
 
-    @Test fun previewKeepsProcessOpenAndHonorsManualFoldingThroughSettlement() {
+    @Test fun firstReplyFoldsTheProcessAndHonorsManualChoiceThroughSettlement() {
         val turn = conversation(true).turns.single().copy(blocks = listOf(Block.Text("note", "进度", false), tool(1)))
         val preview = AssistantReplyPreview("a", 1, 2, publicSummary = "摘要")
         val base = Conversation(listOf(turn))
@@ -172,8 +172,10 @@ class ConversationRowsTest {
         val live = Projector.withAssistantPreview(base, preview.copy(text = "正文"))
         val done = Conversation(listOf(turn.copy(status = TurnStatus.Completed, blocks = turn.blocks +
             Block.Reasoning("summary", "摘要") + Block.Text("final", "正文", false))))
-        assertTrue(header(cache.project(live, emptyMap())).expanded)
         for (conv in listOf(live, done)) {
+            val automatic = cache.project(conv, emptyMap())
+            assertFalse(header(automatic).expanded)
+            assertEquals(listOf("正文"), automatic.filterIsInstance<ConversationRow.Text>().map { it.block.text })
             val folded = cache.project(conv, mapOf(processExpansionKey(turn) to false))
             assertFalse(header(folded).expanded)
             assertEquals(listOf("正文"), folded.filterIsInstance<ConversationRow.Text>().map { it.block.text })
@@ -280,6 +282,10 @@ class ConversationRowsTest {
         assertEquals(2, group.tools.size)
         assertEquals("reason", folded.filterIsInstance<ConversationRow.Step>().single().block.key)
         assertEquals(3, opened.filterIsInstance<ConversationRow.Step>().size)
+        assertEquals(opened.filterIsInstance<ConversationRow.Step>().drop(1).map { it.key }.toSet(),
+            opened.disclosureRows(group.expansionKey))
+        assertEquals(opened.subList(1, opened.indexOf(reply(opened))).map { it.key }.toSet(),
+            opened.disclosureRows(processExpansionKey(conv.turns.single())))
         assertEquals(folded.last().key, opened.last().key)
         assertEquals(reply(folded).key, reply(opened).key)
     }
@@ -370,7 +376,7 @@ class ConversationRowsTest {
             assertEquals(before.key, message.key)
             assertFalse(message.isReply)
             val withAnswer = rows(working + Block.Text("answer", "Done", false), open)
-            assertEquals(listOf("Checking files", "Done"),
+            assertEquals(if (open) listOf("Checking files", "Done") else listOf("Done"),
                 withAnswer.filterIsInstance<ConversationRow.Text>().map { it.block.text })
             assertFalse(withAnswer.any { it is ConversationRow.ReplyDivider })
             assertEquals("Done", reply(withAnswer).block.text)
@@ -429,19 +435,22 @@ class ConversationRowsTest {
         val settled = before.joiningTools()
         val group = before.filterIsInstance<ConversationRow.Group>().single()
         val reply = Block.Text("body", "正文", false, streaming = true)
+        val show = mapOf(processExpansionKey(turn) to true)
+        assertTrue(header(rows(tools.take(3) + tools.last().copy(state = ToolState.Running) + reply)).expanded)
+        assertFalse(header(rows(tools + reply)).expanded)
         for (count in 3..4) {
-            val projected = rows(tools.take(count) + tools.drop(count).map { it.copy(state = ToolState.Running) } + reply)
+            val projected = rows(tools.take(count) + tools.drop(count).map { it.copy(state = ToolState.Running) } + reply, show)
             val staged = projected.stageToolBatch(projected.joiningTools() - settled)
             assertEquals(2, staged.filterIsInstance<ConversationRow.Group>().single().tools.size)
             assertEquals(before.filterIsInstance<ConversationRow.Step>().map { it.key }, staged.filterIsInstance<ConversationRow.Step>().map { it.key })
             assertFalse(staged.any { it is ConversationRow.Text })
         }
-        val after = rows(tools + reply).stageToolBatch(emptySet())
+        val after = rows(tools + reply, show).stageToolBatch(emptySet())
         assertEquals(tools, after.filterIsInstance<ConversationRow.Group>().single().tools)
         assertEquals(reply, after.filterIsInstance<ConversationRow.Text>().single().block)
         assertFalse(after.filterIsInstance<ConversationRow.Group>().single().expanded)
         assertFalse(after.any { it is ConversationRow.Step })
-        val opened = rows(tools + reply, mapOf(group.key to true))
+        val opened = rows(tools + reply, show + (group.key to true))
         assertEquals(tools, opened.filterIsInstance<ConversationRow.Step>().map { it.block })
     }
 
@@ -594,7 +603,10 @@ class ConversationRowsTest {
         assertTrue(header(before).expanded)
         val step = before.filterIsInstance<ConversationRow.Step>().single()
         assertTrue(step.live)
-        val during = rows(thought, Block.Text("answer", "reply", false))
+        val answer = Block.Text("answer", "reply", false)
+        assertFalse(header(rows(thought, answer)).expanded)
+        val during = conversationRows(Conversation(listOf(turn.copy(blocks = listOf(thought, answer)))),
+            mapOf(processExpansionKey(turn) to true))
         assertTrue(header(during).expanded)
         assertFalse(during.any { it is ConversationRow.Outcome })
         assertTrue(during.none { it is ConversationRow.ReplyDivider })
