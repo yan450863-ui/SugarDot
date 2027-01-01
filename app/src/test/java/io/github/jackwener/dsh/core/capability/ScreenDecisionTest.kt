@@ -5,6 +5,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenDecisionTest {
+    @Test fun reviewUsesRealControlAndDraftContent() {
+        assertFalse(ScreenDecision.needsTapReview("设置", null, null))
+        assertTrue(ScreenDecision.needsTapReview(null, "发送", null))
+        assertTrue(ScreenDecision.needsTapReview("图标", null, "pkg:id/btn_send"))
+        assertTrue(ScreenDecision.needsTapReview("允许", null, null))
+        assertTrue(ScreenDecision.needsTapReview("仅在使用该应用时允许", null, null))
+        assertTrue(ScreenDecision.needsTapReview("继续", null, "com.android.permissioncontroller:id/permission_allow_button"))
+        assertTrue(ScreenDecision.needsTapReview("Confirm order", null, null))
+        assertTrue(ScreenDecision.ordinaryText("这是一段普通的草稿。".repeat(20)))
+        assertTrue(ScreenDecision.ordinaryText("今天去公园"))
+        assertFalse(ScreenDecision.ordinaryText("验证码 123456"))
+        assertFalse(ScreenDecision.ordinaryText("提交\n"))
+    }
+
     @Test fun sensitiveActions() {
         assertEquals("payment", ScreenDecision.takeover("立即支付 ¥5"))
         assertEquals("login", ScreenDecision.takeover(null, true))
@@ -133,6 +147,9 @@ class ScreenDecisionTest {
         assertTrue(current())
         assertFalse(current(token = "b"))
         assertFalse(current(now = 21000))
+        assertTrue(map.current("a", 21000, 7, 0, 1220, 2712, page, recheckRegion = true))
+        assertFalse(map.current("a", 21000, 7, 0, 1220, 2712, page, selecting = true, recheckRegion = true))
+        assertFalse(map.current("a", 21000, 7, 0, 1220, 2712, Frame(2, "other", emptyList(), emptyList(), 32), recheckRegion = true))
         assertFalse(current(display = 0))
         assertFalse(current(rotation = 2))
         assertFalse(current(window = 33))

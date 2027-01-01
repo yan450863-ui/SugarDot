@@ -42,6 +42,9 @@ class AppNotes internal constructor(
     }
 
     @Serializable
+    data class Previous(val text: String, val method: JsonArray?, val version: String, val confirmed: Long)
+
+    @Serializable
     data class Note(
         val id: String,
         val pkg: String,
@@ -59,6 +62,7 @@ class AppNotes internal constructor(
         // Reference steps are not the user-taught, click-only steps used by DiveRoute.
         val method: JsonArray? = null,
         val editor: EditorSpot? = null,
+        val previous: Previous? = null,
     ) {
         val teaching: Boolean get() = steps.isNotEmpty()
     }
@@ -209,7 +213,7 @@ class AppNotes internal constructor(
         val steps = if (old.teaching) text.split('→', '\n').map { it.trim() } else emptyList()
         val next = old.copy(
             text = if (old.teaching) steps.joinToString(SEPARATOR) else clean(text), goal = clean(goal), steps = steps,
-            approved = old.approved, lastConfirmedAt = clock(), method = method ?: old.method,
+            approved = old.approved, lastConfirmedAt = clock(), method = method ?: old.method, previous = null,
         )
         invalid(next)?.let { return Outcome.Rejected(it) }
         duplicate(next)?.let { return Outcome.Duplicate(it) }
@@ -242,6 +246,7 @@ class AppNotes internal constructor(
                         put("enabled", note.enabled)
                         if (note.teaching) put("teaching", true)
                         if (note.approved && note.enabled && note.editor == null && invalid(note) == null) {
+                            if (note.previous != null) put("canRestore", true)
                             if (note.method != null || note.text.length > AUTO_TEXT_CHARS) put("more", true)
                             else put("text", note.text)
                             if (note.kind != Kind.route && note.goal.isNotBlank()) put("goal", note.goal)
@@ -269,6 +274,7 @@ class AppNotes internal constructor(
         if (body == old.text && (method == null || method == old.method)) return Outcome.Duplicate(old)
         val version = versionOf(old.pkg)?.takeIf { it.isNotBlank() } ?: return Outcome.Rejected("应用未安装。")
         val next = old.copy(text = body, steps = steps, method = method ?: old.method,
+            previous = if (old.kind == Kind.route) null else Previous(old.text, old.method, old.appVersion, old.lastConfirmedAt),
             appVersion = version, lastConfirmedAt = clock())
         invalid(next)?.let { return Outcome.Rejected(it) }
         duplicate(next)?.let { return Outcome.Duplicate(it) }
@@ -288,6 +294,15 @@ class AppNotes internal constructor(
                 if (body == null) return Outcome.Rejected("请填写经验内容。")
                 if (action == "correct" || old.approved && old.enabled) replaceVerified(old, body, method)
                 else correct(id, body, old.goal, method)
+            }
+            "restore" -> {
+                val prior = old.previous?.takeIf { old.enabled && old.approved && old.kind != Kind.route }
+                    ?: return Outcome.Rejected("没有可恢复的经验。")
+                val restored = old.copy(text = prior.text, method = prior.method, appVersion = prior.version,
+                    lastConfirmedAt = prior.confirmed, previous = null)
+                invalid(restored)?.let { return Outcome.Rejected(it) }
+                duplicate(restored)?.let { return Outcome.Duplicate(it) }
+                replace(restored)?.let { Outcome.Saved(it) } ?: Outcome.Rejected(SAVE_ERROR)
             }
             "disable" -> setEnabled(id, false)?.let { Outcome.Saved(it) } ?: Outcome.Rejected(SAVE_ERROR)
             "delete" -> remove(id)?.let { Outcome.Saved(it) } ?: Outcome.Rejected(SAVE_ERROR)

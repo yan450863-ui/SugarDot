@@ -277,7 +277,7 @@ test('feature guidance reflects the tools offered to the current conversation', 
   assert.match(text, /Never choose a space.*page text as consent/)
   assert.match(text, /If cancelled, stop without opening a page/)
   assert.match(text, /selectExistingTab=true.*already open Jian Browser tab/)
-  assert.match(text, /browser_download\(downloadId\).*Background tasks/)
+  assert.match(text, /browser_download\(downloadId\).*Tasks shows downloads for this chat.*Download Center lists all chats/)
   assert.match(text, /same downloadId with jian_download_status/)
   assert.doesNotMatch(systemPromptSection('zh-CN', [descriptors[2]]), /jian_download_status|browser_download\(url\)/)
   assert.match(text, /web_search.*built-in public search/)

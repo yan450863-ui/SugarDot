@@ -2140,6 +2140,16 @@ class SessionStore @Inject constructor(
         }
     }
 
+    internal suspend fun approveScreenAction(id: String, callId: String, tool: String, reason: String): Boolean {
+        if (notebookPrompt(id) == null) return false
+        return approve(buildJsonObject {
+            put("sessionId", id)
+            put("callId", callId)
+            put("toolName", tool)
+            put("reason", reason)
+        }, review = true) == "allowed-once"
+    }
+
     internal suspend fun approveJianClick(sessionId: String, callId: String, origin: String, label: String): Boolean {
         return approveBrowserAction(sessionId, callId, origin, label, "click", "jian_browser_click")
     }

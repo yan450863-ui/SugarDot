@@ -93,7 +93,8 @@ internal class AppNoteTool(
     private val resolve: (String) -> String?,
 ) : Tool("app_note", ToolGroup.Apps, Risk.dangerous, false,
     "After verification add a new method once. For a proven fix, list then correct the same ID with complete steps. No private data, live IDs or secrets. Respect disabled entries. Update, disable or delete only the requested ID.", {
-        string("action", "", required = true, enum = listOf("list", "add", "correct", "update", "disable", "delete"))
+        string("action", "Restore previous correction only on request (canRestore).", required = true,
+            enum = listOf("list", "add", "correct", "update", "restore", "disable", "delete"))
         string("app", "Exact package for app steps, sugardot for commands and general tools, or sugardot:host for verified visual calibration only (update/delete with id from app_guide).", required = true)
         string("id", "Note ID or current display calibration id")
         int("dx", "Host only, visual correction in px, positive right")
@@ -123,7 +124,7 @@ internal class AppNoteTool(
             "list" -> setOf("action", "app")
             "add" -> setOf("action", "app", "text", "kind", "goal", "steps")
             "correct", "update" -> setOf("action", "app", "id", "text", "steps")
-            "disable", "delete" -> setOf("action", "app", "id")
+            "restore", "disable", "delete" -> setOf("action", "app", "id")
             else -> return@withContext invalid()
         }
         if (args.keys.any { it !in fields }) return@withContext ToolResult.error("invalid_args",

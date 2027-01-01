@@ -8,7 +8,24 @@ import { apply } from '../packages/plugin-guard/index.js'
 import { apply as defer } from '../packages/plugin-deferred-tools/index.js'
 import { capabilityGuides, systemPromptSection } from '../packages/prompts/phone.js'
 import { compactionInstruction, checkpointPreamble, nudgeText } from '../packages/prompts/tasks.js'
-import { launchPreviewAllowed, toolDescription } from '../packages/plugin-device/index.js'
+import { actionImageAllowed, launchPreviewAllowed, toolDescription } from '../packages/plugin-device/index.js'
+
+test('only active screenshot access with a vision route can attach an action image', async () => {
+  const agent = { session: { id: 'vision' }, options: { provider: 'p', model: 'm' } }
+  const services = { attachments: {}, llm: { resolveModelInfo: async () => ({ inputModalities: ['image'] }) } }
+  const ctx = { get: key => services[key], tools: { get: (name, a) => a === agent ? { name } : undefined } }
+  const tap = () => actionImageAllowed(ctx, { agent }, 'screen_tap')
+  assert.equal(await tap(), true)
+  assert.equal(await actionImageAllowed(ctx, { agent }, 'app_note'), false)
+  services.androidExtensions = { askBeforeCall: () => true }
+  assert.equal(await tap(), false)
+  delete services.androidExtensions
+  services.llm.resolveModelInfo = async () => ({ inputModalities: ['text'] })
+  assert.equal(await tap(), false)
+  services.llm.resolveModelInfo = async () => ({ inputModalities: ['image'] })
+  ctx.tools.get = () => undefined
+  assert.equal(await tap(), false)
+})
 
 test('question answers stay per-id and neither skipped answers nor card comments grant access', () => {
   const guide = systemPromptSection('zh-CN', [], { guide: true })

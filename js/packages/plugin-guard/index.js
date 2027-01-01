@@ -413,8 +413,14 @@ export function apply(ctx, config = {}) {
   // a prior denial, an extension policy, or a tool with a colliding name as navigation.
   const simpleNavigation = exec => {
     const args = exec.arguments ?? {}
-    if (args.screen !== undefined && args.screen !== 'agent') return false
+    if (args.screen !== undefined && !['agent', 'main'].includes(args.screen)) return false
     if (exec.name === 'app_launch') return typeof args.package === 'string' && !!args.package && args.activity === undefined
+    // Android checks the resolved target before dispatch, including opaque node IDs.
+    if (exec.name === 'screen_tap') return args.routeId === undefined && (args.kind ?? 'tap') === 'tap' &&
+      (!!args.node || !!args.text || !!args.frameId)
+    if (exec.name === 'screen_type') return !args.submit && typeof args.text === 'string'
+    if (exec.name === 'screen_swipe') return (args.durationMs ?? 300) <= 500 &&
+      Math.hypot(args.x2 - args.x1, args.y2 - args.y1) >= 48
     if (exec.name === 'screen_scroll') return ['up', 'down', 'left', 'right'].includes(args.direction)
     return exec.name === 'screen_key' && ['back', 'home'].includes(args.key)
   }
@@ -506,8 +512,13 @@ export function apply(ctx, config = {}) {
         kind: 'ask', reason: `${extensionAskPrefix}${exec.name}: ${argText(exec.arguments)}`,
       }, { root, unattended, preset })
     }
-    if (root && !unattended && decision?.kind === 'ask' && decision.androidDeviceDefault === true &&
-        bridge()?.descriptorOf?.(exec.name)?.risk === 'write') {
+    const deviceDefault = root && !unattended && decision?.kind === 'ask' && decision.androidDeviceDefault === true
+    const risk = deviceDefault && bridge()?.descriptorOf?.(exec.name)?.risk
+    if (risk === 'dangerous' && exec.name === 'app_note' && exec.arguments?.app && exec.arguments.app !== 'sugardot:host' &&
+        (preset === PRESETS.ask || preset === PRESETS.full) && ['list', 'add', 'correct'].includes(exec.arguments?.action)) {
+      return { kind: 'allow' }
+    }
+    if (risk === 'write') {
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
       // Android resolves the actual page or selected computer, then checks this chat's preset once.
       if (['browser_act','peer_send','lan_fetch','lan_run','lan_cancel'].includes(exec.name) ||
