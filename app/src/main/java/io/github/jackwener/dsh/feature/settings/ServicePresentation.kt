@@ -24,9 +24,12 @@ internal fun ServiceToggle(label: String, checked: Boolean, enabled: Boolean, ch
     NamedSwitch(label, checked, enabled, change)
 }
 
+internal fun serviceRateLabel(rate: Double?): String? =
+    rate?.takeIf { it.isFinite() && it >= 0 }?.toBigDecimal()?.stripTrailingZeros()?.toPlainString()?.plus("x")
+
 @Composable
 internal fun ServiceEntry(name: String, icon: String, detail: String?, divider: Boolean, action: (() -> Unit)?,
-    connected: Boolean? = null, signedIn: Boolean? = null, enabled: Boolean,
+    connected: Boolean? = null, signedIn: Boolean? = null, enabled: Boolean, rateLabel: String? = null,
     change: (Boolean) -> Unit = {}) {
     val c = Dsh.colors
     if (divider) HDivider(Modifier.padding(start = 58.dp, end = 14.dp))
@@ -49,6 +52,8 @@ internal fun ServiceEntry(name: String, icon: String, detail: String?, divider: 
         if (signedIn != null) Text(stringResource(if (signedIn) R.string.deepseek_official_signed_in else R.string.ms_signed_out),
             style = DshType.xxs12m, color = if (signedIn) serviceGreen else serviceMuted)
         ServiceToggle(name, enabled, action != null, change)
+        if (rateLabel != null) Text(rateLabel, Modifier.widthIn(min = 34.dp), style = DshType.xxs12m,
+            color = serviceMuted, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
     }
 }

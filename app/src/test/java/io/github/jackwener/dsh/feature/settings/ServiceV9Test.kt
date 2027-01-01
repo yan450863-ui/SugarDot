@@ -14,6 +14,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class ServiceV9Test {
+    @Test fun keyRateUsesActiveKeyAndKeepsZeroDistinctFromUnknown() {
+        val vendor = JSONObject("""{"id":"relay","keys":[{"id":"backup"},{"id":"current","active":true}]}""")
+        assertEquals("current", magpieProviderRows(listOf(vendor)).single().activeKeyId)
+        assertEquals("0.2x", serviceRateLabel(.2))
+        assertEquals("0x", serviceRateLabel(0.0))
+        assertNull(serviceRateLabel(null))
+    }
+
     @Test fun catalogBackfillsManualModelsWithoutOverridingTheProvider() {
         val id = "relay/minimax/MiniMax-M4"
         val facts = JSONObject().put("vision", true).put("tools", true).put("thinking", true)

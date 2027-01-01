@@ -111,6 +111,7 @@ internal data class MagpieProviderRow(
     val partial: Boolean = false,
     val host: String = "",
     val keyCount: Int? = null,
+    val activeKeyId: String = "",
 ) {
     fun matches(term: String): Boolean {
         val query = term.trim()
@@ -166,6 +167,7 @@ internal fun magpieProviderRows(vendors: List<JSONObject>, entries: List<JSONObj
                 providerIds = listOf(item.optString("id")),
                 searchNames = listOf(item.optString("name")),
                 host = serviceHost(item),
+                activeKeyId = item.rows("keys").firstOrNull { it.optBoolean("active") }?.optString("id").orEmpty(),
                 keyCount = if (item.isMagpiePluginProvider()) null else maxOf(item.rows("keys").size, if (item.optBoolean("hasKey")) 1 else 0),
             )
         }
@@ -250,6 +252,14 @@ internal class MagpieSettingsViewModel @Inject constructor(
         ids.map { id -> gateway.setProviderEnabled(id, enabled).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }.lastOrNull() ?: gateway.settings()
     }
     fun removeProvider(id: String, failed: (String) -> Unit, done: () -> Unit) = run(done, failed = failed) { gateway.removeProvider(id).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }
+    suspend fun keyRate(id: String): Double? = try {
+        gateway.keyRate(id)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
     suspend fun probe(body: JSONObject) = gateway.probe(body)
     suspend fun modelFacts(ids: List<String>) = gateway.modelFacts(ids)
     suspend fun listModels(body: JSONObject) = gateway.listModels(body)
@@ -314,7 +324,7 @@ internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, 
         val matches = remember(snapshot) {
             magpieProviderRows(snapshot.rows("providers"), snapshot.rows("entries"))
         }.filter { it.matches(term) }
-        MagpieProviders(matches, working, vm::setProvidersEnabled) { row ->
+        MagpieProviders(matches, working, vm::setProvidersEnabled, vm::keyRate) { row ->
             if (row.plugin) {
                 open(MagpiePluginRoute(row.id))
             } else {
@@ -347,6 +357,7 @@ internal fun listingHint(message: String?) = when (message?.substringAfterLast("
 @Composable
 internal fun MagpieProviders(providers: List<MagpieProviderRow>, working: Boolean,
                             setEnabled: (List<String>, Boolean) -> Unit,
+                            readRate: suspend (String) -> Double?,
                             openProvider: (MagpieProviderRow) -> Unit) {
     if (providers.isEmpty()) return
     ServiceSection(stringResource(R.string.svc_third), stringResource(R.string.magpie_models_selected, providers.count { it.enabled }, providers.size))
@@ -358,9 +369,13 @@ internal fun MagpieProviders(providers: List<MagpieProviderRow>, working: Boolea
                 item.icon.takeIf(String::isNotBlank)?.let { "builtin:$it" }
                     ?: serviceBrand(item.host)?.let { "builtin:$it" } ?: serviceIcons[item.id].orEmpty()
             }
-            key(item.id) {
+            key(item.id, item.host, item.activeKeyId, item.enabled) {
+                val rate by androidx.compose.runtime.produceState<Double?>(null) {
+                    if (!item.plugin && item.activeKeyId.isNotBlank()) value = readRate(item.id)
+                }
                 ServiceEntry(item.name, mark, detail, index > 0,
                     if (working) null else ({ openProvider(item) }), enabled = item.enabled, connected = feedback?.connected,
+                    rateLabel = serviceRateLabel(rate).orEmpty(),
                     change = { setEnabled(item.providerIds, it) })
             }
         }
@@ -493,7 +508,7 @@ internal fun MagpiePage(
         MagpieContent(vm) { snapshot, working ->
             val vendors = snapshot.rows("providers")
             when (page) {
-                MagpiePageKind.Providers -> MagpieProviders(magpieProviderRows(vendors, snapshot.rows("entries")), working, vm::setProvidersEnabled) { row ->
+                MagpiePageKind.Providers -> MagpieProviders(magpieProviderRows(vendors, snapshot.rows("entries")), working, vm::setProvidersEnabled, vm::keyRate) { row ->
                     if (row.plugin) open(MagpiePluginRoute(row.id))
                     else open(MagpieRoute(MagpiePageKind.Provider.name, row.id))
                 }
