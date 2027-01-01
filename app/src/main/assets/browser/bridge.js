@@ -362,25 +362,46 @@
     return element;
   }
 
-  function prepareInput(element) {
-    element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-    const doc = element.ownerDocument;
-    if (typeof doc.elementFromPoint === 'function') {
-      const rect = element.getBoundingClientRect();
-      const x = Math.max(0, rect.left) + (Math.min(ownerWindow(element).innerWidth, rect.right) - Math.max(0, rect.left)) / 2;
-      const y = Math.max(0, rect.top) + (Math.min(ownerWindow(element).innerHeight, rect.bottom) - Math.max(0, rect.top)) / 2;
-      let hit = doc.elementFromPoint(x, y);
-      while (hit?.shadowRoot?.elementFromPoint) {
-        const inner = hit.shadowRoot.elementFromPoint(x, y);
-        if (!inner || inner === hit) break;
-        hit = inner;
-      }
-      if (!hit || !element.contains(hit)) return fail('occluded_element', 'The target is covered. Read the current popup or page.');
-      for (let frame = ownerWindow(element).frameElement; frame; frame = ownerWindow(frame).frameElement) {
+  function hitsTarget(element, x, y) {
+    let hit = element.ownerDocument.elementFromPoint(x, y);
+    while (hit?.shadowRoot?.elementFromPoint) {
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    // Follow composed descendants, never a neighbouring option or an unrelated overlay.
+    for (let node = hit; node; node = node.parentElement || node.getRootNode().host) {
+      if (node === element) return true;
+      if (node.matches('label') && node.control === element) return true;
+      if (node.matches(interactiveSelector)) return false;
+    }
+    return false;
+  }
+
+  function reachable(element) {
+    const rect = element.getBoundingClientRect(), view = ownerWindow(element);
+    const left = Math.max(0, rect.left), top = Math.max(0, rect.top);
+    const width = Math.min(view.innerWidth, rect.right) - left;
+    const height = Math.min(view.innerHeight, rect.bottom) - top;
+    if (width <= 0 || height <= 0) return false;
+    return [[.5,.5], [.2,.5], [.8,.5], [.5,.2], [.5,.8]].some(([u, v]) => {
+      let x = left + width * u, y = top + height * v;
+      if (!hitsTarget(element, x, y)) return false;
+      for (let frame = view.frameElement; frame; frame = ownerWindow(frame).frameElement) {
         const bounds = frame.getBoundingClientRect();
-        const parentHit = frame.ownerDocument.elementFromPoint?.(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-        if (parentHit && parentHit !== frame && !frame.contains(parentHit)) return fail('occluded_element', 'The frame is covered.');
+        x += bounds.left + frame.clientLeft;
+        y += bounds.top + frame.clientTop;
+        if (!hitsTarget(frame, x, y)) return false;
       }
+      return true;
+    });
+  }
+
+  function prepareInput(element) {
+    // Scrolling an already reachable menu can move its anchor or dismiss it.
+    if (typeof element.ownerDocument.elementFromPoint === 'function' && !reachable(element)) {
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      if (!reachable(element)) return fail('occluded_element', 'The target is covered. Read section=popup or the current page again.');
     }
     latestSnapshot = null;
     return null;
