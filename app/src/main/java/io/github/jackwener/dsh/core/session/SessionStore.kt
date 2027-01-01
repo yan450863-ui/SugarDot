@@ -1892,10 +1892,11 @@ class SessionStore @Inject constructor(
         automaticToolApproval(preset, tool, risk, explicitAsk)?.let { return if (it) "allowed-once" else "rejected" }
         val key = UUID.randomUUID().toString()
         val callId = p.s("callId")
-        val events = callEvents(sessionId, p.s("sessionId"), callId)
-        val args = events?.lastOrNull { it.type == "tool/call" && it.data.s("callId") == callId }?.data?.s("arguments")
         val flow = flowOf(sessionId)
         val turn = flow.value.approvalTurn()
+        val events = callEvents(sessionId, p.s("sessionId"), callId, tool)
+        if (currentPermission(sessionId) != preset || flow.value.approvalTurn() != turn) return "rejected"
+        val args = events?.lastOrNull { it.type == "tool/call" && it.data.s("callId") == callId && it.data.s("name") == tool }?.data?.s("arguments")
         val grant = if (turn != null && canGrantToolForTurn(tool, risk, explicitAsk))
             turnApprovalScope(tool, args)?.let { turn to it } else null
         if (grant != null && turnGrants[sessionId]?.contains(grant) == true) return "allowed-once"
@@ -2083,13 +2084,17 @@ class SessionStore @Inject constructor(
         }
     }
 
-    private suspend fun callEvents(root: String, own: String?, callId: String?): List<LoggedEvent>? {
-        callId ?: return null
-        for (id in listOfNotNull(own, root).distinct()) {
-            val events = flowOf(id).value.events
-            if (events.asReversed().any { it.type == "tool/call" && it.data.s("callId") == callId }) return events
+    private suspend fun callEvents(root: String, own: String?, callId: String?, tool: String): List<LoggedEvent>? {
+        if (callId.isNullOrBlank()) return null
+        val sessions = listOfNotNull(own, root).distinct().map { flowOf(it) }
+        // The RPC request and its tool event can arrive on different coroutines.
+        return withTimeoutOrNull(500L) {
+            combine(sessions) { states ->
+                states.firstOrNull { state -> state.events.asReversed().any {
+                    it.type == "tool/call" && it.data.s("callId") == callId && it.data.s("name") == tool
+                } }?.events
+            }.first { it != null }
         }
-        return null
     }
 
     fun answerApproval(requestKey: String, outcome: ApprovalOutcome) = approvals[requestKey]?.complete(outcome) == true
