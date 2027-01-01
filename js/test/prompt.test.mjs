@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { screenSection, systemPromptSection, unattendedContext } from '../packages/plugin-guard/index.js'
-import { canvasSkill, temporaryVisualGuidance, visualSkill } from '../packages/prompts/reply-visual.js'
+import { canvasSkill, replyVisualGuidance, temporaryVisualGuidance, visualSkill } from '../packages/prompts/reply-visual.js'
 
 test('workspace previews are advertised only with file_read', () => {
   const tools = [{ name: 'file_read' }]
@@ -32,6 +32,40 @@ test('visual guidance exposes the built-in canvas only when its tools are availa
   assert.doesNotMatch(temporaryVisualGuidance, /canvas_update|generate_data_chart/)
 })
 
+test('work updates share selection rules and temporary chat needs no skill lookup', () => {
+  const regular = systemPromptSection('zh-CN', [])
+  for (const guide of [regular, temporaryVisualGuidance, visualSkill.content]) {
+    assert.match(guide, /text-only or final-only/)
+    assert.match(guide, /proactively use one view/)
+    assert.match(guide, /mixed task states use one list card/)
+    assert.match(guide, /one changed status in a sentence/)
+    assert.match(guide, /verified count and known total/)
+    assert.match(guide, /Without a baseline .*never an improvement/)
+    assert.match(guide, /static HTML when layout/)
+    assert.doesNotMatch(guide, /The first (three|six) show immediately/)
+  }
+  assert.ok(regular.includes(visualSkill.name))
+  assert.ok(!temporaryVisualGuidance.includes(visualSkill.name))
+  assert.doesNotMatch(temporaryVisualGuidance, /browser_images|generate_image/)
+  assert.match(temporaryVisualGuidance, /type card, variant list/)
+  for (const guide of [temporaryVisualGuidance, visualSkill.content]) {
+    assert.match(guide, /320dp.*6000.*200.*url/)
+  }
+})
+
+test('visual mode and widget settings hold even when tools are available', t => {
+  t.mock.property(process, 'env', { ...process.env, DSH_VISUAL_MODE: 'Simple' })
+  const simple = replyVisualGuidance(true, true, true)
+  assert.match(simple, /Do not emit .*visual or .*html blocks/)
+  assert.doesNotMatch(simple, /inline-visual|canvas_update|generate_data_chart/)
+  process.env.DSH_VISUAL_MODE = 'Rich'
+  process.env.DSH_VISUAL_WIDGETS = '0'
+  const rich = replyVisualGuidance(true, true, true)
+  assert.match(rich, /Interleave diagrams/)
+  assert.match(rich, /Do not use interactive widgets/)
+  assert.doesNotMatch(rich, /For calculator give fields/)
+})
+
 test('relationship examples use string roots in both chats and the inline skill', () => {
   for (const guide of [systemPromptSection('zh-CN', []), temporaryVisualGuidance, visualSkill.content]) {
     assert.match(guide, /root is a plain string title/)
@@ -43,6 +77,14 @@ test('relationship examples use string roots in both chats and the inline skill'
 
 test('inline analytics are available in regular and temporary conversations with parseable examples', () => {
   const samples = visualSkill.content.split('\n').filter(line => line.startsWith('{"type":')).map(line => JSON.parse(line))
+  const card = samples.find(item => item.type === 'card' && item.variant === 'list')
+  assert.ok(card.title && card.title.length <= 80 && card.preview === true)
+  assert.ok(card.fallback.length > 0 && card.fallback.length <= 320)
+  assert.equal(card.items.length, 3)
+  for (const item of card.items) {
+    assert.deepEqual(Object.keys(item).sort(), ['label', 'value'])
+    assert.ok(item.label && item.label.length <= 60 && item.value && item.value.length <= 120)
+  }
   for (const type of ['metrics', 'matrix', 'changes']) {
     assert.ok(temporaryVisualGuidance.includes(type))
     assert.ok(systemPromptSection('zh-CN', []).includes(type))
