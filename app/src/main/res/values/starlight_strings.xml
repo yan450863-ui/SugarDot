@@ -1,10 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="starlight_hello">你好，我是糖点</string>
-    <string name="starlight_good_morning">早上好，我是糖点</string>
-    <string name="starlight_good_afternoon">下午好，我是糖点</string>
-    <string name="starlight_good_evening">晚上好，我是糖点</string>
-    <string name="starlight_prompt">今天想做点什么？</string>
+    <string-array name="starlight_morning">
+        <item>早上好</item>
+        <item>早安</item>
+        <item>早呀</item>
+    </string-array>
+    <string-array name="starlight_noon">
+        <item>中午好</item>
+        <item>午安</item>
+        <item>嗨，忙了一上午吧</item>
+    </string-array>
+    <string-array name="starlight_afternoon">
+        <item>下午好</item>
+        <item>下午好呀</item>
+        <item>今天过得怎么样？</item>
+    </string-array>
+    <string-array name="starlight_evening">
+        <item>晚上好</item>
+        <item>晚上好呀</item>
+        <item>今天辛苦啦</item>
+    </string-array>
+    <string-array name="starlight_hello">
+        <item>你好</item>
+        <item>嗨，你好呀</item>
+        <item>很高兴见到你</item>
+        <item>嗨，今天好吗？</item>
+    </string-array>
     <string name="starlight_candy">糖点</string>
     <string name="starlight_ripple">触发涟漪</string>
 </resources>

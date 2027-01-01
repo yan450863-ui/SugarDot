@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.session.ApprovalOutcome
+import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.LocalSkin
@@ -606,7 +607,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
-            ConversationBody(vm, currentId, live, conv, empty, composer, actions,
+            ConversationBody(vm, currentId, live, conv, empty, actions,
                 lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
                 animateHome = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser)
         }
@@ -680,19 +681,22 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
 @Composable
 private fun ConversationBody(
     vm: HomeViewModel, currentId: String, live: SessionLive, conv: Conversation?,
-    empty: Boolean, composer: ComposerState, actions: MessageActions,
+    empty: Boolean, actions: MessageActions,
     lineage: io.github.jackwener.dsh.core.session.Lineage, artifacts: WorkspaceArtifacts?,
     streams: androidx.compose.runtime.saveable.SaveableStateHolder, onSettings: (String?) -> Unit, modifier: Modifier,
     animateHome: Boolean,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val navigation = remember(context) { context.getSharedPreferences("conversation-navigation", 0) }
+    val recentKey = "recent/${live.hostId.orEmpty()}"
+    LaunchedEffect(currentId, recentKey, conv?.isEmpty) {
+        if (conv?.isEmpty == false) navigation.edit().putString(recentKey, currentId).apply()
+    }
     // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
     Box(modifier) {
         when {
             conv == null -> Unit
-            empty -> EmptyHero(vm, animateHome, onQuickStart = { text ->
-                composer.text = text
-                composer.focusRequest++
-            })
+            empty -> EmptyHero(vm, animateHome, navigation.getString(recentKey, null))
             else -> streams.SaveableStateProvider("chat/$currentId") {
                 val mission by vm.mission.collectAsStateWithLifecycle()
                 val plan = mission?.takeIf { it.session == currentId && live.sessionId == currentId && live.hostId == null }
@@ -720,18 +724,20 @@ private fun ConversationBody(
     }
 }
 
+internal fun recentHomeTask(sessions: List<SessionEntity>, currentId: String, lastId: String?): SessionEntity? {
+    val available = sessions.filter { it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
+    return available.firstOrNull { it.id == lastId } ?: available.maxByOrNull { it.updatedAt }
+}
+
 @Composable
-private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, onQuickStart: (String) -> Unit) {
+private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, lastId: String?) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
-    val recent = remember(sessions, currentId) {
-        sessions.filter { it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
-            .maxByOrNull { it.updatedAt }
-    }
+    val recent = remember(sessions, currentId, lastId) { recentHomeTask(sessions, currentId, lastId) }
     val recentStatus = recent?.let { status[it.id] } ?: RowStatus.Idle
     androidx.compose.runtime.key(currentId) {
-        HomeStarlight(recent, recentStatus, animateHome = animateHome, onOpen = vm::open, onQuickStart = onQuickStart)
+        HomeStarlight(recent, recentStatus, animateHome = animateHome, onOpen = vm::open)
     }
 }
 

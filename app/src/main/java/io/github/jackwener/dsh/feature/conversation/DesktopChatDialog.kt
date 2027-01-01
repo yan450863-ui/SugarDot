@@ -464,7 +464,6 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         HomeBackdrop(welcome = true)
                         HomeStarlight(null, io.github.jackwener.dsh.core.session.RowStatus.Idle, onOpen = {},
-                            onQuickStart = { edit(if (draft.text.isBlank()) it else draft.text + "\n" + it) },
                             animateHome = !drawerOpen && !pickerOpen)
                     }
                 } else DesktopMessages(chat, id, page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f),
