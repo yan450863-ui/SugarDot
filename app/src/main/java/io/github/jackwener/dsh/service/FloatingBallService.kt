@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -119,7 +120,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     private var focused: String? = null
     private var label by mutableStateOf(R.string.float_idle)
     private var pillLabel by mutableStateOf(R.string.float_idle)
-    private var atCamera by mutableStateOf(false)
+    private var cameraHeight by mutableStateOf<Dp?>(null)
     private var action by mutableStateOf<FloatAction?>(null)
     private var canSend by mutableStateOf(false)
     private var topOffset by mutableStateOf(0)
@@ -391,7 +392,10 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     }
 
     private fun addCapsule() {
-        val c = overlayView().apply { setContent { FloatingPill(island, pillLabel, atCamera, ::open) } }
+        val c = overlayView().apply {
+            setContent { FloatingPill(island, pillLabel, cameraHeight, ::open) }
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.pivotX = v.width / 2f }
+        }
         val lp = overlayLayout(WindowManager.LayoutParams.WRAP_CONTENT, dp(44), dockRight)
         if (!attachOverlay(c, lp)) { stopSelf(); return }
         capsule = c
@@ -412,22 +416,26 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
             val camera = if (island && topOffset == 0) {
                 val metrics = wm.currentWindowMetrics
                 metrics.windowInsets.displayCutout?.boundingRectTop?.takeIf {
-                    !it.isEmpty && it.width() <= dp(36) && it.height() <= dp(36) &&
+                    !it.isEmpty && it.centerY() >= dp(14) && it.width() <= dp(36) && it.height() <= dp(36) &&
                         abs(it.centerX() - metrics.bounds.centerX()) <= dp(4)
                 }
             } else null
-            atCamera = camera != null
             if (camera != null) {
                 lp.fitInsetsTypes = 0
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 lp.x = camera.centerX() - wm.currentWindowMetrics.bounds.centerX()
-                lp.y = (camera.centerY() - dp(17)).coerceAtLeast(0)
+                val radius = minOf(camera.centerY(), maxOf(dp(17), camera.height() / 2 + dp(2)))
+                cameraHeight = (2 * radius / resources.displayMetrics.density).dp
+                lp.y = camera.centerY() - radius
+                c.pivotY = radius.toFloat()
             } else {
+                cameraHeight = null
                 lp.fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
             }
         }
+        if (cameraHeight == null) c.pivotY = lp.height / 2f
         runCatching { wm.updateViewLayout(c, lp) }
     }
 
@@ -488,7 +496,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         capsule?.scaleX = 1f
         capsule?.scaleY = 1f
         if (island && text == R.string.float_idle && capsule?.visibility == View.VISIBLE) {
-            capsule?.animate()?.scaleX(.25f)?.scaleY(.65f)?.alpha(0f)?.setDuration(180)?.withEndAction {
+            capsule?.animate()?.scaleX(.55f)?.scaleY(.55f)?.alpha(0f)?.setDuration(180)?.withEndAction {
                 render()
                 capsule?.scaleX = 1f
                 capsule?.scaleY = 1f
@@ -498,8 +506,8 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         }
         if (island && wasIdle) capsule?.apply {
             alpha = 0f
-            scaleX = .25f
-            scaleY = .65f
+            scaleX = .55f
+            scaleY = .55f
             animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200).start()
         }
         bubbleVisible = !island && statusOn && text != R.string.float_idle
