@@ -106,7 +106,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       devices = updated
     }).catch(() => {})
   }
-  function refresh(mode, group, remote = false) {
+  function refresh(mode, group, remote = true) {
     if (closed) return
     if (!host) return
     const token = randomSecret()
@@ -146,7 +146,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     return {
       group: digest(ticket.group + scan).slice(0, 32),
       remoteGrant: previous?.remoteGrant || randomBytes(32).toString('base64url'),
-      remotePaused: previous ? !previous.remoteGrant || !!previous.remotePaused : !ticket.remote
+      // First registration follows the computer's QR choice. Later scans keep the saved switch.
+      remotePaused: previous?.remotePaused ?? !(previous?.remoteGrant || ticket.remote)
     }
   }
   // A device that still has its original SSH credential can confirm a fresh
@@ -208,7 +209,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
         updated = devices.map(d => {
           if (d.username !== username) return d
           if (d.group) return { ...d, remotePaused: !enable }
-          return { ...d, remoteGrant: enable ? d.remoteGrant || randomBytes(32).toString('base64url') : undefined }
+          return { ...d, remotePaused: !enable, remoteGrant: enable ? d.remoteGrant || randomBytes(32).toString('base64url') : undefined }
         })
       }
       else {

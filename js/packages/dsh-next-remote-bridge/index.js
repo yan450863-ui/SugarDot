@@ -222,7 +222,11 @@ export async function apply(ctx, config) {
                   if (payload.action === 'reload') {
                     const hmr = ctx.get('hmr')
                     pipe.end(hmr ? 'reloading\n' : 'unsupported\n')
-                    if (hmr) await hmr.runExclusive(() => hmr.reconcileProfile())
+                    // The old instance's stop() drains controls. Let this request finish first.
+                    if (hmr) setImmediate(async () => {
+                      try { await hmr.runExclusive(() => hmr.reconcileProfile()) }
+                      catch { console.warn('SugarDot plugin reload failed') }
+                    })
                     return
                   }
                   if (payload.action === 'directory') return pipe.end(import.meta.dirname + '\n')

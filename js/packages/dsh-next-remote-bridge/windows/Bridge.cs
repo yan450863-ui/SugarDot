@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.23")]
+[assembly: AssemblyVersion("1.13.0.24")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -31,7 +31,7 @@ partial class Bridge : ApplicationContext {
     readonly Color ink = Color.FromArgb(34,44,68), gray = Color.FromArgb(86,100,126), blue = Color.FromArgb(45,93,194);
     Label dsh, codex;
     Button dshSwitch;
-    bool dshTimeout;
+    bool dshTimeout,dshChecked,dshUpdate;
     Button desktop, desktopLink;
     bool afterExit, writerConflict;
     DateTime lastReminder;
@@ -286,9 +286,11 @@ partial class Bridge : ApplicationContext {
             if(DateTime.UtcNow>deadline){opening=null;failure="桌面未接入，请完全退出 Codex 后重试";Show();}
         }
         bool ready=DshActive();
+        if(!ready){dshChecked=false;dshUpdate=false;}
+        else if(panel.Visible && !dshChecked){dshChecked=true;CheckDshVersion();}
         if(models!=null && models.HasExited)StopModels();
-        dsh.Text=controlling?"正在更新…":dshTimeout?"请更新或重载插件":ready?"服务已开启":"服务未开启";
-        dsh.ForeColor=ready && !dshTimeout?Color.SeaGreen:gray;
+        dsh.Text=controlling?"正在更新…":dshTimeout?"请更新或重载插件":ready?(dshUpdate?"请在「插件管理」更新或重载":"服务已开启"):"服务未开启";
+        dsh.ForeColor=ready && !dshTimeout && !dshUpdate?Color.SeaGreen:gray;
         dshSwitch.Text=ready?"关闭连接":"启动连接"; SetToggle(dshSwitch,ready);
         dshSwitch.Enabled=dshItem.Enabled=!controlling;
         dshItem.Text="DSH NEXT   ·   "+dshSwitch.Text;
