@@ -1,10 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="starlight_hello">Hi, I’m SugarDot</string>
-    <string name="starlight_good_morning">Good morning, I’m SugarDot</string>
-    <string name="starlight_good_afternoon">Good afternoon, I’m SugarDot</string>
-    <string name="starlight_good_evening">Good evening, I’m SugarDot</string>
-    <string name="starlight_prompt">What would you like to do today?</string>
+    <string-array name="starlight_morning">
+        <item>Good morning, I’m SugarDot!</item>
+        <item>Morning! Nice to meet you.</item>
+        <item>Morning! What’s the plan today?</item>
+    </string-array>
+    <string-array name="starlight_morning_resume">
+        <item>Morning! Did you sleep well?</item>
+        <item>Morning! Good to see you again.</item>
+        <item>Morning! Shall we pick up where we left off?</item>
+        <item>Morning! Let’s team up again.</item>
+    </string-array>
+    <string-array name="starlight_morning_back">
+        <item>Welcome back! Had breakfast yet?</item>
+        <item>Morning! What else is on your mind?</item>
+        <item>Hello again! Good morning.</item>
+    </string-array>
+    <string-array name="starlight_noon">
+        <item>Hi, I’m SugarDot. Happy lunchtime!</item>
+        <item>Hi! How was your morning?</item>
+        <item>Hi! Fancy a lunchtime chat?</item>
+    </string-array>
+    <string-array name="starlight_noon_resume">
+        <item>Hi! Have you had lunch yet?</item>
+        <item>Hello! Busy morning?</item>
+        <item>Hello! Let’s take a lunch break.</item>
+        <item>Hi! Shall we keep chatting over lunch?</item>
+    </string-array>
+    <string-array name="starlight_noon_back">
+        <item>Welcome back! What was for lunch?</item>
+        <item>Hi! What else shall we talk about?</item>
+        <item>Hello again! Enjoy your break.</item>
+    </string-array>
+    <string-array name="starlight_afternoon">
+        <item>Good afternoon, I’m SugarDot!</item>
+        <item>Hi! What’s on your mind today?</item>
+        <item>Good afternoon! Nice to meet you.</item>
+    </string-array>
+    <string-array name="starlight_afternoon_resume">
+        <item>Afternoon! Good to see you again.</item>
+        <item>Hi! Shall we pick up where we left off?</item>
+        <item>Hi! How’s your day going?</item>
+        <item>Afternoon! How’s work going?</item>
+    </string-array>
+    <string-array name="starlight_afternoon_back">
+        <item>Welcome back! What else is on your mind?</item>
+        <item>Hey! Any new ideas?</item>
+        <item>Hi again! Something new today?</item>
+    </string-array>
+    <string-array name="starlight_evening">
+        <item>Good evening, I’m SugarDot!</item>
+        <item>Hi! What’s on your mind tonight?</item>
+        <item>Good evening! Nice to meet you.</item>
+    </string-array>
+    <string-array name="starlight_evening_resume">
+        <item>Good evening! It’s been a long day.</item>
+        <item>Hi! Shall we keep chatting tonight?</item>
+        <item>Good evening! Welcome back.</item>
+        <item>Evening! Had dinner yet?</item>
+    </string-array>
+    <string-array name="starlight_evening_back">
+        <item>Welcome back! How’s your evening?</item>
+        <item>Hey! Anything else on your mind?</item>
+        <item>Hi again! What shall we talk about tonight?</item>
+    </string-array>
+    <string-array name="starlight_night">
+        <item>Hi! I’m here for a late chat.</item>
+        <item>Hello, night owl! I’m SugarDot.</item>
+        <item>Hi! A quick chat before bed?</item>
+    </string-array>
+    <string-array name="starlight_night_resume">
+        <item>Still up? Good to see you again.</item>
+        <item>Hi! Shall we carry on tonight?</item>
+        <item>It’s late. Want some company?</item>
+        <item>Evening! Did your day go well?</item>
+    </string-array>
+    <string-array name="starlight_night_back">
+        <item>Welcome back! I’m still here.</item>
+        <item>Hi! Want to chat a little longer?</item>
+        <item>Hi again! One last chat before bed?</item>
+    </string-array>
+    <string-array name="starlight_running">
+        <item>Welcome back! I’m still working on it.</item>
+        <item>Hi! I’m still on it.</item>
+    </string-array>
+    <string-array name="starlight_approval">
+        <item>Welcome back! Could you confirm something?</item>
+        <item>Hi! I need your approval.</item>
+    </string-array>
+    <string-array name="starlight_question">
+        <item>Welcome back! I have a question.</item>
+        <item>Hi! Could you help me decide?</item>
+    </string-array>
     <string name="starlight_candy">SugarDot</string>
     <string name="starlight_ripple">Start a ripple</string>
 </resources>

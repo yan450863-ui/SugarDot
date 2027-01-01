@@ -70,15 +70,6 @@
     <string name="sugar_activity_file">文件</string>
     <string name="sugar_activity_attention">待确认</string>
     <string name="sugar_home_continue">继续上次</string>
-    <string name="sugar_home_quick">快速开始</string>
-    <string name="sugar_quick_files">整理文件夹</string>
-    <string name="sugar_quick_files_prompt">帮我整理一个文件夹：</string>
-    <string name="sugar_quick_research">查资料并汇总</string>
-    <string name="sugar_quick_research_prompt">帮我查资料并汇总：</string>
-    <string name="sugar_quick_script">写一个脚本</string>
-    <string name="sugar_quick_script_prompt">帮我写一个脚本，用来</string>
-    <string name="sugar_quick_summary">总结这份文档</string>
-    <string name="sugar_quick_summary_prompt">帮我总结这份文档的要点。</string>
     <plurals name="sugar_steps"><item quantity="other">%d 步</item></plurals>
     <string name="sugar_elapsed">· 用时 %1$s</string>
     <string name="sugar_status_failed">失败</string>

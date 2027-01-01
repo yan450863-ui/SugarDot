@@ -3,6 +3,10 @@ package io.github.jackwener.dsh.feature.conversation
 import android.graphics.PathMeasure
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -13,19 +17,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -53,9 +56,13 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -63,15 +70,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
-import io.github.jackwener.dsh.core.designsystem.DDialog
-import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.DshColors
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.Hairline
+import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
 import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.feature.startup.LocalStartupMascotHandoff
-import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -83,17 +91,17 @@ import kotlin.random.Random
 @Composable
 internal fun HomeStarlight(
     recent: SessionEntity?, recentStatus: RowStatus, onOpen: (String) -> Unit,
-    onQuickStart: (String) -> Unit,
-    animateHome: Boolean = true,
+    animateHome: Boolean = true, returning: Boolean = false,
+    period: HomePeriod = rememberHomePeriod(), motionEnabled: Boolean = rememberHomeMotion(),
 ) {
-    val scene = remember { StarlightScene() }
+    val scene = remember(period) { StarlightScene(period) }
     val handoff = LocalStartupMascotHandoff.current
     val handoffOwner = remember { Any() }
     DisposableEffect(handoff) { onDispose { handoff?.clear(handoffOwner) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var quickStart by remember { mutableStateOf(false) }
-    val motion = rememberHomeMotion() && handoff == null
-    val playing = motion && animateHome && !quickStart && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val motion = motionEnabled && handoff == null
+    val revealHome = remember { animateHome && motionEnabled } && motionEnabled
+    val playing = motion && animateHome && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(scene, lifecycle, playing) {
         // Don't animate two full-screen particle fields simultaneously during startup.
         if (playing) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -104,38 +112,50 @@ internal fun HomeStarlight(
             }
         }
     }
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 6..11 -> R.string.starlight_good_morning
-            in 12..17 -> R.string.starlight_good_afternoon
-            in 18..23 -> R.string.starlight_good_evening
-            else -> R.string.starlight_hello
-        }
-    }
-    val colors = Dsh.colors
+    val greetingPool = period.greetings(recent != null, returning, recentStatus)
+    val greetings = stringArrayResource(greetingPool)
+    val choice = rememberSaveable(greetingPool) { Random.nextInt() }
+    val greeting = greetings[choice.mod(greetings.size)]
+    val colors = homeColors(period)
     val pixelsPerDp = LocalDensity.current.density
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val compact = maxHeight < 310.dp
-        val mascotWidth = minOf((maxWidth * .22f).coerceIn(76.dp, 98.dp), maxHeight * .29f)
-        val paintedHeight = mascotWidth * (170f / 188f)
-        val geometry = remember(scene) { StarlightLayout() }
-        Canvas(Modifier.fillMaxSize().onGloballyPositioned { geometry.field = it }
-            .pointerInput(scene, mascotWidth, playing) {
-                if (!playing) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    val geometry = remember(scene) { StarlightLayout() }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { geometry.field = it }
+        .pointerInput(scene, playing) {
+            if (!playing) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val hub = geometry.hub(density) ?: return@awaitEachGesture
+                val width = (geometry.candy ?: return@awaitEachGesture).size.width / density
+                scene.dragged = false
+                try {
+                    scene.candy.follow(down.position / density - hub)
                     while (true) {
-                        val change = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull() ?: break
-                        if (change.id != down.id || change.isConsumed ||
-                            (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
-                        if (change.changedToUpIgnoreConsumed()) {
-                            scene.touch(change.position / density, geometry.hub(density), mascotWidth.value)
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                        if (change.id != down.id) break
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) scene.dragged = true
+                        scene.candy.follow(change.position / density - hub)
+                        val event = awaitPointerEvent(PointerEventPass.Final).changes.singleOrNull() ?: break
+                        if (event.isConsumed) break
+                        if (event.changedToUpIgnoreConsumed()) {
+                            if (!scene.dragged) scene.touch(event.position / density, hub, width)
                             break
                         }
-                        if (!change.pressed) break
                     }
+                } finally {
+                    scene.candy.follow(Offset.Zero)
                 }
-            }) {
+            }
+        }) {
+        val compact = maxHeight < 310.dp
+        val available = (maxWidth - 24.dp).value * pixelsPerDp
+        val mascotWidth = minOf((maxWidth * .22f).coerceIn(76.dp, 98.dp), maxHeight * .29f)
+        val paintedHeight = mascotWidth * (170f / 188f)
+        Canvas(Modifier.fillMaxSize().graphicsLayer {
+            val spread = if (revealHome) scene.spread else 1f
+            alpha = spread
+            scaleX = .55f + .45f * spread
+            scaleY = scaleX
+        }) {
             val width = size.width / density
             val height = size.height / density
             val center = geometry.hub(density) ?: Offset(width * .5f, height * .44f)
@@ -143,15 +163,15 @@ internal fun HomeStarlight(
                 scene.draw(this, width, height, center, mascotWidth.value, colors.isDark)
             }
         }
-        // The vertical layout keeps the greeting and quick actions out of the particle field.
+        // The vertical layout keeps the greeting and resume action out of the particle field.
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(if (compact) .42f else .73f))
             val ripple = stringResource(R.string.starlight_ripple)
             Box(Modifier.size(width = maxOf(48.dp, mascotWidth), height = maxOf(48.dp, paintedHeight))
                 .onGloballyPositioned { geometry.candy = it }
                 .clickable(interactionSource = null, indication = null, onClickLabel = ripple, role = Role.Button) {
-                    if (playing) geometry.hub(pixelsPerDp)?.let { point ->
-                        scene.touch(point, point, mascotWidth.value)
+                    if (playing && !scene.dragged) geometry.hub(pixelsPerDp)?.let { point ->
+                        scene.tap(point, mascotWidth.value)
                     }
                 }, contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.starlight_candy), stringResource(R.string.starlight_candy),
@@ -161,23 +181,48 @@ internal fun HomeStarlight(
                             val pose = if (motion) scene.pose(mascotWidth.value) else null
                             scaleX = pose?.sx ?: 1f
                             scaleY = pose?.sy ?: 1f
-                            translationY = (pose?.dy ?: 0f) * density
-                            rotationZ = pose?.tilt ?: 0f
+                            val shift = if (motion) scene.candy.offset else Offset.Zero
+                            translationX = shift.x * density
+                            translationY = (shift.y + (pose?.dy ?: 0f)) * density
+                            rotationX = -shift.y * .72f
+                            rotationY = shift.x * .78f
+                            rotationZ = (pose?.tilt ?: 0f) + shift.x * .34f
                             alpha = (handoff?.homeAlpha ?: 1f) * (if (colors.isDark) .82f else 1f)
                         })
             }
             Spacer(Modifier.weight(if (compact) .58f else .49f))
-            Text(stringResource(greeting), style = if (compact) DshType.xl24 else DshType.display30,
-                color = colors.labelPrimary, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!compact) Text(stringResource(R.string.starlight_prompt), Modifier.padding(top = 6.dp),
-                style = DshType.s14, color = colors.labelSecondary, textAlign = TextAlign.Center)
-            TextButton(onClick = { quickStart = true }) {
-                Text(stringResource(R.string.sugar_home_quick), color = colors.labelSecondary)
+            val style = if (compact) DshType.xl24 else DshType.display30
+            val single = rememberTextMeasurer().measure(greeting, style.copy(fontSize = 21.sp),
+                softWrap = false).size.width <= available
+            val text = if (!single && greeting.indexOf('，') >= 2) greeting.replace("，", "，\n") else greeting
+            BasicText(text, Modifier.graphicsLayer {
+                val reveal = if (revealHome) scene.greetingAlpha else 1f
+                alpha = reveal
+                translationY = (1f - reveal) * 8.dp.toPx()
+            }, style = style.copy(color = colors.labelPrimary, textAlign = TextAlign.Center, lineBreak = LineBreak.Heading),
+                autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = if (single) style.fontSize else 21.sp),
+                maxLines = if (single) 1 else 2)
+            recent?.let { session ->
+                val mark = when (recentStatus) {
+                    RowStatus.Running -> SugarCandy.Tool
+                    RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
+                    RowStatus.Idle -> SugarCandy.Done
+                }
+                val label = stringResource(when (recentStatus) {
+                    RowStatus.Running -> R.string.reply_process_running
+                    RowStatus.Approval, RowStatus.Question -> R.string.sugar_activity_attention
+                    RowStatus.Idle -> R.string.sugar_home_continue
+                })
+                ResumeTaskRow("$label · ${session.title}", mark, colors,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (revealHome) scene.rowAlpha else 1f
+                    }.padding(top = if (compact) 6.dp else 14.dp).widthIn(max = 360.dp)) {
+                    onOpen(session.id)
+                }
             }
             Spacer(Modifier.weight(if (compact) .04f else .12f))
         }
     }
-    if (quickStart) StarlightQuickStart(recent, recentStatus, onDismiss = { quickStart = false }, onOpen, onQuickStart)
 }
 
 private class StarlightLayout {
@@ -192,55 +237,19 @@ private class StarlightLayout {
 }
 
 @Composable
-private fun StarlightQuickStart(
-    recent: SessionEntity?, recentStatus: RowStatus, onDismiss: () -> Unit,
-    onOpen: (String) -> Unit, onQuickStart: (String) -> Unit,
-) {
-    val entries = remember {
-        listOf(
-            Triple(R.string.sugar_quick_files, R.string.sugar_quick_files_prompt, SugarCandy.File),
-            Triple(R.string.sugar_quick_research, R.string.sugar_quick_research_prompt, SugarCandy.Search),
-            Triple(R.string.sugar_quick_script, R.string.sugar_quick_script_prompt, SugarCandy.Tool),
-            Triple(R.string.sugar_quick_summary, R.string.sugar_quick_summary_prompt, SugarCandy.Context),
-        )
-    }
-    DDialog(onDismiss, stringResource(R.string.sugar_home_quick), buttons = {}) {
-        recent?.let { session ->
-            val mark = when (recentStatus) {
-                RowStatus.Running -> SugarCandy.Tool
-                RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
-                RowStatus.Idle -> SugarCandy.Done
-            }
-            val status = when (recentStatus) {
-                RowStatus.Running -> stringResource(R.string.reply_process_running)
-                RowStatus.Approval, RowStatus.Question -> stringResource(R.string.waiting_approval)
-                RowStatus.Idle -> null
-            }
-            QuickStartRow(listOfNotNull(session.title, status).joinToString(" · "), mark) {
-                onDismiss()
-                onOpen(session.id)
-            }
-        }
-        entries.forEach { (title, prompt, mark) ->
-            val text = stringResource(prompt)
-            QuickStartRow(stringResource(title), mark) {
-                onDismiss()
-                onQuickStart(text)
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickStartRow(title: String, mark: SugarCandy, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().pressable(onClick, onClickLabel = title).heightIn(min = 48.dp).padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun ResumeTaskRow(title: String, mark: SugarCandy, colors: DshColors, modifier: Modifier, onClick: () -> Unit) {
+    Row(modifier.background(colors.bgLayer1, Radius.lg).border(Hairline, colors.borderL1, Radius.lg)
+        .pressable(onClick, shape = Radius.lg, onClickLabel = title)
+        .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SugarCandyMark(mark, 18.dp)
-        Text(title, style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f, fill = false), style = DshType.s14m, color = colors.labelPrimary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DIcon(R.drawable.dsw_chevron_right_outline, tint = colors.labelSecondary)
     }
 }
 
-private class StarlightScene {
+private class StarlightScene(private val period: HomePeriod) {
     private val random = Random.Default
     // Same outline and view box as starlight_candy.xml. Sample it once in vector coordinates.
     private val outline = PathMeasure(PathParser().parsePathString(CandyOutline).toPath().asAndroidPath(), true).let { measure ->
@@ -251,22 +260,36 @@ private class StarlightScene {
         }
     }
     private var time by mutableFloatStateOf(0f)
+    private var cachedRadius = 0f
+    private lateinit var aura: Brush
     private val stars = List(40) { Star(it).apply { reset(0f, initial = true) } }
     private val waves = ArrayList<Wave>(6)
     private val crests = ArrayList<Crest>(12)
     private val apps = ArrayList<App>(3)
     private var previousApp = -1
     private var previousStar = -1
-    private var arrivedAt = -2_000f
+    val candy = CandyMotion()
+    var dragged = false
+    val spread get() = smooth(time, 0f, 640f)
+    val greetingAlpha get() = smooth(time, 40f, 330f)
+    val rowAlpha get() = smooth(time, 120f, 410f)
 
-    fun pose(width: Float) = crystalPose(time, time - arrivedAt, width)
+    fun pose(width: Float) = candy.pose(time, width)
 
-    fun advance(delta: Float) { time += delta }
+    fun advance(delta: Float) {
+        time += delta
+        candy.advance(delta, time)
+    }
 
-    fun touch(point: Offset, hub: Offset?, width: Float) {
-        if (hub == null || width <= 0f) return
+    fun tap(hub: Offset, width: Float) {
+        val burst = candy.tap(time)
+        touch(hub + candy.offset, hub, width, burst)
+    }
+
+    fun touch(point: Offset, hub: Offset, width: Float, burst: Boolean = false) {
+        if (width <= 0f) return
         if (waves.size >= 6) waves.removeAt(0)
-        val local = (point - hub) / width
+        val local = (point - hub - candy.offset) / width
         var inside = false
         var distance = Float.POSITIVE_INFINITY
         var previous = outline.last()
@@ -278,7 +301,7 @@ private class StarlightScene {
             distance = min(distance, (current - local).getDistance())
             previous = current
         }
-        waves += Wave(point, if (inside) 0f else distance * width, time)
+        waves += Wave(point, if (inside) 0f else distance * width, time, burst)
     }
 
     fun draw(scope: DrawScope, width: Float, height: Float, hub: Offset, candyWidth: Float, night: Boolean) = with(scope) {
@@ -287,13 +310,31 @@ private class StarlightScene {
             (t - app.start >= 2240f).also { expired -> if (expired) stars[app.star].start += 2240f }
         }
         val auraRadius = min(width * .41f, candyWidth * 1.85f)
-        if (auraRadius > 0f) drawCircle(Brush.radialGradient(AuraColors, hub, auraRadius), auraRadius, hub)
-        crystalOrbits(hub, candyWidth, width, height, t)
+        val center = hub + candy.offset * .4f
+        if (auraRadius > 0f) {
+            if (auraRadius != cachedRadius) {
+                cachedRadius = auraRadius
+                aura = Brush.radialGradient(AuraColors, Offset.Zero, auraRadius)
+            }
+            translate(center.x, center.y) { drawCircle(aura, auraRadius, Offset.Zero) }
+        }
+        crystalOrbits(center, candyWidth, width, height, t, period)
         crests.clear()
         val iterator = waves.iterator()
         while (iterator.hasNext()) {
             val wave = iterator.next()
             val age = t - wave.start
+            if (wave.burst && age < 950f) {
+                val phase = age / 950f
+                val fade = 1f - phase
+                val radius = 36f + 145f * (1f - fade * fade * fade)
+                for (i in 0 until 36) {
+                    val a = i * (PI / 18).toFloat() + phase * .39f
+                    val ray = Offset(cos(a), sin(a)) * (radius * (.6f + .38f * abs(sin(i * 19f))))
+                    drawCircle(period.stars[i % 3], if (i % 3 == 0) 3f else 1.6f,
+                        wave.origin + ray + Offset(0f, phase * phase * 22f), alpha = fade)
+                }
+            }
             val end = maxOf(260f, wave.hit + 155f)
             if (!wave.arrived && radius(age) >= wave.hit) {
                 wave.arrived = true
@@ -323,7 +364,7 @@ private class StarlightScene {
             if (alpha <= 0f) continue
             val point = app?.position ?: displace(star.position(t, width, height, hub, candyWidth))
             val radius = star.radius * (.86f + .14f * twinkle + glow * .83f)
-            val tint = StarColors[star.color]
+            val tint = period.stars[star.color]
             if (star.bright) {
                 drawCircle(tint, radius * 1.9f, point, alpha = alpha * .11f)
                 drawCircle(tint, radius * 1.35f, point, alpha = alpha * .15f)
@@ -389,7 +430,7 @@ private class StarlightScene {
         val badge = Badges.indices.filter { it != previousApp }.random(random)
         if (apps.size >= 3) apps.removeAt(0).also { stars[it.star].start += time - it.start }
         apps += App(star.index, badge, star.position(time, width, height, hub, candyWidth), time)
-        arrivedAt = time
+        candy.hit(time)
         previousApp = badge
         previousStar = star.index
     }
@@ -425,7 +466,7 @@ private class StarlightScene {
             verticalPhase = random.between(0f, (PI * 2).toFloat())
             drift = random.between(-.005f, .005f)
             radius = if (bright) random.between(1.35f, 2.35f) else random.between(.60f, 1.45f)
-            color = random.nextInt(StarColors.size)
+            color = random.nextInt(period.stars.size)
             alpha = if (bright) random.between(.70f, .98f) else random.between(.37f, .74f)
         }
 
@@ -441,11 +482,11 @@ private class StarlightScene {
             val span = min(height * .39f, 224f)
             val yDrift = (cos(verticalPhase + elapsed * (.31f + .36f * depth)) - cos(verticalPhase)) * 14f * depth
             val y = bounce(v * span + yDrift, -.58f * span, .58f * span)
-            return Offset(if (index % 2 == 0) x else width - x, hub.y + y)
+            return Offset(if (index % 2 == 0) x else width - x, hub.y + y) + candy.offset * (.35f + depth * .7f)
         }
     }
 
-    private data class Wave(val origin: Offset, val hit: Float, val start: Float, var arrived: Boolean = false)
+    private data class Wave(val origin: Offset, val hit: Float, val start: Float, val burst: Boolean, var arrived: Boolean = false)
     private data class Crest(val origin: Offset, val radius: Float, val strength: Float)
     private data class App(val star: Int, val badge: Int, val position: Offset, val start: Float)
 }
@@ -461,7 +502,6 @@ private fun bounce(value: Float, low: Float, high: Float): Float =
 private fun Random.between(low: Float, high: Float) = low + (high - low) * nextFloat()
 
 private const val CandyOutline = "M99.2 80.3L46.8 171.7C27.6 205.2 37.3 222 76 222H180C218.7 222 228.4 205.2 209.2 171.7L156.8 80.3C137.6 46.8 118.4 46.8 99.2 80.3Z"
-private val StarColors = listOf(Color(0xFF3C76D5), Color(0xFF7760CC), Color(0xFF2B9BA6), Color(0xFF3490DE))
 private val AuraColors = listOf(Color(0x28AACFFE), Color(0x14C4D6FD), Color(0x00C4D6FD))
 private class Badge(color: Long, data: String) {
     val color = Color(color)
