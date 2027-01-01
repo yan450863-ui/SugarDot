@@ -33,6 +33,14 @@ class TaskIslandTest {
         }
     }
 
+    @Test fun reopeningAnOldConversationDoesNotReplayItsResult() {
+        val start = LoggedEvent(1, "turn/start", 1, buildJsonObject { put("turn", 1) })
+        val end = LoggedEvent(2, "turn/end", 2, buildJsonObject { put("turn", 1); put("reason", buildJsonObject { put("kind", "completed") }) })
+        val live = SessionLive("one", events = listOf(start, end))
+        assertEquals(R.string.float_idle, live.floatLabel(ScreenRoute.Unknown))
+        assertEquals(R.string.float_done, live.copy(events = listOf(start, end.copy(time = System.currentTimeMillis()))).floatLabel(ScreenRoute.Unknown))
+    }
+
     @Test fun resumeRequiresConfirmedPause() {
         val stopped = LoggedEvent(1, "app/stopped", 1, buildJsonObject { put("paused", true) })
         val live = SessionLive("one", events = listOf(stopped))

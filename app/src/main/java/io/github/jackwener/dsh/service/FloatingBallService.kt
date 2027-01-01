@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -59,6 +60,7 @@ import io.github.jackwener.dsh.core.capability.ScreenRoute
 import io.github.jackwener.dsh.core.capability.routeFor
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.ActivityStarts
+import io.github.jackwener.dsh.core.platform.AppLanguage
 import io.github.jackwener.dsh.core.platform.Notifications
 import io.github.jackwener.dsh.core.session.MissionAction
 import io.github.jackwener.dsh.core.session.PanelSession
@@ -69,6 +71,7 @@ import io.github.jackwener.dsh.feature.quick.QuickDraft
 import io.github.jackwener.dsh.feature.quick.captureScreenAttachment
 import io.github.jackwener.dsh.feature.quick.captureSystemBars
 import io.github.jackwener.dsh.feature.quick.nextScreenFrame
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -371,7 +374,12 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         }
     }
 
-    private fun overlayView() = ComposeView(this).apply {
+    private fun overlayContext(): Context {
+        val language = AppLanguage.current(this) ?: return this
+        return createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag(language)) })
+    }
+
+    private fun overlayView() = ComposeView(overlayContext()).apply {
         setViewTreeLifecycleOwner(this@FloatingBallService)
         setViewTreeSavedStateRegistryOwner(this@FloatingBallService)
         visibility = View.GONE
@@ -546,6 +554,14 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
 
     private fun open() {
         if (bar != null) return
+        scope.launch {
+            // Identify the app before the editor takes focus. No pixels are read until the camera tap.
+            val source = DshAccessibilityService.instance?.let { it.consumeQuickPanelSource(it.markQuickPanelLaunch()) }
+            if (bar == null && !inFront && !screenHidden) openBar(source)
+        }
+    }
+
+    private fun openBar(source: DshAccessibilityService.QuickSource?) {
         val current = draft ?: run {
             val target = focused?.takeIf { label != R.string.float_idle }
                 ?: PanelSession.reopen(this, System.currentTimeMillis()) { store.status.value[it]?.let { s -> s != RowStatus.Idle } == true }
@@ -560,7 +576,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
             FloatingBar(current, label, action, canSend, island, dockRight, y.dp, ::closeBar, {
                 ActivityStarts.start(this, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, id))
                 closeBar()
-            }, { control -> changeTask(current, control) }, { capture(current) }, { send(current) })
+            }, { control -> changeTask(current, control) }, { capture(current, source) }, { send(current) })
         }
         editor.isFocusableInTouchMode = true
         editor.setOnKeyListener { _, key, event ->
@@ -591,7 +607,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         render()
     }
 
-    private fun notice(message: Int) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun notice(message: Int) = Toast.makeText(overlayContext(), message, Toast.LENGTH_SHORT).show()
 
     private fun runAction(current: QuickDraft, block: suspend (String) -> Unit) {
         if (current.busy || draft !== current) return
@@ -618,16 +634,13 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         }
     }
 
-    private fun capture(current: QuickDraft) = runAction(current) {
+    private fun capture(current: QuickDraft, source: DshAccessibilityService.QuickSource?) = runAction(current) {
         val service = DshAccessibilityService.instance
         if (Build.VERSION.SDK_INT < 30) return@runAction notice(R.string.quick_capture_unsupported)
         if (service == null) return@runAction notice(R.string.ball_screen_needs_a11y)
+        if (source == null) return@runAction notice(R.string.quick_capture_no_source)
         bar?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
-        hidingOverlays {
-            val source = service.consumeQuickPanelSource(service.markQuickPanelLaunch())
-                ?: return@hidingOverlays notice(R.string.quick_capture_no_source)
-            captureScreenAttachment(service, source, wm.captureSystemBars(), ::notice)?.let(current::replaceScreen)
-        }
+        captureScreenAttachment(service, source, wm.captureSystemBars(), ::notice)?.let(current::replaceScreen)
     }
 
     private fun send(current: QuickDraft) = runAction(current) { id ->

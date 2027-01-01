@@ -46,7 +46,10 @@ internal fun SessionLive.floatAction(mission: Mission?): FloatAction? = when {
 
 internal fun SessionLive.floatLabel(route: ScreenRoute): Int {
     if (wasPaused) return R.string.sidebar_paused
-    return AgentStatus.of(this, route).islandLabel(assistantPreview?.let { !it.thinking && it.text.isNotBlank() } == true)
+    val status = AgentStatus.of(this, route)
+    if (status is CapsuleStatus.Ended && System.currentTimeMillis() - events.last().time >= AgentStatus.ENDED_MS)
+        return R.string.float_idle
+    return status.islandLabel(assistantPreview?.let { !it.thinking && it.text.isNotBlank() } == true)
 }
 
 internal enum class FloatingEntry { Ball, Island }
