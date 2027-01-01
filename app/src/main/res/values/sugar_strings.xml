@@ -50,7 +50,7 @@
     <string name="sugar_effort_high">高</string>
     <string name="sugar_effort_max">最高</string>
     <string name="sugar_brand">@string/app_name</string>
-    <string name="sugar_default_greeting">你好，我是小点。</string>
+    <string name="sugar_default_greeting">你好，我是糖点。</string>
     <string name="sugar_new_chat">新聊天</string>
     <string name="sugar_new_conversation">新对话</string>
     <string name="sugar_projects">项目</string>

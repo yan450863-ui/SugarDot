@@ -45,7 +45,7 @@ async function fit(p) {
     await p.clock.install();
     await p.goto(testUrl);
     await p.locator('.studyDot').waitFor();
-    assert.equal(await p.locator('#title').textContent(), '小点识题');
+    assert.equal(await p.locator('#title').textContent(), '糖点识题');
     const count = () => p.locator('.studyHead span').innerText();
     assert.equal(await count(), '01 / 06');
     await fit(p);
@@ -515,7 +515,7 @@ async function fit(p) {
     assert(network.every((url) => url.startsWith('https://mock.test/')));
     assert.deepEqual(errors, []);
     console.log(
-      'PASS 小点识题：手机视口与横屏、拖动、演示与暂停、错题、导入、图片入口、返回智能体；模拟授权/拒绝、取题/选图、设置返回、只发送确认的题组、AI 连练异常阻断/自动播放/重播不重发、不落盘。'
+      'PASS 糖点识题：手机视口与横屏、拖动、演示与暂停、错题、导入、图片入口、返回智能体；模拟授权/拒绝、取题/选图、设置返回、只发送确认的题组、AI 连练异常阻断/自动播放/重播不重发、不落盘。'
     );
   } finally {
     await b.close();

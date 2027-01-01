@@ -204,8 +204,8 @@ function terminal() {
 function handoffs() {
   if (!submenu('跨应用协作')) return;
   btn('随屏助手', companion, 'item active');
-  btn('选取截图，让小点指导下一步', guided, 'item active');
-  note('截图由你选择，需要视觉模型和发送确认。请先遮挡个人信息。小点不会持续读屏或替你点击。');
+  btn('选取截图，让糖点指导下一步', guided, 'item active');
+  note('截图由你选择，需要视觉模型和发送确认。请先遮挡个人信息。糖点不会持续读屏或替你点击。');
   if (!native) {
     note('浏览器不能调用鸿蒙应用面板。地图、邮件、日历、分享、查航班和快递需要原生宿主。');
     return;

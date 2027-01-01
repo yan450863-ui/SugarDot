@@ -26,7 +26,7 @@ body:
     attributes:
       label: 你尝试了什么任务？
       description: 请写出简短的操作步骤。如涉及其他 App，请注明名称和版本。
-      placeholder: 例如，让小点打开系统设置，搜索字体大小，找到入口后停下。
+      placeholder: 例如，让糖点打开系统设置，搜索字体大小，找到入口后停下。
     validations:
       required: true
   - type: input

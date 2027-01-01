@@ -288,7 +288,7 @@ footer {
   margin-left: auto;
 }
 .turn.assistant:before {
-  content: '小点';
+  content: '糖点';
   display: block;
   margin-bottom: 7px;
   color: var(--blue);

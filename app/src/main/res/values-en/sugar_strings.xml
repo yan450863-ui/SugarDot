@@ -49,7 +49,7 @@
     <string name="sugar_effort_medium">Medium</string>
     <string name="sugar_effort_high">High</string>
     <string name="sugar_effort_max">Max</string>
-    <string name="sugar_default_greeting">Hi, I’m 小点.</string>
+    <string name="sugar_default_greeting">Hi, I’m SugarDot.</string>
     <string name="sugar_new_chat">New chat</string>
     <string name="sugar_new_conversation">New conversation</string>
     <string name="sugar_projects">Projects</string>

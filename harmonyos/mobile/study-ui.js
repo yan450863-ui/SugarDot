@@ -64,7 +64,7 @@ globalThis.onStudyState = (state) => {
   if (!studyNative() || !Object.hasOwn(studyNames, state)) return;
   studyPhase = state;
   $('studyStart').querySelector('span').textContent =
-    state === 'review' ? (portableOCR ? '小点识题 · 取图识字' : '小点识题 · 核对文字') : '小点识题';
+    state === 'review' ? (portableOCR ? '糖点识题 · 取图识字' : '糖点识题 · 核对文字') : '糖点识题';
   studyRefresh?.();
   if (state === 'review' && !busy && !foreground && !sheet.open && !activeAsk && s.mode !== 'pc')
     studyRoom('mine');
@@ -132,7 +132,7 @@ function studyRoom(
   draft = '',
   resumeVisionChoice = ''
 ) {
-  if (s.mode === 'pc' || activeAsk || !show('小点识题')) return;
+  if (s.mode === 'pc' || activeAsk || !show('糖点识题')) return;
   if (!keyFor) restoreModelKey();
   sheet.classList.add('studySheet');
   const strap = node('div', null, 'studyStrap', panel);
@@ -311,17 +311,17 @@ function studyRoom(
       dock
     );
     const ballText = revealed ? (at === deck.length - 1 ? '小结' : '下一题') : '看解析';
-    ball.setAttribute('aria-label', '小点' + ballText);
+    ball.setAttribute('aria-label', '糖点' + ballText);
     const dotIcon = node('span', null, 'dotIcon', ball);
     icon(dotIcon, 'star');
-    ball.title = '小点 · ' + ballText + '（左右拖动可换边）';
+    ball.title = '糖点 · ' + ballText + '（左右拖动可换边）';
     node(
       'small',
       auto
         ? '自动演示中 · 可随时暂停'
         : revealed
-          ? '点蓝色小点继续，左右拖动可换边'
-          : '点蓝色小点看解析，或自己选答案',
+          ? '点蓝色悬浮球继续，左右拖动可换边'
+          : '点蓝色悬浮球看解析，或自己选答案',
       '',
       dock
     );
@@ -454,7 +454,7 @@ function studyRoom(
         try { return host.studyDirectStatus(); } catch (_) { return 'unknown'; }
       };
       const reasons = {
-        missing: '系统未列出「小点闪控球直读」。这台设备可能不开放此扩展。',
+        missing: '系统未列出「糖点闪控球直读」。这台设备可能不开放此扩展。',
         disabled: '系统已登记直读服务，但尚未启用。若无障碍设置中没有开关，这台设备目前无法直读其他应用。无需修改 API 或添加题库。',
         hidden: '系统已隐藏直读服务，当前无法通过设置启用。无需反复查找。',
         unconfigured: '系统未登记读取能力，当前无法读取其他应用。',
@@ -535,7 +535,7 @@ function studyRoom(
             const why = sendImage
               ? `接收方：${new URL(address()).host} · ${requestModel}。每次取题只发一张图，可能计费。不联网搜索，关球即停。`
               : portableOCR
-              ? '图片在内存暂存两分钟，需手动返回小点取图识字。再次点击会替换上一张。'
+              ? '图片在内存暂存两分钟，需手动返回糖点取图识字。再次点击会替换上一张。'
               : `${requestModel} · ${new URL(address()).host}\n${onlineSearch ? '已启用联网搜索。模型服务可能把查询交给搜索服务，可能另计费用。' : '直接调用模型，不请求网页搜索。'}\n点球后仅发送提取的题目和选项文字，可能计费。请避开私人信息。关闭球或清除密钥即停止。`;
             const capture = sendImage
               ? (fast ? '极速直发：不做本机识字和隐私预检。' : '发图前先在本机识字预检，可能误判或漏检。') +
@@ -545,7 +545,7 @@ function studyRoom(
               : source === 'direct'
               ? '不截图、不录屏、不读剪贴板。只在你点球时读取当前应用的可见文字。首次识别到题目后，只读该应用，直到关闭球。请只在允许辅助的练习页点球。系统不提供文字时直接停止。'
               : source === 'share'
-              ? '不截图，不读剪贴板。请选中题目文字，系统分享给「小点闪控球」，再点球解答。未发送的文字在两分钟后清除。'
+              ? '不截图，不读剪贴板。请选中题目文字，系统分享给「糖点闪控球」，再点球解答。未发送的文字在两分钟后清除。'
               : '每次点球调用系统截图一次，画面可能包含通知。仅在本机识字，图片不上传。答案直接显示在球上，系统可能提示截屏。';
             const ok = await ask(
               sendImage ? '允许本次点球发图给 AI？' : useAI ? '本次开启智能识题？' : '开启本机闪控球？',
@@ -582,11 +582,11 @@ function studyRoom(
       const how = node('details', null, 'ballHelp', card);
       node('summary', '如何连续识题？', '', how);
       note(
-        partnerBall ? '打开原生练习·联调，选择「核对小点连接」，确认接收方后允许本次练习。每次点球只请求一题。离开练习或重新开球后需再次授权。' :
+        partnerBall ? '打开原生练习·联调，选择「核对糖点连接」，确认接收方后允许本次练习。每次点球只请求一题。离开练习或重新开球后需再次授权。' :
         strictBall ? '开启后在允许辅助的练习页点球。首次识别后只读该应用，关闭球后解除绑定。仅返回当题答案，约 12 秒后清除。未开放文字、图片题或题面不完整时停止。' :
         '默认只发一道题的文字。卷面多题或文字漏项：设置支持图片的中转模型，开球前勾选「AI 看图 · 发送截图」并确认。点球识别一屏，按题号核对答案；「屏内2」指画面中第 2 个题块，不是原题号。判断显示对错，填空按空翻页。1/4 表示共 4 页答案，点球翻页，末页再点才重新发图。换屏可等 12 秒让旧答案清空。截断题请滑到完整后重截。识别中半秒后再点可取消。仅在允许辅助且无隐私的练习页使用。\n' +
         '看图默认极速直发，不在本机识字或检查隐私。「1.A 2.B」表示第 1 题选 A、第 2 题选 B。「屏内序」按画面位置计数。若勾选预检，看到「第几行·未发图」表示本机拦截，行号不是题号。\n' +
-        '分享文字：选中一道题和选项，分享给「小点闪控球」，等球显示「已收到题」再点。' +
+        '分享文字：选中一道题和选项，分享给「糖点闪控球」，等球显示「已收到题」再点。' +
         (canCheckDirect ? '\n点球直读（实验）：仅在系统支持且你已授权时，读取应用开放的文字。更换应用请关球重开；读取失败不会改为截图。' : ''),
         how
       );
@@ -653,7 +653,7 @@ function studyRoom(
                 '取题发送约 94% 的画面，请避开通知。多题一次发，' + (fast ? '选择、判断合并显示，' : '') + '填空按空显示。点球翻页，末页再点重截。'
             : ai
               ? (needKey ? '请先设置模型密钥。' : '') + (shared
-                ? '选中题目 → 分享给「小点闪控球」→ 点球。API 直接回答，不用录题。'
+                ? '选中题目 → 分享给「糖点闪控球」→ 点球。API 直接回答，不用录题。'
                 : '默认只发单题文字。卷面多题、选项漏读、判断或填空，开球前请勾选「AI 看图」。')
               : '当前版本不支持 AI 闪控球，可使用下方手动讲题。';
       }
@@ -761,7 +761,7 @@ function studyRoom(
       if (
         !(await ask(
           title,
-          `${db.model} · ${new URL(address()).host}\n\n${text}\n\n不带图片、对话历史、长期记忆或工具。${continuous ? '一次请求，收到答案后只在小点内翻页。' : ''}`,
+          `${db.model} · ${new URL(address()).host}\n\n${text}\n\n不带图片、对话历史、长期记忆或工具。${continuous ? '一次请求，收到答案后只在糖点内翻页。' : ''}`,
           null,
           '确认发送',
           '取消'
