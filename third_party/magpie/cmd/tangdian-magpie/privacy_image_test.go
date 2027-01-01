@@ -12,14 +12,28 @@ import (
 )
 
 func TestImageSpans(t *testing.T) {
+	if imageSpans(nil, [][]redact.Found{nil}, 0.8) != nil || imageSpans([]string{"line"}, nil, 0.8) != nil {
+		t.Fatal("accepted mismatched OCR and model lines")
+	}
 	hits := [][]redact.Found{nil, {
 		{Start: 0, End: 6, Score: 0.3},
 		{Start: 9, End: 20, Score: 0.8},
 		{Start: 29, End: 42, Score: 0.95},
 	}}
-	data, err := json.Marshal(imageSpans(hits, 0.8))
+	data, err := json.Marshal(imageSpans([]string{"", "plain text without sensitive data in this line"}, hits, 0.8))
 	if err != nil || string(data) != "[[],[[9,20],[29,42]]]" {
 		t.Fatalf("unexpected image spans %s: %v", data, err)
+	}
+}
+
+func TestImageRulesSupplementModel(t *testing.T) {
+	const prefix = "📞电话："
+	const number = "138-0013-8000"
+	texts := []string{prefix + number, "订单号是 " + number, "联系 138 0013 8000"}
+	hits := [][]redact.Found{{{Start: len(prefix), End: len(prefix) + 3, Score: 1}}, {{Start: len("订单号是 "), End: len(texts[1]), Label: "private_phone", Score: 1}}, nil}
+	got := imageSpans(texts, hits, 0.9)
+	if len(got[0]) != 1 || got[0][0] != [2]int{len(prefix), len(texts[0])} || len(got[1]) != 0 || len(got[2]) != 1 || got[2][0] != [2]int{len("联系 "), len(texts[2])} {
+		t.Fatalf("incomplete or overlapping rule ranges: %v", got)
 	}
 }
 

@@ -1,10 +1,119 @@
 package redact
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestTrustedContactTags(t *testing.T) {
+	a, b, room := Peer("host:first"), Peer("host:second"), Peer("room:private")
+	o := Options{Personal: true}
+	for _, value := range []string{"138-0013-8000", "jane.doe@acme.io"} {
+		tag, n := a.Mask(value, o)
+		if n != 1 || tag == value || b.Restore(tag) != tag {
+			t.Fatal("contact leaked before use")
+		}
+		same, _ := b.Mask(value, o)
+		private, _ := room.Mask(value, o)
+		if same != tag || private == tag || b.Restore(tag) != value || room.Restore(tag) != tag {
+			t.Fatal("contact alignment or isolation failed")
+		}
+	}
+	const order = "订单号是 138-0013-8000"
+	if out, _ := a.Mask(order, o); out != order {
+		t.Fatal("known phone reused as order ID")
+	}
+	tag, _ := a.Mask("138-0013-8000", o)
+	if out, _ := a.Mask("memo=138-0013-8000", o); out != "memo="+tag {
+		t.Fatal("known contact changed placeholder outside phone field")
+	}
+	for _, kind := range []string{"PERSON", "PASSWORD", "SECRET"} {
+		if a.put(kind, "same-value", span{by: ByRule}) == b.put(kind, "same-value", span{by: ByRule}) {
+			t.Fatal("aligned", kind)
+		}
+	}
+	blocked, _ := a.Mask("139-0013-8001", Options{Personal: true, Actions: map[string]string{"PHONE": Block}})
+	if blocked == "139-0013-8001" || a.Restore(blocked) != blocked {
+		t.Fatal("blocked value retained")
+	}
+}
+
+func TestPeerEncryptedRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "peers.enc")
+	key := bytes.Repeat([]byte{1}, 32)
+	open := func() {
+		t.Helper()
+		if err := OpenPeerStore(path, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save := func() {
+		t.Helper()
+		if err := SavePeers(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open()
+	t.Cleanup(func() {
+		peers.Lock()
+		defer peers.Unlock()
+		if peers.timer != nil {
+			peers.timer.Stop()
+		}
+		peers.store, peers.timer = nil, nil
+		peers.entries = make(map[PeerScope]map[string]*peerEntry)
+		peers.count, peers.dirty = 0, false
+	})
+	a, b := Peer("host:restart"), Peer("host:unrelated")
+	const value = "138 0013 8088"
+	tag, _ := a.Mask(value, Options{Personal: true})
+	old := a.put("SECRET", "expired-canary", span{by: ByRule})
+	peers.Lock()
+	peers.entries[a][old].expires = time.Now().Add(-time.Hour)
+	peers.entries[a][tag].expires = time.Now().Add(time.Hour)
+	peers.Unlock()
+	save()
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 || bytes.Contains(data, []byte(value)) || bytes.Contains(data, []byte(tag)) || bytes.Contains(data, []byte(a.scope)) {
+		t.Fatal("invalid encrypted snapshot")
+	}
+	open()
+	before := time.Now()
+	if a.Restore(old) != old || b.Restore(tag) != tag || a.Restore(tag) != value {
+		t.Fatal("restart restored wrong scope or expiry")
+	}
+	save()
+	open()
+	peers.Lock()
+	entry := peers.entries[a][tag]
+	peers.Unlock()
+	if entry == nil || entry.expires.Before(before.Add(peerLifetime)) {
+		t.Fatal("renewal was lost")
+	}
+	if next, _ := a.Mask(value, Options{Personal: true}); next != tag {
+		t.Fatal("tag changed on restart")
+	}
+	if OpenPeerStore(path, make([]byte, 32)) == nil || a.Restore(tag) != tag {
+		t.Fatal("wrong key accepted")
+	}
+	data[0] ^= 1
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if OpenPeerStore(path, key) == nil || a.Restore(tag) != tag {
+		t.Fatal("modified snapshot accepted")
+	}
+	path = filepath.Join(t.TempDir(), "missing", "peers.enc")
+	open()
+	a.Mask(value, Options{Personal: true})
+	if SavePeers() == nil || a.Restore(tag) != value {
+		t.Fatal("failed write broke memory mapping")
+	}
+}
 
 func TestPeerIsolation(t *testing.T) {
 	const phone = "13912345678"

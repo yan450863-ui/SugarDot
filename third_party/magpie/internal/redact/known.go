@@ -263,7 +263,9 @@ func standsAlone(kind, s string, a, b int) bool {
 	}
 	is := func(c byte, set string) bool { return c != 0 && strings.IndexByte(set, c) >= 0 }
 	switch kind {
-	case "PHONE", "BANK_CARD", "ID_CARD", "IBAN", "SSN", "PASSPORT", "SERIAL":
+	case "PHONE":
+		return !is(before, alnum) && !is(after, alnum) && !phoneID(s, a, b)
+	case "BANK_CARD", "ID_CARD", "IBAN", "SSN", "PASSPORT", "SERIAL":
 		return !is(before, alnum) && !is(after, alnum)
 	case "IP", "MAC":
 		// not a piece of a longer address or a version: 1.2.3.45, 1.2.3.4.5

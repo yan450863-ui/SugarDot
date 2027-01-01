@@ -58,7 +58,7 @@ var currencies = []string{"$", "¥", "￥", "€", "£", "usd", "cny", "rmb", "e
 // phoneAt says the PHONE rule's s[a:b] is a phone, not an id of the same
 // form.
 func phoneAt(s string, a, b int) bool {
-	if b-a > 11 {
+	if strings.HasPrefix(s[a:b], "+86") || strings.HasPrefix(s[a:b], "86") {
 		return true // +86, 86
 	}
 	if name, prev, ok := fieldName(s, a); ok {
@@ -78,6 +78,25 @@ func phoneAt(s string, a, b int) bool {
 		return phoneName(seg)
 	}
 	return !idWordBefore(s, a, true)
+}
+
+// An explicit ID label also overrides a phone guessed by the model.
+func phoneID(s string, a, b int) bool {
+	if a < 0 || b > len(s) || a >= b || strings.HasPrefix(s[a:b], "+") {
+		return false
+	}
+	if name, prev, ok := fieldName(s, a); ok {
+		if phoneName(name) || phoneName(prev) {
+			return false
+		}
+		for _, w := range nameWords(name) {
+			if w == "id" || w == "uid" || w == "order" {
+				return true
+			}
+		}
+		return idWordBefore(name, len(name), false)
+	}
+	return idWordBefore(s, a, false)
 }
 
 // idWordBefore says one of idWords is right before s[a] in prose, as a

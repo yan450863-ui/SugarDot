@@ -21,7 +21,7 @@
     <string name="privacy_image_brush_size">Cell width %1$d px</string>
     <string name="privacy_image_local_note">Hide detected sensitive text on device. Enabling scans draft images. Disabling keeps existing masks. Check before sending.</string>
     <string name="privacy_image_scan_failed">Local image masking failed. Check the classifier or try again.</string>
-    <string name="privacy_scope">Covers integrated model, search and collaboration text. Trusted computers reuse placeholders across collaboration links. Other computers use separate placeholders for each link. Mappings stay in memory for up to 7 days after last use and clear on service restart. Classification hashes and spans last up to 1 day. Rules can miss or misidentify data. Images, websites, shell and direct plugin requests need separate protection. Changes apply to the next request.</string>
+    <string name="privacy_scope">Covers integrated model, search and collaboration text. Trusted hosts share placeholders for identical phone numbers and email addresses. Other values stay separate by host. Untrusted hosts use separate placeholders per link. Collaboration mappings are encrypted on this device and expire 7 days after last use. Classification hashes and spans last up to 1 day. Rules can miss or misidentify data. Images, websites, shell and direct plugin requests need separate protection. Changes apply to the next request.</string>
     <string name="privacy_loading">Loading settings…</string>
     <string name="privacy_saving">Saving settings…</string>
     <string name="privacy_read_error">Privacy settings could not be read. Try again. Your saved configuration is retained.</string>

@@ -61,8 +61,13 @@ class ScreenOcr @Inject constructor() {
         /** Fewer readable elements than this: the tree is not enough, recognize the screenshot too. */
         const val SPARSE = 4
 
+        private val phonePattern = Regex("(?<!\\d)1[3-9]\\d{9}(?!\\d)")
+        private val idLabel = Regex(
+            "(?:订单号|订单编号|工单号|运单号|流水号|\\b(?:order|user)[_ -]?id\\b|\\b(?:id|uid|order)\\b)\\s*(?:是|为|[:：=#])?\\s*$",
+            RegexOption.IGNORE_CASE,
+        )
         private val numberPatterns = listOf(
-            Regex("(?<!\\d)1[3-9]\\d{9}(?!\\d)"),
+            phonePattern,
             Regex("(?<!\\d)\\d{17}[\\dXx](?!\\d)"),
             Regex("(?<!\\d)\\d{16,19}(?!\\d)"),
         )
@@ -87,8 +92,12 @@ class ScreenOcr @Inject constructor() {
             }
             fun original(span: IntRange) = compactMap[span.first]..compactMap[span.last]
             for (pattern in numberPatterns) {
-                pattern.findAll(text).forEach { found += it.range }
-                if (compact != text) pattern.findAll(compact).forEach { found += original(it.range) }
+                fun addNumber(range: IntRange) {
+                    if (pattern == phonePattern && idLabel.containsMatchIn(text.take(range.first))) return
+                    found += range
+                }
+                pattern.findAll(text).forEach { addNumber(it.range) }
+                if (compact != text) pattern.findAll(compact).forEach { addNumber(original(it.range)) }
             }
             codePattern.findAll(text).forEach { found += it.groups[1]!!.range }
             if (compact != text) codePattern.findAll(compact).forEach { found += original(it.groups[1]!!.range) }

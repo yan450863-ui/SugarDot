@@ -10,15 +10,38 @@ import (
 
 const peerLifetime = 7 * 24 * time.Hour
 
-// Only the tag key survives a restart. A peer can never resolve gateway tags.
+// Each peer can resolve only the tags recorded in its own scope.
 type PeerScope struct {
-	key string
+	scope string
 }
 
 func Peer(scope string) PeerScope {
+	return PeerScope{scope: scope}
+}
+
+func peerTag(scope, kind, value string) string {
 	h := hmac.New(sha256.New, key())
 	h.Write([]byte("peer\x00" + scope))
-	return PeerScope{key: string(h.Sum(nil))}
+	return keyedTag(h.Sum(nil), kind, value)
+}
+
+func (p PeerScope) tag(kind, value string, f span) string {
+	if strings.HasPrefix(p.scope, "host:") && (kind == "PHONE" || kind == "EMAIL") {
+		shared := peerTag("trusted-contacts", kind, value)
+		// Only built-in rules establish a shared contact. Later mentions may
+		// be recognized solely from this host's own history.
+		if f.by == ByRule {
+			return shared
+		}
+		peers.Lock()
+		e := peers.entries[p][shared]
+		known := e != nil && e.v == value && time.Now().Before(e.expires)
+		peers.Unlock()
+		if known {
+			return shared
+		}
+	}
+	return peerTag(p.scope, kind, value)
 }
 
 type peerEntry struct {
@@ -31,12 +54,20 @@ var peers = struct {
 	sync.Mutex
 	entries map[PeerScope]map[string]*peerEntry
 	count   int
+	store   *peerStore
+	dirty   bool
+	timer   *time.Timer
 }{entries: make(map[PeerScope]map[string]*peerEntry)}
 
 // One timer also clears idle rooms when no further requests arrive.
 func expirePeers() {
 	peers.Lock()
-	defer peers.Unlock()
+	prunePeers()
+	peers.Unlock()
+	_ = SavePeers()
+}
+
+func prunePeers() {
 	now := time.Now()
 	next := now.Add(peerLifetime)
 	for scope, entries := range peers.entries {
@@ -44,6 +75,7 @@ func expirePeers() {
 			if !now.Before(e.expires) {
 				delete(entries, tag)
 				peers.count--
+				peers.dirty = true
 			} else if e.expires.Before(next) {
 				next = e.expires
 			}
@@ -53,12 +85,12 @@ func expirePeers() {
 		}
 	}
 	if peers.count > 0 {
-		time.AfterFunc(time.Until(next), expirePeers)
+		peers.timer = time.AfterFunc(time.Until(next), expirePeers)
 	}
 }
 
 func (p PeerScope) put(kind, value string, f span) string {
-	tag := keyedTag([]byte(p.key), kind, value)
+	tag := p.tag(kind, value, f)
 	peers.Lock()
 	defer peers.Unlock()
 	now := time.Now()
@@ -76,7 +108,7 @@ func (p PeerScope) put(kind, value string, f span) string {
 		entries[tag] = e
 		peers.count++
 		if peers.count == 1 {
-			time.AfterFunc(peerLifetime, expirePeers)
+			peers.timer = time.AfterFunc(peerLifetime, expirePeers)
 		}
 	} else if e.v != value {
 		panic("ambiguous peer placeholder")
@@ -90,6 +122,7 @@ func (p PeerScope) put(kind, value string, f span) string {
 		e.score = ruleFound
 	}
 	e.expires = now.Add(peerLifetime)
+	peers.dirty = true
 	return tag
 }
 
@@ -131,6 +164,7 @@ func (p PeerScope) Value(tag string) (string, bool) {
 		return "", false
 	}
 	e.expires = now.Add(peerLifetime)
+	peers.dirty = true
 	return e.v, true
 }
 

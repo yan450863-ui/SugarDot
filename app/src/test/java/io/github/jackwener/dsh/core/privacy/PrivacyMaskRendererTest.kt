@@ -42,6 +42,14 @@ class PrivacyMaskRendererTest {
     }
 
     @Test
+    fun groupedOrderIdDoesNotHideTheFollowingPhone() {
+        val text = "订单号是 138-0013-8000，电话：138 0013 8000"
+        assertEquals(listOf("138 0013 8000"), ScreenOcr.sensitiveSpans(text).map { text.substring(it) })
+        assertTrue(ScreenOcr.sensitiveSpans("order_id=13800138000").isEmpty())
+        assertTrue(ScreenOcr.sensitiveSpans("userId: 138 0013 8000").isEmpty())
+    }
+
+    @Test
     fun multipleValuesKeepSurroundingTextAndTheGapBetweenFields() {
         val text = "电话：138 0000 1234  Email test@example.org  备注 OK"
         val line = OcrLine(text, 0, 0, Rect(0, 0, text.length * 10, 20))

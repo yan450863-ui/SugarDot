@@ -153,6 +153,9 @@ func run() error {
 	}
 	defer listener.Close()
 	core := gateway.New()
+	// The mapping cache is optional. Never expose its contents or errors to callers.
+	_ = redact.OpenPeerStore(filepath.Join(settings.Dir(), "peer-mappings.enc"), key)
+	_ = redact.SavePeers() // purge expired mappings after downtime
 	server := &http.Server{
 		Handler:           surface(cfg, core.Handler(), http.HandlerFunc(core.MobileSearch), core),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -272,6 +275,7 @@ func mobilePeerPrivacy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "peer privacy check failed", http.StatusServiceUnavailable)
 		return
 	}
+	_ = redact.SavePeers()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"text": text})
 }
@@ -302,24 +306,23 @@ func mobilePrivacyScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	minimum := pii.Threshold(settings.Shared().RedactModelScore, model)
-	if len(found) != len(request.Texts) {
+	spans := imageSpans(request.Texts, found, minimum)
+	if spans == nil {
 		http.Error(w, "incomplete local privacy scan", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"spans": imageSpans(found, minimum)})
+	_ = json.NewEncoder(w).Encode(map[string]any{"spans": spans})
 }
 
 // Keep every UTF-8 byte range. A clean line must encode as [] rather than null.
-func imageSpans(found [][]redact.Found, minimum float64) [][][2]int {
+func imageSpans(texts []string, found [][]redact.Found, minimum float64) [][][2]int {
+	if len(found) != len(texts) {
+		return nil
+	}
 	result := make([][][2]int, len(found))
 	for i, hits := range found {
-		result[i] = make([][2]int, 0, len(hits))
-		for _, hit := range hits {
-			if hit.Score >= minimum && hit.End > hit.Start {
-				result[i] = append(result[i], [2]int{hit.Start, hit.End})
-			}
-		}
+		result[i] = redact.ImageRanges(texts[i], hits, minimum)
 	}
 	return result
 }

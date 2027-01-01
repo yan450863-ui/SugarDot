@@ -252,7 +252,7 @@ var rules = append([]rule{
 
 	{kind: "EMAIL", re: lazyre.New(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), markers: []string{"@"}, bound: alnum + "_%+-", ok: realEmail, at: emailAt, cat: catPersonal},
 	{kind: "ID_CARD", re: lazyre.New(`[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]`), bound: alnum, ok: chineseID, cat: catPersonal},
-	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d{9}`), bound: alnum, at: phoneAt, cat: catPersonal},
+	{kind: "PHONE", re: lazyre.New(`(?:\+?86[- ]?)?1[3-9]\d(?:[ -]?\d{4}){2}`), bound: alnum, at: phoneAt, cat: catPersonal},
 	{kind: "BANK_CARD", re: lazyre.New(`[3-6]\d{3}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,3})?`), bound: alnum, ok: luhn, cat: catPersonal},
 }, append(moreRules, cryptoRules...)...)
 
@@ -1695,7 +1695,7 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		if act == Warn {
 			if o.Seen != nil {
 				if o.peer != nil {
-					h.Placeholder = keyedTag([]byte(o.peer.key), f.kind, v)
+					h.Placeholder = o.peer.tag(f.kind, v, f)
 				} else {
 					h.Placeholder = tag(f.kind, v)
 				}
@@ -1704,7 +1704,9 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 			continue
 		}
 		b.WriteString(s[last:f.start])
-		if o.peer != nil {
+		if o.peer != nil && act == Block {
+			h.Placeholder = o.peer.tag(f.kind, v, f)
+		} else if o.peer != nil {
 			h.Placeholder = o.peer.put(f.kind, v, f)
 		} else {
 			h.Placeholder = put(f.kind, v)

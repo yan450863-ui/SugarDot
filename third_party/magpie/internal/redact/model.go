@@ -29,6 +29,31 @@ type Found struct {
 // back rather than sent unmasked (gwmw.Safely).
 type Model func(texts []string) [][]Found
 
+// ImageRanges supplements the model with the built-in text rules for OCR. The Android
+// renderer converts these byte offsets to UTF-16 before locating glyphs.
+func ImageRanges(text string, hits []Found, minimum float64) [][2]int {
+	spans := noIDs(text, ruleSpans(text, Options{Secrets: true, Personal: true}))
+	ranges := make([][2]int, 0, len(spans)+len(hits))
+	for _, s := range spans {
+		ranges = append(ranges, [2]int{s.start, s.end})
+	}
+	for _, hit := range hits {
+		if hit.Score >= minimum && hit.End > hit.Start && !(hit.Label == "private_phone" && phoneID(text, hit.Start, hit.End)) {
+			ranges = append(ranges, [2]int{hit.Start, hit.End})
+		}
+	}
+	slices.SortFunc(ranges, func(a, b [2]int) int { return a[0] - b[0] })
+	merged := ranges[:0]
+	for _, r := range ranges {
+		if n := len(merged); n > 0 && r[0] < merged[n-1][1] {
+			merged[n-1][1] = max(merged[n-1][1], r[1])
+		} else {
+			merged = append(merged, r)
+		}
+	}
+	return merged
+}
+
 func MobileMatches(text string, options Options, findings []Found) map[string]string {
 	if options.Model != nil {
 		options.found = map[string][]Found{text: findings}
@@ -357,7 +382,7 @@ func modelFits(s string, a, b int, kind string, args bool) bool {
 		return strings.Trim(v, digits) != "" || cued(s, a, accountCues)
 	case "PHONE":
 		if !numberLike(v) || countDigits(v) < 7 || epochNumber(v) || decimalRe.MatchString(v) || unicode.IsLetter(rune(v[0])) ||
-			notOnePhone(s, a, v) || amountOrCount(s, a, b) || idWordBefore(s, a, false) {
+			notOnePhone(s, a, v) || amountOrCount(s, a, b) || phoneID(s, a, b) {
 			return false
 		}
 		return strings.Trim(v, digits) != "" || v[0] == '0' || cued(s, a, phoneCues)
