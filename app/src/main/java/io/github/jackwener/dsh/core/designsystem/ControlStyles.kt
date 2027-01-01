@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
@@ -100,7 +101,7 @@ internal fun ChoiceStrip(
     val valid = selected in labels.indices
     val index = selected.coerceIn(labels.indices)
     val count = labels.size
-    val style = if (tabs) DshType.base16m else if ((compact && artwork == null) || count > 3) DshType.xs13 else DshType.s14
+    val style = if ((compact && artwork == null) || count > 3) DshType.xs13 else if (tabs) DshType.base16m else DshType.s14
     val connected = !tabs && weights == null && valid && count > 1
     val drag = remember { mutableStateOf<Float?>(null) }
     var pixels by remember { mutableIntStateOf(0) }
@@ -232,8 +233,8 @@ internal fun Modifier.slideChoice(
 ): Modifier {
     val commit by rememberUpdatedState(onSelect)
     val allowed by rememberUpdatedState(enabled)
-    return pointerInput(selected, count, step) {
-        val direction = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    return pointerInput(selected, count, step, direction) {
         try {
             detectHorizontalDragGestures(
                 onDragCancel = { drag.value = null },
