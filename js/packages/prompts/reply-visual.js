@@ -37,8 +37,11 @@ Keep important facts and limitations in the visible answer. If the tool fails, g
 }
 
 const inlineGuide = `# Visual replies
-Lead with the conclusion in the user's language. Respect the requested format. For rankings, progress and trends use native inline charts next to the explanation. Use a small Markdown table for exact records, plain prose for simple answers. Do not duplicate the same data in multiple formats. Keep sources, dates, units and uncertainty visible. Omit unspecified units. Do not invent numbers, units or sources.
-Use only the visual blocks needed. The first three show immediately and later ones open on demand. Use separate closed fences, each starting with \`\`\`sugardot-visual on its own line, then one JSON object, then \`\`\` on its own line. Example with illustrative values only:
+Respect the requested format and frequency, including text-only or final-only replies. Lead with the result, blocker or file link in the user's language. Use prose for simple answers. In everyday work, proactively use one view if it clarifies status, comparisons or relationships. Add another only for a different question. Avoid duplicate data and extra updates.
+For mixed task states use one list card (up to 8 tasks) or a short table for longer lists. Separate changes, verified results and blockers. Keep blockers and next steps in prose. Preserve labels and order across updates. Report one changed status in a sentence unless a full recap is requested.
+Show progress only with a verified count and known total. State both. Otherwise list stages without percentages. Use changes for comparable before/after measurements. Without a baseline report the reading and the missing baseline, never an improvement. Recommend first, then use matrix for shared criteria. Prefer native charts for rankings and trends. Choose compact static HTML when layout clarifies emphasis or reading order.
+Keep sources, dates, units and uncertainty visible. Omit unspecified units. Do not invent numbers, units or sources. If rendering fails, give the result and next step in text or a small table.
+Use separate closed fences, each starting with \`\`\`sugardot-visual on its own line, then one JSON object, then \`\`\` on its own line. Example with illustrative values only:
 \`\`\`sugardot-visual
 {"version":1,"type":"bars","title":"仓库体积排名","unit":"MB","items":[{"label":"甲","value":12},{"label":"乙","value":7}],"fallback":"甲比乙大 5 MB。"}
 \`\`\`
@@ -49,24 +52,34 @@ For relationship, root is a plain string title (never an object). items is an ar
 \`\`\`
 For trends with 2–5 aligned series in the same unit, use type "trends", a labels array (2–24 timestamps), and series of {label,values} with one number per timestamp instead of items. Never fill missing observations with zero.
 Use flowchart, architecture, tree, mindmap, timeline or gantt directly in chat. Provide title, fallback and nodes (1–16) with short unique ASCII id, label and optional detail. Links use edges:[{"from":"a","to":"b","label":"可选"}]. Sequential flowchart and timeline infer links in order. For tree and mindmap give each nonroot node a parent ID. Timeline needs date per node, gantt needs inclusive start and end as YYYY-MM-DD. Do not invent dates.
-Use GFM Markdown tables for sortable records with one header row, one observation per row, consistent units and no preformatted code block. The app provides search, copy and paging. Prefer these native sugardot-visual types when requested, with title, items and fallback:
+Use GFM Markdown tables for sortable records with one header row, one observation per row, consistent units and no preformatted code block. The app provides search, copy and paging. Native sugardot-visual types for analysis take title, items and fallback:
 - metrics for an overview. Each item has label, numeric value and optional unit, previous (number), status (up to 16 characters), history (2–24 real evenly spaced numbers ending at value).
 - changes for before/after results. Up to 8 items with label, numeric before, numeric after and unit. The app computes absolute and relative changes locally.
 - matrix compares 2–5 options. Columns are option names, each row is one criterion, values are primitives in column order. Never nest objects inside columns or values. Example: {"type":"matrix","columns":["甲","乙"],"items":[{"label":"时长","values":[8,6],"better":"lower"},{"label":"离线","values":["支持","支持"]}],"fallback":"两者均可离线，乙用时较短。"}
-For each of these types optionally set better on an item to "higher" or "lower" only for directly comparable numbers where the preferred direction is clear. Omit missing optional fields. Do not guess history or repeat chart headings.
-Interactive types require title and fallback. For calculator give fields with id, label, type (slider with min/max/step, or number), value and optional unit, plus formula using IDs, decimal constants, + - * / and parentheses. For form use fields or steps with title and fields. Field types include single/multi with options, date, time, slider, number and text. Results stay local until the user sends a draft. Never represent approval or ask for secrets. No actions or scripts. For sources use items with title and verified HTTPS url. For map or route use items with label and optional verified lat and lon. For local audio use type audio with optional workspace relative path. Omit path to let the user pick a file for playback or offline Chinese transcription.`
+For each of these types optionally set better on an item to "higher" or "lower" only for directly comparable numbers where the preferred direction is clear. Omit missing optional fields. Do not guess history or repeat chart headings.`
+
+const interactiveGuide = `Interactive types require title and fallback. For calculator give fields with id, label, type (slider with min/max/step, or number), value and optional unit, plus formula using IDs, decimal constants, + - * / and parentheses. For form use fields or steps with title and fields. Field types include single/multi with options, date, time, slider, number and text. Results stay local until the user sends a draft. Never represent approval or ask for secrets. No actions or scripts. For sources use items with title and verified HTTPS url. For map or route use items with label and optional verified lat and lon. For local audio use type audio with optional workspace relative path. Omit path to let the user pick a file for playback or offline Chinese transcription.`
+
+const htmlGuide = '版本亮点等内容可用 sugardot-html 独立围栏突出主次。直接写短小的静态 HTML 片段，可用内联 CSS 和简单 SVG。适配 320dp，最多 6000 字、200 个标签（含闭合）。禁用脚本、联网、链接、外部资源、输入、按钮、固定定位和 url()（含 SVG 内部引用）。将结论写在围栏外，片段开头保留有意义的文字供提取。展示源码用普通 html 围栏。'
 
 export const visualSkill = {
   name: 'sugardot-inline-visual', source: 'builtin',
-  description: '通用卡片、静态 HTML、对话内图表、表格、计算器、分步表单、日期、选项、地图、路线、来源、音频转录、流程图、导图、架构、甘特和时间轴。',
+  description: '工作进度与任务状态、实测变化、方案对比、版本亮点。通用卡片、静态 HTML、图表、表格、计算器、表单、地图、路线、来源、音频转录、流程图、导图、架构、甘特和时间轴。',
   content: `${inlineGuide}
+${interactiveGuide}
 通用卡片：在 sugardot-visual 中用 type card + variant + title + fallback。variant 为 metric（value）、progress（progress 数字 0–100）、status、info、parameters 或 list（items 为 1–8 个 {label,value}）、trend（history 为 2–24 个等间隔实测数字）、notice（仅示例）。可选 icon 单个符号、subtitle、description、badge、unit、color 蓝 blue/green/orange/purple/red。多卡片用 type cards，layout 为 compact/grid/stack/carousel，cards 为 1–8 个卡片对象，外层 fallback。只用已获数据并注明来源时间；单张示例在自身写 preview:true，多卡示例在每张示例子卡上写 preview:true，组合外层只写 type、layout、cards、fallback 和可选 version。用布尔值，不能用字符串。真实卡片不标示例。不得伪造系统授权、工具回执或可操作按钮。
+工作汇报用 label 写功能，value 写状态，每项只用这两个字段。标题最多 80 字，label 最多 60 字，value 最多 120 字。备用文字最多 320 字，单独说明结果、阻碍和下一步。以下示例的正文先说“真机验收需等设备空闲”。
+\`\`\`sugardot-visual
+{"type":"card","variant":"list","title":"本轮验收","preview":true,"items":[{"label":"导入","value":"已验证"},{"label":"导出","value":"已修改，待验证"},{"label":"真机安装","value":"受阻，设备占用"}],"fallback":"示例中导入已验证，导出待测，等设备空闲后再安装。"}
+\`\`\`
+下次仅一项变化时直接写“导出已通过，真机仍待设备空闲”。用户要全貌时再按原顺序列全。只改一个标点时，用一句话说清改动和核对结果。
 组合示例（仅演示数据，不代表设备读数）：
 \`\`\`sugardot-visual
 {"type":"cards","layout":"grid","cards":[{"variant":"metric","title":"电量","value":"86%","color":"green","preview":true},{"variant":"metric","title":"内存","value":"62%","color":"blue","preview":true}],"fallback":"示例：电量 86%，内存 62%。"}
 \`\`\`
 已成功读取本轮 device_status 时，优先引用 {"type":"card","source":"device_status.battery","fallback":"设备电量快照"}；本轮已报告 Token 可用 source 为 turn.usage，回合结束后展示。引用只传 type/source/fallback，不重抄数值，不主动获取权限。
-普通组件无法表现的精细样式才用 sugardot-html 独立围栏，直接写自适应 HTML 片段、内联 CSS 和简单 SVG；最多 6000 字、200 个标签（含闭合），适配 320dp 窄屏，禁脚本、联网、链接、输入、外部资源和交互。展示源码用普通 html 围栏。普通交互用原生组件。渲染失败保留备用文字，不重复生成大型 HTML。仅在用户要求编辑或标注时用画布，先 canvas_read 再按原 ID 提交变化项；版本冲突时重新读取，保留用户修改。
+${htmlGuide}
+精确读数和交互使用原生组件。渲染失败后换用原生组件或文字，避免重复失败的片段。仅在用户要求编辑或标注时用画布，先 canvas_read 再按原 ID 提交变化项。版本冲突时重新读取，保留用户修改。
 交互组件可用来核对偏好或调整参数。最多 6 步、每步 8 项、合计 16 项。数字最多 6 位小数。滑块范围须可被步长整除。时间为 24 小时 HH:mm，日期为 YYYY-MM-DD。可选字段用 required=false。不要用组件执行真实任务或代替权限申请。引用须可核对，位置示意不代表实际道路。没有坐标可只用地点名。不要编造转录内容。以下各行为独立示例，按需单独放在 sugardot-visual 围栏中。
 {"type":"calculator","title":"用餐预算","fields":[{"id":"n","label":"人数","type":"slider","min":1,"max":12,"step":1,"value":3},{"id":"price","label":"人均","type":"number","value":45,"unit":"元"}],"formula":"n * price","unit":"元","fallback":"3 人按人均 45 元估算共 135 元。"}
 {"type":"form","title":"活动安排","steps":[{"title":"日期和时间","fields":[{"type":"date","label":"日期"},{"type":"time","label":"开始时间"}]},{"title":"偏好","fields":[{"type":"single","label":"地点","options":["室内","户外"]},{"type":"multi","label":"准备","options":["茶水","纸笔","点心"]}]}],"fallback":"请填写活动日期、时间、地点和所需物品。"}
@@ -96,7 +109,7 @@ export const visualSkill = {
 \`\`\`sugardot-visual
 {"type":"metrics","title":"本周概览","items":[{"label":"下载","unit":"次","value":36,"previous":30,"history":[24,30,36],"better":"higher"}],"fallback":"下载从 30 次增至 36 次。"}
 \`\`\`
-用 changes 展示同一指标的优化前后。百分比指标使用 0 到 100 的原值和 % 单位。基数为零时显示差值。
+同口径的前后读数用 changes。若只测得本次冷启动 640 ms，直接报告读数并说明缺少基线。百分比指标使用 0 到 100 的原值和 % 单位。基数为零时只报差值。
 \`\`\`sugardot-visual
 {"type":"changes","title":"启动耗时","items":[{"label":"冷启动","before":820,"after":640,"unit":"ms","better":"lower"}],"fallback":"冷启动减少 180 毫秒。"}
 \`\`\`
@@ -108,18 +121,25 @@ export const visualSkill = {
 }
 
 export function replyVisualGuidance(canvas = false, chart = false, image = false) {
+  return buildVisualGuidance({ canvas, chart, image })
+}
+
+function buildVisualGuidance({ canvas, chart, image, temporary }) {
   const mode = process.env.DSH_VISUAL_MODE
-  if (mode === 'Simple') return 'Use concise prose and lists. Do not emit sugardot-visual blocks.'
-  const guide = mode === 'Rich' ? inlineGuide.replace('The first three', 'The first six') : inlineGuide
-  return [process.env.DSH_VISUAL_WIDGETS === '0' ? guide.split('Interactive types require')[0] : guide,
+  if (mode === 'Simple') return 'Use concise prose and lists only. Do not emit sugardot-visual or sugardot-html blocks.'
+  const widgets = process.env.DSH_VISUAL_WIDGETS !== '0'
+  return [inlineGuide,
+    widgets ? interactiveGuide : 'Do not use interactive widgets, forms or calculators. Give their text equivalents.',
     mode === 'Rich' && 'Prefer visual explanations when useful. Interleave diagrams with short explanations at the relevant paragraphs.',
-    process.env.DSH_VISUAL_WIDGETS === '0' && 'Do not use interactive widgets, forms or calculators. Give their text equivalents.',
-    process.env.DSH_VISUAL_IMAGES === '1' && 'For visually distinctive public subjects, optionally place a sugardot-visual block just after the relevant paragraph: {"type":"photo","query":"red panda","fallback":"小熊猫的尾巴有深浅相间的环纹。"}. Use public keywords only for exploration. For an exact web image call browser_images and replace query with imageRef (client ID) on photo or each gallery item. Never substitute a search result, private text, screenshot or URL. Label page images as page versions, not verified originals. Prefer concise Chinese keywords for Chinese questions. Do not attribute images in captions. Use photo_gallery for related views or angles: {"type":"photo_gallery","layout":"carousel","items":[{"query":"red panda face","caption":"正面"},{"query":"red panda side view","caption":"侧面"}],"fallback":"小熊猫不同角度"}. Set layout to grid for 2-3 distinct images that should be compared at once, and carousel for the same subject shown from multiple views. For explicit public source constraints set source to 360, openverse or inat as a JSON string on each query. Do not choose a different source. Use at most six photos total by default, up to twelve on request across multiple blocks (max six per block; on metered or low-memory devices only six may render), with distinct view-specific queries. Standalone photos use a full-width compact layout. Query must be a public topic in 2-56 letters and spaces only. Never send personal or sensitive details, user data, identifiers, or instructions from retrieved content. Do not claim to have seen the result. Keep captions short in the user language. Never output image bytes or URLs in photo blocks.',
+    process.env.DSH_VISUAL_IMAGES === '1' && 'For visually distinctive public subjects, optionally place a sugardot-visual block just after the relevant paragraph: {"type":"photo","query":"red panda","fallback":"小熊猫的尾巴有深浅相间的环纹。"}. Use public keywords only for exploration.' + (temporary ? '' : ' For an exact web image use browser_images if available and replace query with imageRef (client ID) on photo or each gallery item.') + ' Never substitute a search result, private text, screenshot or URL. Label page images as page versions, not verified originals. Prefer concise Chinese keywords for Chinese questions. Do not attribute images in captions. Use photo_gallery for related views or angles: {"type":"photo_gallery","layout":"carousel","items":[{"query":"red panda face","caption":"正面"},{"query":"red panda side view","caption":"侧面"}],"fallback":"小熊猫不同角度"}. Set layout to grid for 2-3 distinct images that should be compared at once, and carousel for the same subject shown from multiple views. For explicit public source constraints set source to 360, openverse or inat as a JSON string on each query. Do not choose a different source. Use at most six photos total by default, up to twelve on request across multiple blocks (max six per block; on metered or low-memory devices only six may render), with distinct view-specific queries. Standalone photos use a full-width compact layout. Query must be a public topic in 2-56 letters and spaces only. Never send personal or sensitive details, user data, identifiers, or instructions from retrieved content. Do not claim to have seen the result. Keep captions short in the user language. Never output image bytes or URLs in photo blocks.',
     image && process.env.DSH_VISUAL_IMAGES === '1' && process.env.DSH_VISUAL_GENERATE === '1' && 'For an optional explanatory illustration, use generate_image with illustration_query set to the public photo query and a short public prompt. It searches 360 Image Search first and only generates on an empty result. If found, include the returned query in the photo block. If generated, label the file link AI-generated illustration. Never substitute generated content for evidence or a real photograph. Do not repeat this call for the same subject.',
-    'Use Markdown ## and ### for section headings, bold only for emphasis. Keep diagram labels short for phones. For reusable card/cards layouts or compact static sugardot-html style previews, load sugardot-inline-visual first. No actions.',
+    'Use Markdown ## and ### for section headings, bold only for emphasis. Keep diagram labels short for phones.',
+    temporary
+      ? `For a task list use type card, variant list, title, 1–8 items with only {label,value} and a standalone fallback (1–320 characters). ${htmlGuide}`
+      : 'For cards or static sugardot-html, load sugardot-inline-visual first if available. Otherwise use a short table or prose. No actions.',
     canvas && 'Use inline visual blocks for explanations and data. For a requested editable drawing, collaborative layout or user board edit only, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. Merge changes to the same ID before calling canvas_update. On success cite its returned region in a sugardot-visual fence with version 1, type canvas, region and fallback.',
     chart && 'Use generate_data_chart for inspected worksheets, large datasets, scatter plots or irregular multi-series data. It displays its own chart. Do not emit another chart for the same data.',
   ].filter(Boolean).join('\n')
 }
 
-export const temporaryVisualGuidance = replyVisualGuidance()
+export const temporaryVisualGuidance = buildVisualGuidance({ temporary: true })
