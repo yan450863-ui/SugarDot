@@ -147,7 +147,8 @@ class DiveVoiceService : Service(), RecognitionListener {
     override fun onResults(results: Bundle?) {
         if (ending) return
         val text = recognized(results)
-        if (lock.isLocked || diveStopCommand(text)) return end()
+        if (lock.isLocked) return end()
+        if (diveStopCommand(text)) return end(stopCurrent = true)
         utterance.finish(text)
         overlay?.updateVoice(this)
         listen()
