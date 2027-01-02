@@ -8,7 +8,7 @@ internal fun RemoteHost.matchesSelection(workspace: String?, stored: List<Remote
     id == workspace && canRestoreDsh() && stored.any { it.id == id && it.copy(lastProject = lastProject, keepAlive = keepAlive, relayEnabled = relayEnabled, coopTrusted = coopTrusted) == this }
 
 internal fun RemoteException.Kind.transientLinkError() = when (this) {
-    RemoteException.Kind.Offline, RemoteException.Kind.Dns, RemoteException.Kind.Timeout,
+    RemoteException.Kind.Offline, RemoteException.Kind.Dns, RemoteException.Kind.Timeout, RemoteException.Kind.RelayNetwork,
     RemoteException.Kind.Refused, RemoteException.Kind.Unreachable, RemoteException.Kind.Disconnected -> true
     else -> false
 }

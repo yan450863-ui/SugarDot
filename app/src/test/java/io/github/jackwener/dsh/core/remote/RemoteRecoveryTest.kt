@@ -39,7 +39,7 @@ class RemoteRecoveryTest {
     @Test fun onlyNetworkFailuresCanRetry() {
         for (kind in RemoteException.Kind.entries) {
             val failure = RemoteState.Failed(RemoteException(kind, "test"))
-            assertEquals(kind.name, kind.name in setOf("Offline", "Dns", "Timeout", "Refused", "Unreachable", "Disconnected"), failure.mayReconnect())
+            assertEquals(kind.name, kind.name in setOf("Offline", "Dns", "Timeout", "Refused", "Unreachable", "Disconnected", "RelayNetwork"), failure.mayReconnect())
         }
     }
 

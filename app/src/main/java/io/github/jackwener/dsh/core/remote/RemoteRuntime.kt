@@ -33,7 +33,7 @@ class RemoteRuntime private constructor(
     val metrics: Boolean,
     val filesOnly: Boolean,
 ) : Closeable {
-    internal val relayed get() = connection.relayed
+    internal val relayAddress get() = connection.relayAddress
     val isOpen: Boolean get() = connection.isOpen
 
     /** stderr of the remote dsh (its boot errors), for a failure's detail. */

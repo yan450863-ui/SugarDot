@@ -1,4 +1,20 @@
 <resources>
+    <string name="remote_phone_network">Network</string>
+    <string name="remote_system_proxy">System proxy</string>
+    <string name="remote_app_proxy">App proxy</string>
+    <string name="remote_connected_direct">Switched to a direct connection</string>
+    <string name="remote_connected_relay">Switched to relay</string>
+    <string name="remote_connected_fallback">Relay connected via backup address</string>
+    <string name="remote_last_failure">Last failure</string>
+    <string name="remote_relay_unreachable">Cannot reach relay</string>
+    <string name="remote_link_timeout">Connection timed out</string>
+    <string name="remote_relay_no_desktop">Relay could not reach your computer</string>
+    <string name="remote_route_fallback">Direct → relay (backup address)</string>
+    <string name="remote_route_relay">Direct → relay</string>
+    <string name="remote_check_desktop">Check that sugardot Connect is online on your computer.</string>
+    <string name="remote_global_proxy_hint">If your proxy is in global mode, this connection cannot get through. Set sugardot to connect directly in the proxy settings and retry.</string>
+    <string name="remote_check_network">Check your phone’s connection or switch networks and retry.</string>
+    <string name="remote_relay_network">Cannot reach relay. Check your network or proxy.</string>
     <string name="remote_keep_alive">Keep connected in background</string>
     <string name="remote_keep_detail">Allow background activity and notifications for task and approval alerts in the current chat.</string>
     <string name="remote_access">Remote access</string>
