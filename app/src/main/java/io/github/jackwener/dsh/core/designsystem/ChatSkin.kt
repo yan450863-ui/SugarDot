@@ -92,6 +92,7 @@ internal fun Skin.messageInk(user: Boolean, fill: Color, colors: DshColors): Col
     return (if (hex.isEmpty()) normal else hex.skinColor()).readableOn(background)
 }
 
+@Composable
 internal fun Modifier.userSurface(skin: Skin, c: DshColors): Modifier {
     if (skin.reading) return drawBehind {
         drawLine(c.selectionAccent, Offset.Zero, Offset(0f, size.height), 4.dp.toPx())
@@ -99,8 +100,8 @@ internal fun Modifier.userSurface(skin: Skin, c: DshColors): Modifier {
     if (!skin.showUserBox) return this
     val r = skin.radius.dp
     val tail = minOf(6, skin.radius).dp
-    val shape = if (skin.layout == "reverse") RoundedCornerShape(r, r, r, tail) else RoundedCornerShape(r, r, tail, r)
-    return clip(shape).background(skin.userFill()).padding(horizontal = 16.dp, vertical = 8.dp)
+    val shape = skin.userFrame.shape(if (skin.layout == "reverse") RoundedCornerShape(r, r, r, tail) else RoundedCornerShape(r, r, tail, r))
+    return clip(shape).background(skin.userFill()).skinFrame("user", skin.userFrame, shape, 16, 8, opacity = skin.userAlpha / 100f)
 }
 
 @Composable
@@ -109,7 +110,7 @@ internal fun ReplySurface(modifier: Modifier = Modifier, content: @Composable Co
     val c = Dsh.colors
     val fill = if (!skin.showReplyBox) Color.Transparent else
         (if (skin.replyFill.isEmpty()) c.bgLayer1 else skin.replyFill.skinColor()).copy(alpha = skin.replyAlpha / 100f)
-    val shape = RoundedCornerShape((skin.replyRadius ?: skin.radius).dp)
+    val shape = skin.replyFrame.shape(RoundedCornerShape((skin.replyRadius ?: skin.radius).dp))
     val ink = skin.messageInk(false, fill, c)
     val palette = when {
         ink == c.labelPrimary -> c
@@ -121,7 +122,8 @@ internal fun ReplySurface(modifier: Modifier = Modifier, content: @Composable Co
         CompositionLocalProvider(LocalDshColors provides palette) {
             Column(Modifier.fillMaxWidth(if (skin.reading) 1f else skin.replyWidth / 100f)
                 .then(if (skin.layout == "reverse") Modifier.wrapContentWidth(Alignment.End) else Modifier)
-                .then(if (skin.showReplyBox) Modifier.clip(shape).background(fill).padding(12.dp) else Modifier),
+                .then(if (skin.showReplyBox) Modifier.clip(shape).background(fill)
+                    .skinFrame("reply", skin.replyFrame, shape, 12, opacity = skin.replyAlpha / 100f) else Modifier),
                 content = content)
         }
     }

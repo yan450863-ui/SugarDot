@@ -57,11 +57,12 @@ internal val LocalMotion = staticCompositionLocalOf { false }
 private val card @Composable get() = LocalSkin.current.cardShape(18)
 
 @Composable
-private fun Modifier.tileFace(tone: Color, shape: androidx.compose.ui.graphics.Shape, start: Color = tone): Modifier {
+private fun Modifier.tileFace(tone: Color, shape: androidx.compose.ui.graphics.Shape, start: Color = tone, horizontal: Int = 14, vertical: Int = 12): Modifier {
     val colors = Dsh.colors
-    return if (LocalSkin.current.cardFill.isEmpty()) clip(shape).crystalSurface(colors, tone, start)
-        .border(1.dp, tone.copy(if (start == tone) .36f else .28f), shape)
-    else clip(shape).background(colors.bgLayer1).border(1.dp, colors.borderL2, shape)
+    val crystal = LocalSkin.current.cardFill.isEmpty()
+    val face = if (crystal) clip(shape).crystalSurface(colors, tone, start) else clip(shape).background(colors.bgLayer1)
+    val edge = if (crystal) tone.copy(if (start == tone) .36f else .28f) else colors.borderL2
+    return face.cardFrame(shape, horizontal, vertical, edge)
 }
 private val ease = CubicBezierEasing(.2f, .85f, .3f, 1f)
 
@@ -397,7 +398,7 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
     val engineTitle = stringResource(if (remote) R.string.runtime_connection else R.string.runtime_state)
     val sky = Color(0xFF299DD8)
     Column(Modifier.fillMaxWidth().shadow(2.dp, homeShape, ambientColor = sky.copy(.13f), spotColor = sky.copy(.1f))
-        .tileFace(sky, homeShape, Color(0xFF72D9E9)).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        .tileFace(sky, homeShape, Color(0xFF72D9E9), horizontal = 16)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(RuntimePanelKind.Device) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -469,8 +470,7 @@ internal fun CoreTiles(provider: String = "—", usage: String = "—", extensio
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((section, glyph, slot, status) in pair) {
                     val action = if (open != null) Modifier.homeClick(.96f) { open(section) } else Modifier
-                    Column(Modifier.weight(1f).fillMaxHeight().then(action).tileFace(glyph.accent, card)
-                        .padding(horizontal = 14.dp, vertical = if (open == null) 8.dp else 12.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight().then(action).tileFace(glyph.accent, card, vertical = if (open == null) 8 else 12)) {
                         SkinIcon(slot, if (section == SettingsSection.Phone) R.drawable.dsw_shield_outline else section.icon,
                             if (open == null) 24.dp else 32.dp, c.labelPrimary, crystal = glyph)
                         Spacer(Modifier.height(if (open == null) 4.dp else 9.dp))
@@ -500,7 +500,7 @@ private fun overviewIcon(icon: Int) = when (icon) {
 @Composable
 internal fun OverviewGroup(content: @Composable ColumnScope.() -> Unit) = SkinCardContent {
     Column(Modifier.fillMaxWidth().clip(card).background(Dsh.colors.bgLayer1)
-        .border(1.dp, Dsh.colors.borderL2, card), content = content)
+        .cardFrame(card, border = Dsh.colors.borderL2), content = content)
 }
 
 @Composable

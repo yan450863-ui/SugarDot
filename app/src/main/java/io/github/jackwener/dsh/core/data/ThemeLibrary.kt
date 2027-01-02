@@ -11,8 +11,30 @@ internal val chatLayouts = listOf("chat", "reading", "reverse")
 internal val barStyles = listOf("capsule", "plain", "wide")
 internal val inputStyles = listOf("standard", "floating", "docked")
 internal val iconSlots = listOf("model", "usage", "extensions", "permissions", "theme", "add", "send")
+internal val fillSlots = setOf("user", "reply", "card")
+internal fun imageEdge(slot: String) = if (slot in fillSlots) 960 else 144
 internal val themeHex = Regex("#[a-fA-F0-9]{6}")
-private val styleFields = setOf(
+@Serializable
+internal data class SkinFrame(
+    val corners: List<Int>? = null,
+    val stroke: Int? = null,
+    val strokeColor: String = "",
+    val padding: Int? = null,
+    val imageAlpha: Int = 35,
+) {
+    init {
+        require(corners == null || corners.size == 4 && corners.all { it in 0..28 })
+        require(stroke == null || stroke in 0..4)
+        require(strokeColor.isEmpty() || themeHex.matches(strokeColor))
+        require(padding == null || padding in 0..24)
+        require(imageAlpha in 0..100)
+    }
+
+    fun strokeWidth(hasBorder: Boolean) = stroke ?: if (hasBorder || strokeColor.isNotEmpty()) 1 else 0
+}
+
+private val frameFields = mapOf("userFrame" to "radius", "replyFrame" to "replyRadius", "cardFrame" to "corner")
+private val styleFields = frameFields.keys + setOf(
     "wall", "accent", "bubble", "base", "opacity", "blur", "position", "radius", "boxed", "face", "size",
     "leading", "corner", "layout", "header", "input", "timeline", "userBox", "margin", "gap", "userWidth",
     "replyWidth", "replyFill", "userInk", "replyInk", "userAlpha", "replyAlpha", "replyRadius", "weight",
@@ -40,8 +62,17 @@ internal fun Skin.mergeStyle(patch: JsonObject, seq: Long): Skin {
         "dark" -> ThemeMode.Dark
         else -> error("mode")
     }
-    val merged = JsonObject(Json.encodeToJsonElement(this).jsonObject + changes)
-    val next = Json.decodeFromJsonElement<Skin>(merged)
+    val current = Json.encodeToJsonElement(this).jsonObject
+    val merged = (current + changes).toMutableMap().apply {
+        for ((field, radius) in frameFields) {
+            if (field !in changes && radius !in changes) continue
+            val frame = current[field]?.jsonObject.orEmpty().toMutableMap()
+            if (radius in changes) frame.remove("corners")
+            frame.putAll(changes[field]?.jsonObject.orEmpty())
+            put(field, JsonObject(frame))
+        }
+    }
+    val next = Json.decodeFromJsonElement<Skin>(JsonObject(merged))
     return next.copy(name = title, revision = seq, mode = nextMode, photo = if (next.wall == "photo") photo else "")
 }
 
@@ -62,7 +93,8 @@ internal data class Skin(
     val inputAlpha: Int = 100, val inputRadius: Int? = null, val controlRadius: Int? = null,
     val headerFill: String = "", val inputFill: String = "", val gradientEnd: String = "", val wallFill: String = "",
     val settingsFill: String = "", val cardFill: String = "", val iconTint: String = "", val iconStyle: String = "original",
-    val iconImages: Map<String, String> = emptyMap(),
+    val userFrame: SkinFrame = SkinFrame(), val replyFrame: SkinFrame = SkinFrame(), val cardFrame: SkinFrame = SkinFrame(),
+    @kotlinx.serialization.SerialName("iconImages") val images: Map<String, String> = emptyMap(),
 ) {
     init {
         require(name.length <= 48 && name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
@@ -75,7 +107,7 @@ internal data class Skin(
         require(listOf(replyFill, userInk, replyInk, headerFill, inputFill, gradientEnd, wallFill, settingsFill, cardFill, iconTint)
             .all { it.isEmpty() || themeHex.matches(it) })
         require(iconStyle == "original" || iconStyle == "outline")
-        require(iconImages.all { (slot, id) -> slot in iconSlots && UUID.fromString(id).toString() == id })
+        require(images.all { (slot, id) -> (slot in iconSlots || slot in fillSlots) && UUID.fromString(id).toString() == id })
         require(userAlpha in 0..100 && replyAlpha in 0..100 && inputAlpha in 55..100)
         require((replyRadius ?: radius) in 0..28 && (inputRadius == null || inputRadius in 0..28) && (controlRadius ?: 16) in 0..28)
         require(weight in 300..800 && tracking in -1..4 && paragraph in 0..24)

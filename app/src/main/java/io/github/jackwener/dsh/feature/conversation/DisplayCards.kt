@@ -33,6 +33,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.LocalSkin
 import io.github.jackwener.dsh.core.designsystem.cardShape
+import io.github.jackwener.dsh.core.designsystem.cardFrame
 import io.github.jackwener.dsh.core.designsystem.SkinCardContent
 import io.github.jackwener.dsh.feature.sessiondetails.createStaticHtmlWebView
 
@@ -42,7 +43,7 @@ internal fun CardSurface(accent: Color? = null, modifier: Modifier = Modifier, c
     val background = if (LocalSkin.current.cardFill.isNotEmpty()) modifier.background(Dsh.colors.bgLayer1, outline)
         else if (accent == null) modifier.background(Dsh.colors.inputMajor, outline)
         else modifier.background(Brush.linearGradient(listOf(accent.copy(alpha = .105f), accent.copy(alpha = .025f))), outline)
-    Column(background.border(1.dp, accent?.copy(alpha = .2f) ?: Dsh.colors.borderL2, outline).padding(if (compact) 11.dp else 15.dp),
+    Column(background.cardFrame(outline, if (compact) 11 else 15, border = accent?.copy(alpha = .2f) ?: Dsh.colors.borderL2),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp), content = content)
 }
 

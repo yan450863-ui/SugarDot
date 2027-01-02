@@ -102,4 +102,17 @@
     <string name="skin_font_failed">请选择 64 MB 以内的 TTF 或 OTF 字体</string>
     <string name="skin_base_color">底色</string>
     <string name="skin_gradient_end">渐变末色</string>
+    <string name="skin_fill">填充</string>
+    <string name="skin_shape">形状</string>
+    <string name="skin_stroke">描边</string>
+    <string name="skin_stroke_width">描边宽度</string>
+    <string name="skin_padding">内边距</string>
+    <string name="skin_overall">整体</string>
+    <string name="skin_corners">四角</string>
+    <string name="skin_top_left">左上</string>
+    <string name="skin_top_right">右上</string>
+    <string name="skin_bottom_left">左下</string>
+    <string name="skin_bottom_right">右下</string>
+    <string name="skin_fill_clear">移除图片</string>
+    <string name="skin_image_alpha">图片浓度</string>
 </resources>

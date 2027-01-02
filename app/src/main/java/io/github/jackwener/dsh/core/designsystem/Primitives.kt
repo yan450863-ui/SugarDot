@@ -636,9 +636,12 @@ fun DInput(
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     SkinCardContent {
         val c = Dsh.colors
-        Card(modifier.fillMaxWidth(), shape = LocalSkin.current.cardShape, colors = CardDefaults.cardColors(
+        val shape = LocalSkin.current.cardShape
+        Card(modifier.fillMaxWidth(), shape = shape, colors = CardDefaults.cardColors(
             containerColor = if (LocalSugarSettings.current || LocalSkin.current.cardFill.isNotEmpty()) c.bgLayer1 else c.bgLayer2,
-            contentColor = c.labelPrimary), content = content)
+            contentColor = c.labelPrimary)) {
+            Column(Modifier.fillMaxWidth().cardFrame(shape), content = content)
+        }
     }
 }
 

@@ -25,9 +25,9 @@ internal const val THEME_TAG = "[sugardot-theme]"
 
 internal data class ThemeOffer(
     val skin: Skin, val image: JsonObject?, val copyId: String = skin.id, val file: String? = null,
-    val iconSources: Map<String, JsonElement> = emptyMap(), val settingsFirst: Boolean = false,
+    val imageSources: Map<String, JsonElement> = emptyMap(), val settingsFirst: Boolean = false,
 ) {
-    val files get() = listOfNotNull(file) + iconSources.values.filterIsInstance<JsonPrimitive>().map { it.content }
+    val files get() = listOfNotNull(file) + imageSources.values.filterIsInstance<JsonPrimitive>().map { it.content }
 }
 
 // Reconstruct from prior successful replies in this session only, including uninstalled drafts.
@@ -56,16 +56,17 @@ internal fun themeOffer(session: String, turns: List<Turn>, target: Turn, book: 
                         else -> book.current.copy(id = id, revision = -1)
                     }
                     val icons = patch["icons"]?.jsonObject.orEmpty()
-                    val settingsFirst = patch.keys.any { it in setOf("settingsFill", "cardFill", "iconStyle", "iconTint", "corner") } ||
-                        icons.keys.any { it != "send" && it != "add" }
+                    val fills = patch["fills"]?.jsonObject.orEmpty()
+                    require(icons.keys.all { it in iconSlots } && fills.keys.all { it in fillSlots })
+                    val settingsFirst = patch.keys.any { it in setOf("settingsFill", "cardFill", "iconStyle", "iconTint", "corner", "cardFrame") } ||
+                        "card" in fills || icons.keys.any { it != "send" && it != "add" }
                     if (saved != null && saved.revision == user.seq) ThemeOffer(saved, null, settingsFirst = settingsFirst)
                     else {
                         val requested = patch["imageFile"]?.jsonPrimitive?.content
                         if (requested != null) require(patch["wall"] == JsonPrimitive("photo") && requested.isNotBlank())
-                        val sources = if (base === prior?.skin) prior.iconSources.toMutableMap() else mutableMapOf()
+                        val sources = if (base === prior?.skin) prior.imageSources.toMutableMap() else mutableMapOf()
                         val images = user.attachments.filter { it["type"] == JsonPrimitive("image") }
-                        for ((slot, value) in icons) {
-                            require(slot in iconSlots)
+                        for ((slot, value) in icons + fills) {
                             when {
                                 value == JsonNull -> sources.remove(slot)
                                 value.jsonPrimitive.isString -> {
@@ -75,8 +76,8 @@ internal fun themeOffer(session: String, turns: List<Turn>, target: Turn, book: 
                                 else -> sources[slot] = images[value.jsonPrimitive.int - 1]
                             }
                         }
-                        val skin = base.mergeStyle(JsonObject(patch - "imageFile" - "icons"), user.seq)
-                            .copy(iconImages = base.iconImages - icons.keys)
+                        val skin = base.mergeStyle(JsonObject(patch - "imageFile" - "icons" - "fills"), user.seq)
+                            .copy(images = base.images - icons.keys - fills.keys)
                         require(book.hasFace(skin.face))
                         val incoming = if (patch["wall"] == JsonPrimitive("photo")) images.firstOrNull() else null
                         val file = if (skin.wall == "photo") requested ?: prior?.file?.takeIf { incoming == null && skin.photo.isEmpty() } else null
@@ -142,7 +143,7 @@ private fun ApplySkinButton(preview: SkinDraft, label: Int, enabled: Boolean = t
         beforeApply()
         busy = true
         scope.launch {
-            if (context.saveSkin(preview.skin, preview.saved, preview.image, feedback, preview.icons)) {
+            if (context.saveSkin(preview.skin, preview.saved, preview.image, feedback, preview.images)) {
                 trial.value = null
                 feedback.show(context.getString(R.string.skin_saved))
             }
@@ -170,16 +171,16 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
     var failed by remember(offer) { mutableStateOf(false) }
     var bitmap by remember(offer) { mutableStateOf<Bitmap?>(null) }
     val needsImage = offer.image != null || offer.file != null
-    val ready = (!needsImage || bitmap != null) && drafts.size == offer.iconSources.size && !failed
+    val ready = (!needsImage || bitmap != null) && drafts.size == offer.imageSources.size && !failed
     LaunchedEffect(offer, stale, artifacts, artifacts?.fileRevision) {
-        if (stale || !needsImage && offer.iconSources.isEmpty()) return@LaunchedEffect
+        if (stale || !needsImage && offer.imageSources.isEmpty()) return@LaunchedEffect
         try {
             val loaded = withContext(Dispatchers.IO) {
                 val wall = offer.file?.let { workspacePreviewBitmap(checkNotNull(artifacts), it) }
                     ?: offer.image?.let { checkNotNull(sentImage(context.filesDir, it, true, 1800)) }
-                wall to offer.iconSources.mapValues { (_, source) ->
-                    if (source is JsonObject) checkNotNull(sentImage(context.filesDir, source, true, 144))
-                    else workspacePreviewBitmap(checkNotNull(artifacts), source.jsonPrimitive.content, 144)
+                wall to offer.imageSources.mapValues { (slot, source) ->
+                    if (source is JsonObject) checkNotNull(sentImage(context.filesDir, source, true, imageEdge(slot)))
+                    else workspacePreviewBitmap(checkNotNull(artifacts), source.jsonPrimitive.content, imageEdge(slot))
                 }
             }
             bitmap = loaded.first

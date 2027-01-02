@@ -20,7 +20,7 @@ import io.github.jackwener.dsh.feature.settings.OverviewRow
 
 internal data class SkinDraft(
     val skin: Skin, val saved: Skin? = null, val image: Bitmap? = null,
-    val icons: Map<String, Bitmap> = emptyMap(),
+    val images: Map<String, Bitmap> = emptyMap(),
 )
 
 private enum class PreviewPage(val label: Int) {
@@ -42,7 +42,7 @@ internal fun SkinPreview(draft: SkinDraft, modifier: Modifier, editor: Boolean =
             WallInk(colors.labelPrimary, colors.labelPrimary)
         } else SkinBackdrop(skin, dark, draft.image, 720, Modifier.matchParentSize())
         CompositionLocalProvider(LocalWallInk provides ink, LocalDshColors provides colors, LocalSkin provides skin,
-            LocalDraftIcons provides draft.icons, LocalSugarSettings provides settings, LocalThemeFont provides themeFont(skin.face)) {
+            LocalSkinImages provides skinImages(skin.images, draft.images), LocalSugarSettings provides settings, LocalThemeFont provides themeFont(skin.face)) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val controls = colors.copy(labelPrimary = ink.top, labelSecondary = ink.top)
                 Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {

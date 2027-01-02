@@ -102,4 +102,17 @@
     <string name="skin_font_failed">Choose a TTF or OTF font up to 64 MB</string>
     <string name="skin_base_color">Base color</string>
     <string name="skin_gradient_end">End color</string>
+    <string name="skin_fill">Fill</string>
+    <string name="skin_shape">Shape</string>
+    <string name="skin_stroke">Border</string>
+    <string name="skin_stroke_width">Border width</string>
+    <string name="skin_padding">Padding</string>
+    <string name="skin_overall">Overall</string>
+    <string name="skin_corners">Individual corners</string>
+    <string name="skin_top_left">Top left</string>
+    <string name="skin_top_right">Top right</string>
+    <string name="skin_bottom_left">Bottom left</string>
+    <string name="skin_bottom_right">Bottom right</string>
+    <string name="skin_fill_clear">Remove image</string>
+    <string name="skin_image_alpha">Image opacity</string>
 </resources>

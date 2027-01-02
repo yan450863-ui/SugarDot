@@ -100,23 +100,37 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     var draft by remember { mutableStateOf(SkinDraft(book.current)) }
     val skin = draft.skin
     val source = book.get(skin.id)
-    val fork = skin.id in themePresets && (draft.image != null || draft.icons.isNotEmpty() || skin != source.copy(mode = skin.mode))
+    val fork = skin.id in themePresets && (draft.image != null || draft.images.isNotEmpty() || skin != source.copy(mode = skin.mode))
     var panel by remember { mutableIntStateOf(0) }
-    var reply by remember(panel) { mutableStateOf(false) }
+    var selectReply by remember(panel) { mutableStateOf(false) }
     var colorPart by remember(panel, skin.wall) { mutableIntStateOf(0) }
     var iconIndex by remember { mutableIntStateOf(0) }
     val iconSlot = iconSlots[iconIndex]
     val iconPanel = panel == R.string.skin_settings && colorPart == 2
     val boxes = (if (skin.userBox) 1 else 0) + (if (skin.boxed) 2 else 0)
-    val color = when (panel) {
+    val reply = if (panel == R.string.skin_bubble && boxes != 3) boxes == 2 else selectReply
+    val slot = when {
+        iconPanel -> iconSlot
+        panel == R.string.skin_settings && colorPart == 1 -> "card"
+        panel == R.string.skin_bubble && !skin.reading && boxes != 0 -> if (reply) "reply" else "user"
+        else -> null
+    }
+    val frame = when (slot) {
+        "user" -> skin.userFrame
+        "reply" -> skin.replyFrame
+        "card" -> skin.cardFrame
+        else -> null
+    }
+    var detail by remember(panel, colorPart) { mutableIntStateOf(0) }
+    val color = if (detail == 2) frame?.strokeColor else when (panel) {
         R.string.skin_wall -> when { skin.imageWall -> skin.wallFill; colorPart == 1 -> skin.gradientEnd; else -> skin.base }
         R.string.skin_accent -> when (colorPart) { 1 -> skin.headerFill; 2 -> skin.inputFill; else -> skin.accent }
         R.string.skin_settings -> when (colorPart) { 1 -> skin.cardFill; 2 -> skin.iconTint; else -> skin.settingsFill }
-        R.string.skin_bubble -> if (reply) skin.replyFill else skin.bubble
+        R.string.skin_bubble -> if (frame == null) null else if (reply) skin.replyFill else skin.bubble
         R.string.skin_text -> if (reply) skin.replyInk else skin.userInk
         else -> null
     }
-    var hex by remember(panel, colorPart, color, reply) { mutableStateOf(color.orEmpty()) }
+    var hex by remember(panel, colorPart, color, reply, detail) { mutableStateOf(color.orEmpty()) }
     val invalidColor = color != null && !themeHex.matches(hex) && !(color.isEmpty() && hex.isEmpty())
     var busy by remember { mutableStateOf(false) }
     val listScroll = rememberScrollState()
@@ -137,7 +151,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
         }
     }
     @Composable fun SideColor(set: (String) -> Skin) {
-        ChoiceChips(listOf(R.string.skin_sender, R.string.skin_assistant), if (reply) 1 else 0) { reply = it == 1 }
+        ChoiceChips(listOf(R.string.skin_sender, R.string.skin_assistant), if (reply) 1 else 0) { selectReply = it == 1 }
         ColorEditor(reply || panel == R.string.skin_text, set)
     }
     val fontPicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
@@ -165,13 +179,77 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             busy = true
             val bitmap = withContext(Dispatchers.IO) { runCatching {
                 require(uri.scheme == "content")
-                decodePreview(ImageDecoder.createSource(context.contentResolver, uri), if (iconPanel) 144 else 1800)
+                decodePreview(ImageDecoder.createSource(context.contentResolver, uri), if (slot != null) imageEdge(slot) else 1800)
             }.getOrNull() }
             busy = false
             if (bitmap == null) feedback.show(context.getString(R.string.skin_failed), error = true)
-            else if (iconPanel) change(draft.copy(icons = draft.icons + (iconSlot to bitmap)))
+            else if (slot != null) change(draft.copy(images = draft.images + (slot to bitmap)))
             else {
                 change(draft.copy(skin = skin.copy(wall = "photo", photo = "", boxed = true), image = bitmap))
+            }
+        }
+    }
+    @Composable fun ImageButtons(target: String) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DButton(stringResource(R.string.skin_icon_replace), {
+                picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+            }, variant = BtnVariant.Outline, enabled = !busy)
+            if (target in draft.images || target in skin.images) {
+                DButton(stringResource(if (iconPanel) R.string.skin_icon_clear else R.string.skin_fill_clear), {
+                    change(draft.copy(skin = skin.copy(images = skin.images - target), images = draft.images - target))
+                }, variant = BtnVariant.Ghost, enabled = !busy)
+            }
+        }
+    }
+    @Composable fun FrameEditor() {
+        val style = frame ?: return
+        val target = slot ?: return
+        val card = target == "card"
+        fun updated(next: SkinFrame) = when (target) {
+            "card" -> skin.copy(cardFrame = next)
+            "reply" -> skin.copy(replyFrame = next)
+            else -> skin.copy(userFrame = next)
+        }
+        ChoiceStrip(listOf(R.string.skin_fill, R.string.skin_shape, R.string.skin_stroke).map { stringResource(it) },
+            detail, Modifier.fillMaxWidth(), tabs = true) { detail = it }
+        when (detail) {
+            0 -> {
+                ImageButtons(target)
+                if (target in draft.images || target in skin.images) {
+                    RangeRow(R.string.skin_image_alpha, style.imageAlpha, 0..100) { modify(updated(style.copy(imageAlpha = it))) }
+                }
+                ColorEditor(card || reply) {
+                    when (target) {
+                        "card" -> skin.copy(cardFill = it)
+                        "reply" -> skin.copy(replyFill = it)
+                        else -> skin.copy(bubble = it)
+                    }
+                }
+                if (!card) RangeRow(R.string.skin_bubble_alpha, if (reply) skin.replyAlpha else skin.userAlpha, 0..100) {
+                    modify(if (reply) skin.copy(replyAlpha = it) else skin.copy(userAlpha = it))
+                }
+            }
+            1 -> {
+                val radius = when (target) {
+                    "card" -> skin.corner ?: 18
+                    "reply" -> skin.replyRadius ?: skin.radius
+                    else -> skin.radius
+                }
+                FrameShape(style, radius, target, skin.layout == "reverse", { modify(updated(it)) }) {
+                    modify(when (target) {
+                        "card" -> skin.copy(corner = it)
+                        "reply" -> skin.copy(replyRadius = it)
+                        else -> skin.copy(radius = it, replyRadius = skin.replyRadius ?: skin.radius)
+                    })
+                }
+            }
+            2 -> {
+                RangeRow(R.string.skin_stroke_width, style.strokeWidth(card), 0..4) {
+                    modify(updated(style.copy(stroke = it)))
+                }
+                ColorEditor(true) {
+                    updated(style.copy(strokeColor = it, stroke = if (it.isEmpty()) style.stroke else maxOf(1, style.stroke ?: 1)))
+                }
             }
         }
     }
@@ -191,7 +269,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                             val name = generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }.first { it !in names }
                             skin.copy(id = UUID.randomUUID().toString(), name = name)
                         }
-                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image, feedback, draft.icons)
+                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image, feedback, draft.images)
                         busy = false
                         saving(false)
                         if (ok) onApplied()
@@ -295,12 +373,12 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                 modify(skin.copy(userBox = it % 2 == 1, boxed = it >= 2,
                                     layout = if (skin.reading && it != 0) "chat" else skin.layout))
                             }
-                            SideColor { if (reply) skin.copy(replyFill = it) else skin.copy(bubble = it) }
-                            RangeRow(R.string.skin_bubble_alpha, if (reply) skin.replyAlpha else skin.userAlpha, 0..100) {
-                                modify(if (reply) skin.copy(replyAlpha = it) else skin.copy(userAlpha = it))
+                            if (!skin.reading && boxes != 0) {
+                                if (boxes == 3) ChoiceChips(listOf(R.string.skin_sender, R.string.skin_assistant), if (reply) 1 else 0) {
+                                    selectReply = it == 1
+                                }
+                                FrameEditor()
                             }
-                            if (reply) RangeRow(R.string.skin_reply_radius, skin.replyRadius ?: skin.radius, 0..28) { modify(skin.copy(replyRadius = it)) }
-                            else RangeRow(R.string.skin_radius, skin.radius, 0..28) { modify(skin.copy(radius = it)) }
                         }
                         R.string.skin_corner -> {
                             RangeRow(R.string.skin_controls, skin.controlRadius ?: 16, 0..28) { modify(skin.copy(controlRadius = it)) }
@@ -314,29 +392,13 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                     modify(skin.copy(iconStyle = if (it == 1) "outline" else "original"))
                                 }
                             }
-                            ColorEditor(automatic = true) {
-                                when (colorPart) {
-                                    1 -> skin.copy(cardFill = it)
-                                    2 -> skin.copy(iconTint = it)
-                                    else -> skin.copy(settingsFill = it)
-                                }
-                            }
-                            if (colorPart == 1) RangeRow(R.string.skin_card_radius, skin.corner ?: 18, 0..28) {
-                                modify(skin.copy(corner = it))
+                            if (colorPart == 1) FrameEditor()
+                            else ColorEditor(automatic = true) {
+                                if (iconPanel) skin.copy(iconTint = it) else skin.copy(settingsFill = it)
                             }
                             if (iconPanel) {
                                 ChoiceTiles(iconLabels.map { stringResource(it) }, iconIndex, wrap = true) { iconIndex = it }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    DButton(stringResource(R.string.skin_icon_replace), {
-                                        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-                                    }, variant = BtnVariant.Outline, enabled = !busy)
-                                    if (iconSlot in draft.icons || iconSlot in skin.iconImages) {
-                                        DButton(stringResource(R.string.skin_icon_clear), {
-                                            change(draft.copy(skin = skin.copy(iconImages = skin.iconImages - iconSlot),
-                                                icons = draft.icons - iconSlot))
-                                        }, variant = BtnVariant.Ghost, enabled = !busy)
-                                    }
-                                }
+                                ImageButtons(iconSlot)
                             }
                         }
                         R.string.skin_text -> {
@@ -449,11 +511,48 @@ private fun ColorChoices(value: String, invalid: Boolean, set: (String) -> Unit)
 }
 
 @Composable
-private fun RangeRow(label: Int, value: Int, range: IntRange, set: (Int) -> Unit) {
+private fun FrameShape(
+    frame: SkinFrame, radius: Int, target: String, reverse: Boolean,
+    change: (SkinFrame) -> Unit, setRadius: (Int) -> Unit,
+) {
+    val corners = frame.corners
+    ChoiceChips(listOf(R.string.skin_overall, R.string.skin_corners), if (corners == null) 0 else 1) { choice ->
+        val values = MutableList(4) { radius }
+        if (target == "user") values[if (reverse) 3 else 2] = minOf(radius, 6)
+        change(frame.copy(corners = if (choice == 0) null else corners ?: values))
+    }
+    if (corners == null) {
+        val label = when (target) {
+            "card" -> R.string.skin_card_radius
+            "reply" -> R.string.skin_reply_radius
+            else -> R.string.skin_radius
+        }
+        RangeRow(label, radius, 0..28, set = setRadius)
+    } else {
+        val labels = listOf(R.string.skin_top_left, R.string.skin_top_right, R.string.skin_bottom_right, R.string.skin_bottom_left)
+        for (pair in listOf(listOf(0, 1), listOf(3, 2))) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                for (i in pair) Column(Modifier.weight(1f)) {
+                    RangeRow(labels[i], corners[i], 0..28) { value ->
+                        change(frame.copy(corners = corners.toMutableList().apply { this[i] = value }))
+                    }
+                }
+            }
+        }
+    }
+    RangeRow(R.string.skin_padding, frame.padding ?: 12, 0..24, automatic = frame.padding == null) {
+        change(frame.copy(padding = it))
+    }
+    if (frame.padding != null) DButton(stringResource(R.string.skin_auto), { change(frame.copy(padding = null)) },
+        variant = BtnVariant.Ghost)
+}
+
+@Composable
+private fun RangeRow(label: Int, value: Int, range: IntRange, automatic: Boolean = false, set: (Int) -> Unit) {
     val title = stringResource(label)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, Modifier.weight(1f), style = DshType.s14m)
-        Text(if (label == R.string.skin_leading || range.last == 100) "$value%" else value.toString(),
+        Text(if (automatic) stringResource(R.string.skin_auto) else if (label == R.string.skin_leading || range.last == 100) "$value%" else value.toString(),
             style = DshType.s14m, color = Dsh.colors.labelSecondary)
     }
     DSlider(value.toFloat(), { set(it.roundToInt()) }, Modifier.semantics { contentDescription = title },

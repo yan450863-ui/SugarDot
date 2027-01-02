@@ -102,4 +102,17 @@
     <string name="skin_font_failed">Выберите шрифт TTF или OTF до 64 МБ</string>
     <string name="skin_base_color">Фон</string>
     <string name="skin_gradient_end">Конец градиента</string>
+    <string name="skin_fill">Заливка</string>
+    <string name="skin_shape">Форма</string>
+    <string name="skin_stroke">Контур</string>
+    <string name="skin_stroke_width">Толщина контура</string>
+    <string name="skin_padding">Внутренний отступ</string>
+    <string name="skin_overall">Общие</string>
+    <string name="skin_corners">По углам</string>
+    <string name="skin_top_left">Слева вверху</string>
+    <string name="skin_top_right">Справа вверху</string>
+    <string name="skin_bottom_left">Слева внизу</string>
+    <string name="skin_bottom_right">Справа внизу</string>
+    <string name="skin_fill_clear">Убрать фото</string>
+    <string name="skin_image_alpha">Непрозрачность фото</string>
 </resources>

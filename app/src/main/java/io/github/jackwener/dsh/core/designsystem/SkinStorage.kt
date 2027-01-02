@@ -19,10 +19,10 @@ private fun Context.themeFile(key: String, extension: String): File {
 }
 
 internal fun Context.wallFile(key: String) = themeFile(key, "jpg")
-internal fun Context.iconFile(key: String) = themeFile(key, "png")
+internal fun Context.skinImageFile(key: String) = themeFile(key, "png")
 
 internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap? = null,
-    feedback: FeedbackState? = null, icons: Map<String, Bitmap> = emptyMap()): Boolean = try {
+    feedback: FeedbackState? = null, drafts: Map<String, Bitmap> = emptyMap()): Boolean = try {
     withContext(Dispatchers.IO) {
         val staged = mutableListOf<File>()
         fun store(bitmap: Bitmap?, old: String?, owned: String?, format: Bitmap.CompressFormat): String {
@@ -41,10 +41,10 @@ internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap
         }
         try {
             val photo = if (skin.wall == "photo") store(image, skin.photo.ifEmpty { null }, expected?.photo, Bitmap.CompressFormat.JPEG) else ""
-            val images = (skin.iconImages.keys + icons.keys).associateWith { slot ->
-                store(icons[slot], skin.iconImages[slot], expected?.iconImages?.get(slot), Bitmap.CompressFormat.PNG)
+            val images = (skin.images.keys + drafts.keys).associateWith { slot ->
+                store(drafts[slot], skin.images[slot], expected?.images?.get(slot), Bitmap.CompressFormat.PNG)
             }
-            val record = skin.copy(photo = photo, iconImages = images)
+            val record = skin.copy(photo = photo, images = images)
             withContext(NonCancellable) {
                 changeSkin { book ->
                     val saved = if (record.id in themePresets) book.get(record.id) else book.personal[record.id]
@@ -53,8 +53,8 @@ internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap
                 }
                 staged.clear()
             }
-            expected?.iconImages?.forEach { (slot, old) ->
-                if (images[slot] != old) iconFile(old).delete()
+            expected?.images?.forEach { (slot, old) ->
+                if (images[slot] != old) skinImageFile(old).delete()
             }
             expected?.photo?.takeIf { it.isNotEmpty() && it != photo }?.let { wallFile(it).delete() }
         } finally { staged.forEach { it.delete() } }

@@ -1,7 +1,5 @@
 package io.github.jackwener.dsh.core.designsystem
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
@@ -11,12 +9,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-
-internal val LocalDraftIcons = compositionLocalOf<Map<String, Bitmap>> { emptyMap() }
 
 @Composable
 internal fun SkinIcon(
@@ -25,13 +18,7 @@ internal fun SkinIcon(
     crystal: CrystalGlyph? = null,
 ) {
     val skin = LocalSkin.current
-    val id = skin.iconImages[slot]
-    val context = LocalContext.current
-    val bitmap = LocalDraftIcons.current[slot] ?: if (id == null) null else key(id) {
-        produceState<Bitmap?>(null) {
-            value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(context.iconFile(id).path) }
-        }.value
-    }
+    val bitmap = LocalSkinImages.current[slot]
     if (bitmap != null) {
         Image(bitmap.asImageBitmap(), description, modifier.size(size).clip(Radius.sm).alpha(if (enabled) 1f else .38f),
             contentScale = ContentScale.Crop)

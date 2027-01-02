@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.core.data.Skin
 
 internal val Skin.cardShape get() = cardShape(26)
-internal fun Skin.cardShape(default: Int) = RoundedCornerShape((corner ?: default).dp)
+internal fun Skin.cardShape(default: Int) = cardFrame.shape(RoundedCornerShape((corner ?: default).dp))
 
 internal fun Skin.settingsPalette(base: DshColors): DshColors {
     val colors = if (base.isDark) base else palette(SettingsDsh)

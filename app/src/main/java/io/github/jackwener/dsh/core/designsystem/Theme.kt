@@ -128,7 +128,7 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
         LocalRippleConfiguration provides ControlFeedback,
         LocalThemeLibrary provides library,
         LocalSkinTrial provides trial,
-        LocalDraftIcons provides trial.value?.icons.orEmpty(),
+        LocalSkinImages provides skinImages(skin.images, trial.value?.images.orEmpty()),
         LocalSkin provides skin,
         LocalThemeFont provides themeFont(skin.face),
         LocalDshColors provides colors,
