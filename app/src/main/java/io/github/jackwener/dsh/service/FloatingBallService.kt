@@ -24,7 +24,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.RoundedCorner
 import android.view.View
@@ -32,10 +31,7 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
-import android.widget.Toast
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -54,7 +50,6 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dagger.hilt.android.AndroidEntryPoint
-import io.github.jackwener.dsh.MainActivity
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.LiveCall
@@ -64,19 +59,13 @@ import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.ActivityStarts
 import io.github.jackwener.dsh.core.platform.AppLanguage
 import io.github.jackwener.dsh.core.platform.Notifications
-import io.github.jackwener.dsh.core.session.MissionAction
-import io.github.jackwener.dsh.core.session.PanelSession
 import io.github.jackwener.dsh.core.session.RowStatus
-import io.github.jackwener.dsh.core.session.SessionModels
 import io.github.jackwener.dsh.core.session.SessionStore
-import io.github.jackwener.dsh.feature.quick.QuickDraft
-import io.github.jackwener.dsh.feature.quick.captureScreenAttachment
-import io.github.jackwener.dsh.feature.quick.captureSystemBars
+import io.github.jackwener.dsh.feature.quick.QuickActivity
 import io.github.jackwener.dsh.feature.quick.nextScreenFrame
 import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,7 +73,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -93,7 +81,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** One entry point and a shared editor, hidden during screen capture. */
+/** The ball opens QuickActivity. The status capsule is display-only. */
 @AndroidEntryPoint
 class FloatingBallService : Service(), SavedStateRegistryOwner {
     override val lifecycle = LifecycleRegistry(this)
@@ -114,15 +102,11 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     private var view: ImageView? = null
     private var pulse: ObjectAnimator? = null
     private var capsule: ComposeView? = null
-    private var bar: ComposeView? = null
-    private var draft: QuickDraft? = null
-    private val editing = MutableStateFlow<String?>(null)
+    private var panelLaunch: Job? = null
     private var focused: String? = null
-    private var label by mutableStateOf(R.string.float_idle)
+    private var label = R.string.float_idle
     private var pillLabel by mutableStateOf(R.string.float_idle)
     private var cameraHeight by mutableStateOf<Dp?>(null)
-    private var action by mutableStateOf<FloatAction?>(null)
-    private var canSend by mutableStateOf(false)
     private var topOffset by mutableStateOf(0)
     private var bubble: Job? = null
     private var bubbleVisible = false
@@ -240,7 +224,6 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         scope.launch {
             settings.settings.map { it.ballStatus to it.taskIsland }.distinctUntilChanged().collect { (enabled, top) ->
                 if (island != top) {
-                    closeBar()
                     bubble?.cancel()
                     capsule?.animate()?.cancel()
                     capsule?.alpha = 1f
@@ -264,21 +247,19 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     private fun render() {
         if (destroyed) return
         val shooting = shotHides > 0
-        if ((screenHidden || inFront) && bar != null) closeBar()
         val offset = if (DshAccessibilityService.instance?.controlOccupiesTop == true || AppTeaching.state.value.active) 72 else 0
         if (topOffset != offset) { topOffset = offset; placeCapsule() }
         val visible = configured && !screenHidden && !inFront && !shooting
-        val entry = floatingEntry(visible, bar != null, island, label)
-        bar?.visibility = if (visible) View.VISIBLE else View.GONE
-        view?.visibility = if (entry == FloatingEntry.Ball) View.VISIBLE else View.GONE
-        if (entry != FloatingEntry.Ball || dragging || touching) {
+        val entry = floatingEntry(visible, island && statusOn, label)
+        view?.visibility = if (entry != null) View.VISIBLE else View.GONE
+        if (entry == null || dragging || touching) {
             tuckJob?.cancel(); tuckJob = null
             setTucked(false, animate = touching && !dragging && !shooting && !inFront)
         } else if (!tucked && tuckJob?.isActive != true && view != null) {
             tuckJob = scope.launch { delay(3000); setTucked(true) }
         }
         val hint = entry == FloatingEntry.Ball && statusOn && !dragging && bubbleVisible
-        capsule?.visibility = if (entry == FloatingEntry.Island || hint) View.VISIBLE else View.GONE
+        capsule?.visibility = if (entry == FloatingEntry.BallWithIsland || hint) View.VISIBLE else View.GONE
         val showBorder = statusOn && controlling && !screenHidden && !shooting && DshAccessibilityService.instance?.showsControlOverlay != true &&
             (border != null || addBorder())
         border?.visibility = if (showBorder) View.VISIBLE else View.GONE
@@ -393,7 +374,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
 
     private fun addCapsule() {
         val c = overlayView().apply {
-            setContent { FloatingPill(island, pillLabel, cameraHeight, ::open) }
+            setContent { FloatingPill(island, pillLabel, cameraHeight) }
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.pivotX = v.width / 2f }
         }
         val lp = overlayLayout(WindowManager.LayoutParams.WRAP_CONTENT, dp(44), dockRight)
@@ -407,8 +388,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         val ball = view?.layoutParams as? WindowManager.LayoutParams ?: return
         val lp = c.layoutParams as? WindowManager.LayoutParams ?: return
         lp.height = dp(if (island) 44 else 32)
-        lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            (if (island) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         lp.gravity = if (island) Gravity.TOP or Gravity.CENTER_HORIZONTAL else edgeGravity(dockRight)
         lp.x = if (island) 0 else ball.x + ball.width + dp(5)
         lp.y = if (island) dp(topOffset) else ball.y + (ball.height - lp.height) / 2
@@ -459,33 +439,26 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         return true
     }
 
-    /** Keep a draft and its controls on the same conversation even if another task starts. */
     private suspend fun followStatus() {
-        var last: String? = null
-        combine(store.status, editing) { status, pinned ->
-            val active = AgentStatus.focus(status, last)
-            if (active != null) last = active
-            pinned ?: active ?: last?.takeIf { it in status }
+        store.status.map { status ->
+            AgentStatus.focus(status, focused) ?: focused?.takeIf { it in status }
         }.distinctUntilChanged().collectLatest { id ->
             focused = id
-            if (id == null) { showStatus(R.string.float_idle, null, false); return@collectLatest }
+            if (id == null) { showStatus(R.string.float_idle); return@collectLatest }
             combine(store.state(id), store.missionState(id), agentScreen.operations) { live, mission, calls ->
-                val control = live.floatAction(mission)
-                val text = if (control == FloatAction.Resume) R.string.sidebar_paused else live.floatLabel(calls.values.routeFor(id))
-                Triple(text, control, live.hostId == null)
-            }.distinctUntilChanged().flowOn(Dispatchers.Default).collectLatest { (text, control, local) ->
-                showStatus(text, control, local)
+                if (live.floatAction(mission) == FloatAction.Resume) R.string.sidebar_paused
+                else live.floatLabel(calls.values.routeFor(id))
+            }.distinctUntilChanged().flowOn(Dispatchers.Default).collectLatest { text ->
+                showStatus(text)
                 if (text == R.string.float_done || text == R.string.float_stop || text == R.string.float_fail) {
                     delay(AgentStatus.ENDED_MS)
-                    showStatus(R.string.float_idle, null, local)
+                    showStatus(R.string.float_idle)
                 }
             }
         }
     }
 
-    private fun showStatus(text: Int, control: FloatAction?, local: Boolean) {
-        action = control
-        canSend = local
+    private fun showStatus(text: Int) {
         if (label == text) return
         val wasIdle = label == R.string.float_idle
         label = text
@@ -605,126 +578,17 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
     }
 
     private fun open() {
-        if (bar != null) return
-        scope.launch {
-            // Identify the app before the editor takes focus. No pixels are read until a screenshot action is chosen.
-            val source = DshAccessibilityService.instance?.let { it.consumeQuickPanelSource(it.markQuickPanelLaunch()) }
-            if (bar == null && !inFront && !screenHidden) openBar(source)
+        panelLaunch?.cancel()
+        panelLaunch = scope.launch {
+            val target = AgentStatus.focus(store.status.value, focused) ?: focused?.takeIf { label != R.string.float_idle }
+            val source = DshAccessibilityService.instance?.markQuickPanelLaunch()
+            if (inFront || screenHidden) return@launch
+            ActivityStarts.start(this@FloatingBallService, Intent(this@FloatingBallService, QuickActivity::class.java).apply {
+                action = QuickActivity.ACTION_FLOATING_PANEL
+                source?.let { putExtra(QuickActivity.EXTRA_CAPTURE_SOURCE_TOKEN, it) }
+                target?.let { putExtra(QuickActivity.EXTRA_SESSION, it) }
+            })
         }
-    }
-
-    private fun openBar(source: DshAccessibilityService.QuickSource?) {
-        val current = draft ?: run {
-            val target = focused?.takeIf { label != R.string.float_idle }
-                ?: PanelSession.reopen(this, System.currentTimeMillis()) { store.status.value[it]?.let { s -> s != RowStatus.Idle } == true }
-                ?: store.newSessionId()
-            QuickDraft(isScreen = true, originalTarget = target).also { draft = it }
-        }
-        val editor = overlayView()
-        editor.setContent {
-            val rows by store.conversations.collectAsState(initial = emptyList())
-            val ballY = (view?.layoutParams as? WindowManager.LayoutParams)?.y ?: 0
-            val y = if (island) topOffset + 4 else maxOf(topOffset, (ballY / resources.displayMetrics.density).toInt())
-            FloatingBar(current, rows, label, action, canSend, island, dockRight, y.dp, ::closeBar, { selected ->
-                val target = selected ?: store.newSessionId()
-                PanelSession.remember(this, target)
-                current.target = target
-                pinConversation(target)
-            }, {
-                ActivityStarts.start(this, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, current.target))
-                closeBar()
-            }, { control -> changeTask(current, control) }, { prompt -> capture(current, source, prompt) }, { send(current) }) {
-                ActivityStarts.start(this, Intent(this, DiveVoiceActivity::class.java)
-                    .putExtra(io.github.jackwener.dsh.feature.quick.QuickActivity.EXTRA_SESSION, current.target))
-                closeBar()
-            }
-        }
-        editor.isFocusableInTouchMode = true
-        editor.setOnKeyListener { _, key, event ->
-            if (key != KeyEvent.KEYCODE_BACK) false else {
-                if (event.action == KeyEvent.ACTION_UP) closeBar()
-                true
-            }
-        }
-        val lp = overlayLayout(-1, -1, false).apply {
-            flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        }
-        if (!attachOverlay(editor, lp)) return
-        bar = editor
-        bubbleVisible = false
-        pinConversation(current.target)
-        render()
-    }
-
-    private fun pinConversation(id: String) {
-        if (focused != id) showStatus(R.string.float_idle, null, false)
-        editing.value = id
-    }
-
-    private fun closeBar() {
-        val editor = bar ?: return
-        bar = null
-        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(editor.windowToken, 0)
-        wm.removeView(editor)
-        if (draft?.let { !it.busy && !it.hasContent } == true) draft = null
-        editing.value = null
-        render()
-    }
-
-    private fun notice(message: Int) = Toast.makeText(overlayContext(), message, Toast.LENGTH_SHORT).show()
-
-    private fun runAction(current: QuickDraft, block: suspend (String) -> Unit) {
-        if (current.busy || draft !== current) return
-        val target = current.target
-        current.busy = true
-        scope.launch {
-            try { block(target) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { notice(R.string.float_error) }
-            finally { current.busy = false }
-        }
-    }
-
-    private fun changeTask(current: QuickDraft, control: FloatAction) = runAction(current) { id ->
-        val state = store.state(id)
-        val task = store.missionState(id).value
-        if (state.value.floatAction(task) != control) return@runAction
-        when {
-            control == FloatAction.Pause -> {
-                store.pauseTask(id)
-                if (state.value.running) notice(R.string.engine_stop_unconfirmed)
-            }
-            task != null && !task.terminal -> if (!store.taskAction(id, task, MissionAction.Resume)) notice(R.string.float_error)
-            else -> store.continueTask(id)
-        }
-    }
-
-    private fun capture(current: QuickDraft, source: DshAccessibilityService.QuickSource?, prompt: String?) = runAction(current) {
-        val service = DshAccessibilityService.instance
-        if (Build.VERSION.SDK_INT < 30) return@runAction notice(R.string.quick_capture_unsupported)
-        if (service == null) return@runAction notice(R.string.ball_screen_needs_a11y)
-        if (source == null) return@runAction notice(R.string.quick_capture_no_source)
-        bar?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
-        captureScreenAttachment(service, source, wm.captureSystemBars(), ::notice)?.let { image ->
-            current.replaceScreen(image)
-            if (prompt == null) current.clearPreset() else current.applyPreset(prompt)
-        }
-    }
-
-    private fun send(current: QuickDraft) = runAction(current) { id ->
-        val live = store.state(id).value
-        val text = current.composer.text.trim()
-        if (live.hostId != null || text.isEmpty()) return@runAction
-        val images = current.outgoingImages()
-        if (images.isNotEmpty() && !SessionModels.resolveConversation(live, settings.current()).choice.acceptsImages) {
-            return@runAction notice(R.string.quick_draft_vision_required)
-        }
-        if (store.send(id, text, images, now = true)) {
-            PanelSession.remember(this, id)
-            draft = null
-            closeBar()
-        } else notice(R.string.float_error)
     }
 
     override fun onDestroy() {
@@ -737,7 +601,7 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
         borderPulse?.cancel(); borderPulse = null
         ProcessLifecycleOwner.get().lifecycle.removeObserver(appInFront)
         val wm = getSystemService(WindowManager::class.java)
-        listOfNotNull(view, capsule, bar, border).forEach { runCatching { wm.removeView(it) } }
+        listOfNotNull(view, capsule, border).forEach { runCatching { wm.removeView(it) } }
         view = null; capsule = null; border = null
         lifecycle.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()

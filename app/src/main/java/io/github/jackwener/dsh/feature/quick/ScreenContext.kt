@@ -125,11 +125,13 @@ private suspend fun foregroundApp(
     if (a11y.quickSourceOf(topApp) != source) return@readQuickWindows SourceState.UNCONFIRMED
     val visible = Region().also(topApp::getRegionInScreen)
     if (visible.isEmpty) return@readQuickWindows SourceState.EMPTY
+    val singleWindow = Build.VERSION.SDK_INT >= 34 && topApp.isFocused
     for (window in windows) {
         if (window.layer <= topApp.layer) continue
         val region = Region().also(window::getRegionInScreen)
         val state = quickWindowState(visible, region, window.type, window.isFocused, systemBars,
-            gestureHandleMax = if (Build.VERSION.SDK_INT >= 34) (24 * a11y.resources.displayMetrics.density).toInt() else 0)
+            gestureHandleMax = if (Build.VERSION.SDK_INT >= 34) (24 * a11y.resources.displayMetrics.density).toInt() else 0,
+            isolatedLayer = singleWindow && !window.isActive)
         if (state != SourceState.READY) return@readQuickWindows state
     }
     SourceState.READY
@@ -142,9 +144,14 @@ internal fun quickWindowState(
     focused: Boolean,
     systemBars: List<Rect>,
     gestureHandleMax: Int = 0,
+    isolatedLayer: Boolean = false,
 ): SourceState {
     if (focused) return SourceState.FOCUSED_WINDOW
     if (!Region(region).op(visible, Region.Op.INTERSECT)) return SourceState.READY
+    // takeScreenshotOfWindow excludes passive layers. Still reject a covered app or a second app window.
+    if (isolatedLayer && (type == AccessibilityWindowInfo.TYPE_SYSTEM ||
+            type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY || type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) &&
+        Region(visible).op(region, Region.Op.DIFFERENCE)) return SourceState.READY
     return when (type) {
         AccessibilityWindowInfo.TYPE_SYSTEM -> {
             // HyperOS reports a full-width bottom gesture strip even with zero navigation insets.
