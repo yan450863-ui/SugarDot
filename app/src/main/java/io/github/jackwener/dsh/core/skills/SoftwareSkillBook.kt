@@ -22,6 +22,7 @@ private const val NETWORK = "browser-network"
 private const val EXPORT = "file-export"
 private const val HANDOFF = "user-handoff"
 internal const val SUGARDIVE_SKILL = "sugardive"
+internal val liveDiveSkills = setOf("dive-dialogue", "dive-guidance", "dive-control")
 internal const val TROUBLESHOOTING_SKILL = "operation-troubleshooting"
 private const val MULTI_APP = "multi-app-connectivity"
 internal const val BROWSER = "browser-automation"
@@ -30,7 +31,7 @@ internal const val GITHUB_SKILL = "github-releases"
 private val githubCommand = Regex("""^\s*(?:gh(?:\s|$)|command\s+-v\s+gh(?:\s|$)|git(?:\s+-C\s+\S+)?\s+(?:clone|fetch|ls-remote|push|pull)\s+(?:[^\s]+\s+)*(?:https://github\.com/|git@github\.com:))""")
 private val gitCommand = Regex("""^\s*(?:git(?:\s|$)|sugarapp\s+(?:git|snapshot)(?:\s|$)|sugarapp\s+init\s+[^;&|]+\s+--git(?:\s|$))""")
 private val projectCommand = Regex("""^\s*sugarapp\s+(?:doctor|inspect|init|check|venv|pack|apk|verify)(?:\s|$)""")
-private val skills = setOf(SUGARDIVE_SKILL, GIT_SKILL, GITHUB_SKILL, DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
+private val skills = liveDiveSkills + setOf(SUGARDIVE_SKILL, GIT_SKILL, GITHUB_SKILL, DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
 private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read", "browser_images", "browser_choose", "browser_screenshot")
 private val downloadActions = setOf("browser_download", "jian_download_status")
 private fun isDownloadError(error: String?): Boolean = error == "invalid_attachment_url" ||
@@ -126,6 +127,17 @@ class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context
 
     @Synchronized
     internal fun forget(sessionId: String) { prefs.edit().remove("loaded:$sessionId").apply() }
+
+    internal fun diveSkills() = if (enabled.value) liveDiveSkills - disabled.value else emptySet()
+
+    // Live instructions are scoped to the active model context, never stamped into conversation history.
+    @Synchronized
+    internal fun recordDive(sessionId: String, id: String) {
+        if (id !in diveSkills()) return
+        val load = SoftwareSkillLoad(id, "dive", System.currentTimeMillis())
+        prefs.edit().putString("reason:$sessionId:$id", "${load.epochMillis}:dive").apply()
+        _recent.value = (listOf(load) + _recent.value.filterNot { it.id == id }).take(12)
+    }
 
     @Synchronized
     internal fun guidance(sessionId: String, interval: String, skill: SoftwareSkill,

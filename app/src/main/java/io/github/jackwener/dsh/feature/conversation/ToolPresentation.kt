@@ -137,6 +137,7 @@ object ToolPresentation {
         "ask_user_question" -> ToolInfo(R.drawable.dsw_question_outline, R.string.tool_ask, Activity.Question, BodyKind.Question)
         "screen_find" -> ToolInfo(R.drawable.dsw_inspect_outline, R.string.tool_screen_find, Activity.ScreenRead, BodyKind.Text)
         "screen_read" -> ToolInfo(R.drawable.dsw_inspect_outline, R.string.tool_screen_read, Activity.ScreenRead, BodyKind.Text)
+        "screen_mark" -> ToolInfo(R.drawable.dsw_inspect_outline, R.string.dive_mark, Activity.ScreenRead, BodyKind.Text)
         "screen_capture" -> ToolInfo(R.drawable.dsw_fullscreen_outline, R.string.tool_screen_capture, Activity.ScreenRead, BodyKind.Screen)
         "screen_tap" -> ToolInfo(R.drawable.dsw_right_up_outline, R.string.tool_screen_tap, Activity.Tap, BodyKind.Gesture)
         "screen_swipe", "screen_scroll" -> ToolInfo(R.drawable.dsw_chevrons_up_down_outline, if (name == "screen_swipe") R.string.tool_screen_swipe else R.string.tool_screen_scroll, Activity.Swipe, BodyKind.Gesture)

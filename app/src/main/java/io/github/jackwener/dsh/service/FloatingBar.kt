@@ -110,7 +110,7 @@ internal fun FloatingBar(
     draft: QuickDraft, rows: List<SessionEntity>, label: Int, action: FloatAction?, canSend: Boolean,
     island: Boolean, right: Boolean, anchorY: Dp,
     onClose: () -> Unit, onSelect: (String?) -> Unit, onJump: () -> Unit, onAction: (FloatAction) -> Unit,
-    onCapture: (String?) -> Unit, onSend: () -> Unit,
+    onCapture: (String?) -> Unit, onSend: () -> Unit, onLive: () -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
     var tools by remember { mutableStateOf(false) }
@@ -197,9 +197,13 @@ internal fun FloatingBar(
                                         style = DshType.xs13, color = NightSugar.labelCaption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     inner()
                                 }
-                                IconBtn(R.drawable.sugar_send_arrow, onSend, size = 34.dp, iconSize = 17.dp, tint = Color.White,
-                                    enabled = canSend && !draft.busy && text.isNotBlank(),
-                                    contentDescription = stringResource(R.string.quick_draft_send))
+                                val voice = !draft.hasContent
+                                Crossfade(voice, animationSpec = tween(130), label = "voice") { mic ->
+                                    IconBtn(if (mic) R.drawable.sugar_mic else R.drawable.sugar_send_arrow,
+                                        if (mic) onLive else onSend, size = 34.dp, iconSize = 17.dp, tint = Color.White,
+                                        enabled = mic == voice && !draft.busy && (mic || canSend && text.isNotBlank()),
+                                        contentDescription = stringResource(if (mic) R.string.dive_start else R.string.quick_draft_send))
+                                }
                             }
                         })
                 }

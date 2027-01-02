@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dive_schedule">Plans</string>
+    <string name="dive_exit">Exit Dive</string>
+    <string name="dive_resume">Resume Dive</string>
+    <string name="dive_mark">Mark screen</string>
+    <string name="dive_start">Voice</string>
+    <string name="dive_listen">Listening · Swipe up to stop</string>
+    <string name="dive_running">SugarDive · Live voice</string>
+    <string name="dive_stop">End</string>
+    <string name="dive_unavailable">Speech recognition unavailable</string>
+    <string name="dive_access">Enable SugarDive and accessibility first</string>
+    <string name="dive_permission">Allow microphone access</string>
+    <string name="dive_waiting">Tap to review</string>
+    <string name="dive_ready">Connecting</string>
+    <string name="dive_hearing">Listening</string>
+    <string name="dive_mic">Voice</string>
+    <string name="dive_skill_trigger">Only in Dive</string>
+    <string name="dive_skill_dialogue">Dive · Conversation</string>
+    <string name="dive_skill_dialogue_body">Follow questions and corrections in context.</string>
+    <string name="dive_skill_guidance">Dive · Screen guidance</string>
+    <string name="dive_skill_guidance_body">Mark the next step and follow changes on screen.</string>
+    <string name="dive_skill_control">Dive · Shared control</string>
+    <string name="dive_skill_control_body">Act on request, check progress after interruptions and hand back control when needed.</string>
+</resources>
