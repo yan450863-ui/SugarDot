@@ -42,9 +42,7 @@ internal fun Skin.mergeStyle(patch: JsonObject, seq: Long): Skin {
     }
     val merged = JsonObject(Json.encodeToJsonElement(this).jsonObject + changes)
     val next = Json.decodeFromJsonElement<Skin>(merged)
-    val keepInput = "corner" in changes && "inputRadius" !in changes && inputRadius == null && next.input != "docked"
-    return next.copy(name = title, revision = seq, mode = nextMode, photo = if (next.wall == "photo") photo else "",
-        inputRadius = if (keepInput) corner else next.inputRadius)
+    return next.copy(name = title, revision = seq, mode = nextMode, photo = if (next.wall == "photo") photo else "")
 }
 
 @Serializable
@@ -54,7 +52,7 @@ internal data class Skin(
     val wall: String = "glow", val accent: String = "#425edd", val bubble: String = "#303e57",
     val base: String = "#e9e3fb", val opacity: Int = 62, val blur: Int = 0, val position: Int = 50,
     val radius: Int = 20, val boxed: Boolean = false, val face: String = "system",
-    val size: Int = 16, val leading: Int = 165, val corner: Int = 26, val photo: String = "",
+    val size: Int = 16, val leading: Int = 165, val corner: Int? = null, val photo: String = "",
     val layout: String = "chat", val header: String = "capsule", val input: String = "standard",
     val timeline: Boolean = false, val userBox: Boolean = true,
     val margin: Int = 16, val gap: Int = 8, val userWidth: Int = 82, val replyWidth: Int = 100,
@@ -65,14 +63,13 @@ internal data class Skin(
     val headerFill: String = "", val inputFill: String = "", val gradientEnd: String = "", val wallFill: String = "",
     val settingsFill: String = "", val cardFill: String = "", val iconTint: String = "", val iconStyle: String = "original",
     val iconImages: Map<String, String> = emptyMap(),
-    @kotlinx.serialization.Transient val draftIcons: Map<String, android.graphics.Bitmap> = emptyMap(),
 ) {
     init {
         require(name.length <= 48 && name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
         require(wall in themeWalls && (face in themeFaces || installedFace.matches(face)))
         require(listOf(accent, bubble, base).all(themeHex::matches))
         require(opacity in 0..100 && blur in 0..24 && position in 0..100 && radius in 0..28)
-        require(size in 13..22 && leading in 130..210 && corner in 0..28)
+        require(size in 13..22 && leading in 130..210 && (corner == null || corner in 0..28))
         require(layout in chatLayouts && header in barStyles && input in inputStyles)
         require(margin in 4..32 && gap in 0..28 && userWidth in 50..100 && replyWidth in 50..100)
         require(listOf(replyFill, userInk, replyInk, headerFill, inputFill, gradientEnd, wallFill, settingsFill, cardFill, iconTint)
@@ -80,7 +77,7 @@ internal data class Skin(
         require(iconStyle == "original" || iconStyle == "outline")
         require(iconImages.all { (slot, id) -> slot in iconSlots && UUID.fromString(id).toString() == id })
         require(userAlpha in 0..100 && replyAlpha in 0..100 && inputAlpha in 55..100)
-        require((replyRadius ?: radius) in 0..28 && (inputRadius ?: corner) in 0..28 && (controlRadius ?: 16) in 0..28)
+        require((replyRadius ?: radius) in 0..28 && (inputRadius == null || inputRadius in 0..28) && (controlRadius ?: 16) in 0..28)
         require(weight in 300..800 && tracking in -1..4 && paragraph in 0..24)
         require(photo.isEmpty() || UUID.fromString(photo).toString() == photo)
     }

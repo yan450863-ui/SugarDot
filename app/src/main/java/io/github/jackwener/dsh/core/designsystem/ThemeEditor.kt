@@ -1,6 +1,5 @@
 package io.github.jackwener.dsh.core.designsystem
 
-import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -65,8 +64,6 @@ private val iconLabels = listOf(R.string.set_model, R.string.set_usage, R.string
 @Composable
 private fun Skin.label() = name.ifEmpty { stringResource(if (id == "glow") R.string.skin_glow else walls[themeWalls.indexOf(wall)]) }
 
-private data class Edit(val skin: Skin, val image: Bitmap? = null)
-
 @Composable
 internal fun ThemeEditor(close: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
@@ -100,10 +97,10 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
         return
     }
     val book = remember { latest }
-    var draft by remember { mutableStateOf(Edit(book.current)) }
+    var draft by remember { mutableStateOf(SkinDraft(book.current)) }
     val skin = draft.skin
     val source = book.get(skin.id)
-    val fork = skin.id in themePresets && (draft.image != null || skin != source.copy(mode = skin.mode))
+    val fork = skin.id in themePresets && (draft.image != null || draft.icons.isNotEmpty() || skin != source.copy(mode = skin.mode))
     var panel by remember { mutableIntStateOf(0) }
     var reply by remember(panel) { mutableStateOf(false) }
     var colorPart by remember(panel, skin.wall) { mutableIntStateOf(0) }
@@ -125,7 +122,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     val listScroll = rememberScrollState()
     val panelScroll = key(panel) { rememberScrollState() }
     BackHandler(enabled = panel != 0) { if (!busy) panel = 0 }
-    fun change(next: Edit) {
+    fun change(next: SkinDraft) {
         if (next == draft || busy) return
         draft = next
     }
@@ -172,9 +169,9 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             }.getOrNull() }
             busy = false
             if (bitmap == null) feedback.show(context.getString(R.string.skin_failed), error = true)
-            else if (iconPanel) modify(skin.copy(draftIcons = skin.draftIcons + (iconSlot to bitmap)))
+            else if (iconPanel) change(draft.copy(icons = draft.icons + (iconSlot to bitmap)))
             else {
-                change(Edit(skin.copy(wall = "photo", photo = "", boxed = true), bitmap))
+                change(draft.copy(skin = skin.copy(wall = "photo", photo = "", boxed = true), image = bitmap))
             }
         }
     }
@@ -194,7 +191,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                             val name = generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }.first { it !in names }
                             skin.copy(id = UUID.randomUUID().toString(), name = name)
                         }
-                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image, feedback)
+                        val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image, feedback, draft.icons)
                         busy = false
                         saving(false)
                         if (ok) onApplied()
@@ -203,13 +200,13 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Column(Modifier.weight(1f).verticalScroll(if (panel == 0) listScroll else panelScroll).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SkinPreview(skin, draft.image, Modifier.fillMaxWidth().heightIn(min = 235.dp), editor = true,
+                SkinPreview(draft, Modifier.fillMaxWidth().heightIn(min = 235.dp), editor = true,
                     settingsFirst = panel == R.string.skin_settings && !(iconPanel && iconSlot in listOf("add", "send")))
                 if (panel == 0) {
-                    ThemeStrip(themePresets.keys.map(book::get), skin.id) { change(Edit(it)) }
+                    ThemeStrip(themePresets.keys.map(book::get), skin.id) { change(SkinDraft(it)) }
                     if (book.personal.isNotEmpty()) {
                         Text(stringResource(R.string.skin_mine), style = DshType.base16m)
-                        ThemeStrip(book.personal.values.toList(), skin.id) { change(Edit(it)) }
+                        ThemeStrip(book.personal.values.toList(), skin.id) { change(SkinDraft(it)) }
                     }
                     Text(stringResource(R.string.overview_night), style = DshType.s14m, color = Dsh.colors.labelSecondary)
                     ChoiceStrip(listOf(stringResource(R.string.theme_system), stringResource(R.string.skin_disabled),
@@ -324,8 +321,8 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                     else -> skin.copy(settingsFill = it)
                                 }
                             }
-                            if (colorPart == 1) RangeRow(R.string.skin_card_radius, skin.corner, 0..28) {
-                                modify(skin.copy(corner = it, inputRadius = skin.composerRadius))
+                            if (colorPart == 1) RangeRow(R.string.skin_card_radius, skin.corner ?: 18, 0..28) {
+                                modify(skin.copy(corner = it))
                             }
                             if (iconPanel) {
                                 ChoiceTiles(iconLabels.map { stringResource(it) }, iconIndex, wrap = true) { iconIndex = it }
@@ -333,9 +330,10 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                     DButton(stringResource(R.string.skin_icon_replace), {
                                         picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                                     }, variant = BtnVariant.Outline, enabled = !busy)
-                                    if (iconSlot in skin.draftIcons || iconSlot in skin.iconImages) {
+                                    if (iconSlot in draft.icons || iconSlot in skin.iconImages) {
                                         DButton(stringResource(R.string.skin_icon_clear), {
-                                            modify(skin.copy(iconImages = skin.iconImages - iconSlot, draftIcons = skin.draftIcons - iconSlot))
+                                            change(draft.copy(skin = skin.copy(iconImages = skin.iconImages - iconSlot),
+                                                icons = draft.icons - iconSlot))
                                         }, variant = BtnVariant.Ghost, enabled = !busy)
                                     }
                                 }

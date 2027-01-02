@@ -230,10 +230,10 @@ class ThemeV3RenderTest {
         val initial = app.skinBooks().first()!!
         val skin = Skin(id = "private-photo", wall = "photo", name = "Private", size = 19)
         val image = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
-        assertTrue(app.saveSkin(skin.copy(draftIcons = mapOf("add" to image)), initial.personal[skin.id], image))
+        assertTrue(app.saveSkin(skin, initial.personal[skin.id], image, icons = mapOf("add" to image)))
         val restored = app.skinBooks().first()!!.current
         val icon = app.iconFile(restored.iconImages.getValue("add"))
-        assertTrue(icon.isFile && restored.draftIcons.isEmpty())
+        assertTrue(icon.isFile)
         assertFalse("iconImages" in restored.promptStyle())
         val file = File(app.filesDir, "theme-v3/" + restored.photo + ".jpg")
         val bytes = file.readBytes()

@@ -132,7 +132,7 @@ internal fun ThemeTrialBar() {
 }
 
 @Composable
-private fun ApplySkinButton(preview: SkinTrial, label: Int, enabled: Boolean = true, variant: BtnVariant = BtnVariant.Primary, beforeApply: () -> Unit = {}) {
+private fun ApplySkinButton(preview: SkinDraft, label: Int, enabled: Boolean = true, variant: BtnVariant = BtnVariant.Primary, beforeApply: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val feedback = rememberFeedback()
@@ -142,7 +142,7 @@ private fun ApplySkinButton(preview: SkinTrial, label: Int, enabled: Boolean = t
         beforeApply()
         busy = true
         scope.launch {
-            if (context.saveSkin(preview.skin, preview.saved, preview.image, feedback)) {
+            if (context.saveSkin(preview.skin, preview.saved, preview.image, feedback, preview.icons)) {
                 trial.value = null
                 feedback.show(context.getString(R.string.skin_saved))
             }
@@ -159,7 +159,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
     val book = LocalThemeLibrary.current
     val alternatives = listOf("dusk", "night", "meadow").filterNot { it == offer.skin.wall }.take(2)
     var drafts by remember(offer) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
-    val designs = listOf(offer.skin.copy(draftIcons = drafts)) + alternatives.map { book?.get(it) ?: themePresets.getValue(it) }
+    val designs = listOf(offer.skin) + alternatives.map { book?.get(it) ?: themePresets.getValue(it) }
     var index by remember(offer.skin.id, offer.skin.revision) { mutableIntStateOf(0) }
     val skin = designs[index]
     val expected = if (index == 0) saved else skin
@@ -194,10 +194,10 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
             Text(stringResource(R.string.skin_stale), color = Dsh.colors.labelSecondary)
             return@CardSurface
         }
-        fun preview(i: Int) = if (i == 0) SkinTrial(designs[0], saved, bitmap) else SkinTrial(designs[i], designs[i], null)
+        fun preview(i: Int) = if (i == 0) SkinDraft(designs[0], saved, bitmap, drafts) else SkinDraft(designs[i], designs[i])
         val canApply = index != 0 || ready
         val target = preview(index)
-        SkinPreview(skin, target.image, Modifier.fillMaxWidth().heightIn(min = 195.dp), settingsFirst = offer.settingsFirst)
+        SkinPreview(target, Modifier.fillMaxWidth().heightIn(min = 195.dp), settingsFirst = offer.settingsFirst)
         if (!canApply && !failed) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (index == 0 && failed) Text(stringResource(R.string.skin_failed), color = Dsh.colors.error)
         ChoiceStrip(designs.map { it.replyName() }, index, Modifier.fillMaxWidth(), compact = true,
@@ -211,7 +211,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (index == 0 && saved != null && saved != skin && offer.copyId != skin.id) {
                 val name = if (skin.name == saved.name) stringResource(R.string.skin_copy, skin.name).take(48) else skin.name
-                ApplySkinButton(SkinTrial(skin.copy(id = offer.copyId, name = name), null, bitmap),
+                ApplySkinButton(target.copy(skin = skin.copy(id = offer.copyId, name = name), saved = null),
                     R.string.skin_save_as, canApply, BtnVariant.Ghost)
             }
             when {
@@ -220,7 +220,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
                     Text(stringResource(R.string.skin_saved), Modifier.align(Alignment.CenterVertically),
                         style = DshType.s14m, color = Dsh.colors.positiveInk)
                     previous?.takeIf { it.id != skin.id && (it.id in themePresets || book.personal[it.id] == it) }?.let {
-                        ApplySkinButton(SkinTrial(it, it, null), R.string.skin_restore_previous, variant = BtnVariant.Ghost)
+                        ApplySkinButton(SkinDraft(it, it), R.string.skin_restore_previous, variant = BtnVariant.Ghost)
                     }
                 }
                 else -> {

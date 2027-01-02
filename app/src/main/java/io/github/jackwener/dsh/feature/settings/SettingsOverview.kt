@@ -54,12 +54,7 @@ import kotlinx.coroutines.withContext
 
 internal val LocalOverview = staticCompositionLocalOf { false }
 internal val LocalMotion = staticCompositionLocalOf { false }
-private val card @Composable get() = overviewShape(18)
-
-@Composable
-private fun overviewShape(radius: Int) = with(LocalSkin.current) {
-    if (corner == 26 && cardFill.isEmpty() && settingsFill.isEmpty()) RoundedCornerShape(radius.dp) else cardShape
-}
+private val card @Composable get() = LocalSkin.current.cardShape(18)
 
 @Composable
 private fun Modifier.tileFace(tone: Color, shape: androidx.compose.ui.graphics.Shape, start: Color = tone): Modifier {
@@ -394,7 +389,7 @@ private fun RuntimeCapability(icon: Int, name: Int, supported: Boolean?, color: 
 
 @Composable
 internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env: String, remote: Boolean, open: (RuntimePanelKind) -> Unit) = SkinCardContent {
-    val homeShape = overviewShape(24)
+    val homeShape = LocalSkin.current.cardShape(24)
     val c = Dsh.colors
     val ready = status == R.string.engine_ready || status == R.string.overview_connected
     val tone = when { ready -> c.success; status == R.string.overview_error -> c.error

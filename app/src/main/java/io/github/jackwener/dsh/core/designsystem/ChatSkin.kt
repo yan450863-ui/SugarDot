@@ -22,7 +22,7 @@ internal val replyContentWidth @Composable get() =
     if (LocalSkin.current.layout == "reverse") Modifier else Modifier.fillMaxWidth()
 internal val Skin.userMaxWidth @Composable get() =
     (LocalConfiguration.current.screenWidthDp * (if (reading) 1f else userWidth / 100f)).dp
-internal val Skin.composerRadius get() = inputRadius ?: if (input == "docked") 0 else corner
+internal val Skin.composerRadius get() = inputRadius ?: if (input == "docked") 0 else 26
 internal val Skin.composerShadow get() = when (input) { "floating" -> 9.dp; "docked" -> 0.dp; else -> 2.dp }
 internal fun Skin.composerColor(c: DshColors) = when {
     inputFill.isNotEmpty() -> inputFill.skinColor()
