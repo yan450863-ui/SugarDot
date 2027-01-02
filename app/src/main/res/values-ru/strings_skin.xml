@@ -115,4 +115,8 @@
     <string name="skin_bottom_right">Справа внизу</string>
     <string name="skin_fill_clear">Убрать фото</string>
     <string name="skin_image_alpha">Непрозрачность фото</string>
+    <string name="skin_package_invalid">Выберите полный ZIP-архив темы SugarDot</string>
+    <string name="skin_package_preview">Предпросмотр загружен</string>
+    <string name="skin_package_failed">Не удалось экспортировать тему или поделиться ею</string>
+    <string name="skin_package_font">Локальный шрифт в архиве заменяется системным.</string>
 </resources>

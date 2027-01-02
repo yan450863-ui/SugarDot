@@ -115,4 +115,8 @@
     <string name="skin_bottom_right">Bottom right</string>
     <string name="skin_fill_clear">Remove image</string>
     <string name="skin_image_alpha">Image opacity</string>
+    <string name="skin_package_invalid">Choose a complete SugarDot theme ZIP</string>
+    <string name="skin_package_preview">Preview loaded</string>
+    <string name="skin_package_failed">Could not export or share theme</string>
+    <string name="skin_package_font">Local fonts are excluded. The package uses the system font.</string>
 </resources>

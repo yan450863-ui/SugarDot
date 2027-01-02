@@ -99,8 +99,8 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     val book = remember { latest }
     var draft by remember { mutableStateOf(SkinDraft(book.current)) }
     val skin = draft.skin
-    val source = book.get(skin.id)
-    val fork = skin.id in themePresets && (draft.image != null || draft.images.isNotEmpty() || skin != source.copy(mode = skin.mode))
+    val source = if (skin.id in themePresets) book.get(skin.id) else book.personal[skin.id]
+    val fork = source != null && skin.id in themePresets && (draft.image != null || draft.images.isNotEmpty() || skin != source.copy(mode = skin.mode))
     var panel by remember { mutableIntStateOf(0) }
     var selectReply by remember(panel) { mutableStateOf(false) }
     var colorPart by remember(panel, skin.wall) { mutableIntStateOf(0) }
@@ -253,21 +253,28 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             }
         }
     }
-    val baseName = source.label()
+    val baseName = (source ?: skin).label()
+    val title = if (fork) stringResource(R.string.skin_copy, baseName) else baseName
+    val themeName = if (fork || source == null) {
+        val names = book.personal.values.map { it.name }.toSet()
+        generateSequence(1) { it + 1 }.map {
+            if (it == 1) title else title.take(48 - " $it".length) + " $it"
+        }.first { it !in names }
+    } else title
     Surface(Modifier.fillMaxSize(), color = Dsh.colors.bgBase) {
         Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 IconBtn(R.drawable.dsw_close_outline, close, enabled = !busy, contentDescription = stringResource(R.string.skin_close))
-                Text(stringResource(R.string.skin_title), Modifier.weight(1f), style = DshType.l20)
-                DButton(stringResource(R.string.skin_apply), {
+                Text(if (source == null) themeName else stringResource(R.string.skin_title), Modifier.weight(1f),
+                    style = DshType.l20, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DButton(stringResource(if (source == null) R.string.skin_add else R.string.skin_apply), {
                     busy = true
                     saving(true)
                     scope.launch {
-                        val record = if (!fork) skin else {
-                            val title = context.getString(R.string.skin_copy, baseName)
-                            val names = book.personal.values.map { it.name }.toSet()
-                            val name = generateSequence(1) { it + 1 }.map { if (it == 1) title else "$title $it" }.first { it !in names }
-                            skin.copy(id = UUID.randomUUID().toString(), name = name)
+                        val record = when {
+                            fork -> skin.copy(id = UUID.randomUUID().toString(), name = themeName)
+                            source == null -> skin.copy(name = themeName)
+                            else -> skin
                         }
                         val ok = context.saveSkin(record, source.takeUnless { fork }, draft.image, feedback, draft.images)
                         busy = false
@@ -286,6 +293,10 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                         Text(stringResource(R.string.skin_mine), style = DshType.base16m)
                         ThemeStrip(book.personal.values.toList(), skin.id) { change(SkinDraft(it)) }
                     }
+                    SkinPackageActions(draft, themeName, busy, { busy = it; saving(it) }) { imported ->
+                        draft = imported
+                        listScroll.scrollTo(0)
+                    }
                     Text(stringResource(R.string.overview_night), style = DshType.s14m, color = Dsh.colors.labelSecondary)
                     ChoiceStrip(listOf(stringResource(R.string.theme_system), stringResource(R.string.skin_disabled),
                         stringResource(R.string.skin_enabled)), skin.mode.ordinal, Modifier.fillMaxWidth(), compact = true,
@@ -302,7 +313,7 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                 R.string.skin_settings -> stringResource(if (skin.iconStyle == "original") R.string.skin_original else R.string.skin_outline)
                                 else -> latest.fonts[skin.face] ?: "${skin.size} · ${skin.leading}%"
                             }
-                            SettingsRow(stringResource(item), value, onClick = { panel = item }, divider = index > 0) {
+                            SettingsRow(stringResource(item), value, onClick = { if (!busy) panel = item }, divider = index > 0) {
                                 if (item == R.string.skin_wall && skin.wall == "photo") {
                                     Box(Modifier.size(32.dp).clip(Radius.sm)) {
                                         SkinBackdrop(skin, skin.mode.useDarkPalette(isSystemInDarkTheme()), draft.image, 120)

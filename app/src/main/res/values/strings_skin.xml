@@ -115,4 +115,8 @@
     <string name="skin_bottom_right">右下</string>
     <string name="skin_fill_clear">移除图片</string>
     <string name="skin_image_alpha">图片浓度</string>
+    <string name="skin_package_invalid">无法读取主题包，请选择完整的 SugarDot 主题 ZIP</string>
+    <string name="skin_package_preview">已载入预览</string>
+    <string name="skin_package_failed">无法导出或分享主题包</string>
+    <string name="skin_package_font">主题包不含本机字体，将使用系统字体</string>
 </resources>
