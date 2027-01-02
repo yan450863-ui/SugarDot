@@ -1,6 +1,7 @@
 <resources>
     <string name="batch_result">成功 %1$d · 失败 %2$d</string>
-    <string name="work_avg_speed">平均速度 · Token/s</string>
+    <string name="work_avg_speed">平均速度</string>
+    <string name="work_speed_unit">Token/s</string>
     <string name="work_token_total">累计 Token</string>
     <string name="html_split">分屏运行</string>
     <string name="html_full">全屏</string>

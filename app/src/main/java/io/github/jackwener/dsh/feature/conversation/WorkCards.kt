@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +16,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.session.*
@@ -96,23 +99,27 @@ internal fun WorkContextCard(provider: String, model: String, meter: ContextMete
             WorkMetric(stringResource(R.string.work_cache), usage?.displayHitRate() ?: "—", usage?.cacheHitRate?.toFloat() ?: 0f, sea)
         }
         if (showTotals && usage != null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            WorkMetric(stringResource(R.string.work_avg_speed), averageSpeed?.let { "%.1f".format(it) } ?: "—", null, workBlue)
-            WorkMetric(stringResource(R.string.work_token_total), usage.total.takeIf { it > 0 }?.toString() ?: "—", null, sea)
+            WorkMetric(stringResource(R.string.work_avg_speed), averageSpeed?.let { "%.1f".format(it) } ?: "—", null, workBlue,
+                unit = if (averageSpeed != null) stringResource(R.string.work_speed_unit) else null)
+            WorkMetric(stringResource(R.string.work_token_total), usage.total.takeIf { it > 0 }?.let(::compactReplyTokens) ?: "—", null, sea)
         }
         ContextMap(parts, meter.tokens, window, extra)
     }
 }
 
 @Composable
-internal fun RowScope.WorkMetric(label: String, value: String, fraction: Float?, tint: Color) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+internal fun RowScope.WorkMetric(label: String, value: String, fraction: Float?, tint: Color, unit: String? = null) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(label, style = DshType.xxxs11, color = workMuted, fontWeight = FontWeight.SemiBold)
-        Text(buildAnnotatedString {
-            append(value.removeSuffix("%"))
-            if (value.endsWith("%")) withStyle(SpanStyle(fontSize = 14.sp)) { append("%") }
-        }, style = DshType.base16m.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
-            color = if (tint == sea) sea else workInk, maxLines = 1)
-        if (fraction != null) Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(workLine)) {
+        BasicText(buildAnnotatedString {
+            append(value)
+            if (value.last() in "%KMB") addStyle(SpanStyle(fontSize = .6.em), value.lastIndex, value.length)
+            if (unit != null) withStyle(SpanStyle(fontSize = .48.em, fontWeight = FontWeight.Medium, color = workMuted)) {
+                append(" $unit")
+            }
+        }, style = DshType.base16m.copy(lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = if (tint == sea) sea else workInk),
+            autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 23.sp), maxLines = 1)
+        if (fraction != null) Box(Modifier.fillMaxWidth(.8f).height(4.dp).clip(CircleShape).background(workLine)) {
             Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(tint.copy(alpha = .72f), CircleShape))
         }
     }

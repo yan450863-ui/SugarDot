@@ -254,9 +254,12 @@ internal fun ReplyMetrics.formattedOutputRate(format: NumberFormat): String? = r
 
 internal fun compactReplyTokens(tokens: Long): String {
     if (tokens < 1000) return tokens.toString()
-    val millions = tokens >= 999_950
     val number = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
-    return number.format(tokens / if (millions) 1_000_000.0 else 1_000.0) + if (millions) "M" else "K"
+    return when {
+        tokens >= 999_950_000 -> number.format(tokens / 1_000_000_000.0) + "B"
+        tokens >= 999_950 -> number.format(tokens / 1_000_000.0) + "M"
+        else -> number.format(tokens / 1_000.0) + "K"
+    }
 }
 
 internal fun Usage.displayHitRate(): String = cacheHitRate?.let {

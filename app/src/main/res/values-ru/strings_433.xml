@@ -1,6 +1,7 @@
 <resources>
     <string name="batch_result">Готово %1$d · Ошибки %2$d</string>
-    <string name="work_avg_speed">Скорость · ток/с</string>
+    <string name="work_avg_speed">Средняя скорость</string>
+    <string name="work_speed_unit">ток/с</string>
     <string name="work_token_total">Всего токенов</string>
     <string name="html_split">Открыть рядом</string>
     <string name="html_full">Во весь экран</string>
