@@ -7,10 +7,6 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import io.github.jackwener.dsh.core.session.Turn
-import io.github.jackwener.dsh.core.session.TurnStatus
-import io.github.jackwener.dsh.core.session.Usage
-import io.github.jackwener.dsh.core.session.UserMsg
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -35,7 +31,6 @@ class DiveLiveTest {
         voice.finish("帮我打开")
         clock.idleFor(Duration.ofMillis(350))
         voice.begin()
-        assertTrue(voice.inProgress)
         clock.idleFor(Duration.ofSeconds(1))
         voice.partial("社")
         voice.partial("设置")
@@ -44,7 +39,6 @@ class DiveLiveTest {
         voice.finish("设置")
         clock.idleFor(Duration.ofMillis(500))
         assertEquals(listOf("帮我打开设置"), sent)
-        assertFalse(voice.inProgress)
         assertEquals("", voice.preview)
         voice.finish("然后呢")
         clock.idleFor(Duration.ofSeconds(1))
@@ -81,23 +75,18 @@ class DiveLiveTest {
         assertEquals(Color.TRANSPARENT, bitmap.getPixel(240, 320))
     }
 
-    @Test fun onlyStandaloneCommandsControlDiveAndPlaybackNeverBecomesAPrompt() {
-        assertEquals(DiveAction.Stop, diveAction("急停！", true))
-        assertEquals(DiveAction.Stop, diveAction("Stop.", false))
-        assertEquals(DiveAction.Exit, diveAction("结束 Dive。", false))
-        assertEquals(DiveAction.Exit, diveAction("退出dive", true))
-        assertEquals(DiveAction.Interrupt, diveAction("等一下", true))
-        assertEquals(DiveAction.Ignore, diveAction("请打开设置", true))
-        assertEquals(DiveAction.Send, diveAction("把停止按钮圈出来", false))
-        assertEquals(DiveAction.Send, diveAction("不用停，继续", false))
-    }
-
-    @Test fun speaksOnlyNewCompletedDiveReplies() {
-        val user = UserMsg(12, 1000, "[SugarDive · 主屏] 帮我看一下", 0, 0)
-        val answer = Turn("t11", 1, user, emptyList(), 1000, 1200, TurnStatus.Completed, null, Usage())
-        assertEquals(12L, answer.diveAnswerSeq(11))
-        assertNull(answer.diveAnswerSeq(12))
-        assertNull(answer.copy(status = TurnStatus.Stopped).diveAnswerSeq(11))
-        assertNull(answer.copy(user = user.copy(text = "普通消息")).diveAnswerSeq(11))
+    @Test fun aPauseOrCorrectionIsPartOfTheConversation() {
+        val clock = shadowOf(Looper.getMainLooper())
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
+        val sent = mutableListOf<String>()
+        val voice = DiveUtterance(scope) { sent += it }
+        voice.finish("等一下")
+        clock.idleFor(Duration.ofMillis(300))
+        voice.finish("我是说上一张图")
+        clock.idleFor(Duration.ofSeconds(1))
+        voice.finish("停止")
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals(listOf("等一下我是说上一张图", "停止"), sent)
+        scope.cancel()
     }
 }

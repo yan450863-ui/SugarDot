@@ -5,7 +5,7 @@
     <string name="dive_resume">Resume Dive</string>
     <string name="dive_mark">Mark screen</string>
     <string name="dive_start">Voice</string>
-    <string name="dive_listen">Listening · Say “stop” to end</string>
+    <string name="dive_listen">Listening · Swipe up to stop</string>
     <string name="dive_running">SugarDive · Live voice</string>
     <string name="dive_stop">End</string>
     <string name="dive_unavailable">Speech recognition unavailable</string>

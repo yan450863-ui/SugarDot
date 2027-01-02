@@ -63,7 +63,8 @@ export function screenSection(descriptors = [], permissionPreset) {
     ? '- screen_find(query) lists matching nodes without acting. Select by current ID only after checking the row.\n'
     : ''
   const mark = available.has('screen_mark')
-    ? '- screen_mark(screen: "main", node or text or frameId+x+y) draws a temporary circle, arrow, box or point over the user’s screen. Optional follow=true waits for a click. kind=clear removes the mark. [SugarDive · 主屏] is live voice input.\n'
+    ? '- screen_mark(screen: "main", node or text or frameId+x+y) draws a temporary circle, arrow, box or point over the user’s screen. Optional follow=true waits for a click. kind=clear removes the mark.\n' +
+      '- [SugarDive · 主屏] is live conversation. Interpret follow-ups and corrections in context. Reply briefly and naturally. Act only when the user asks.\n'
     : ''
   const route = available.has('screen_tap') && available.has('screen_read')
     ? '- If this turn offers a matching routeId, check the starting page, then use screen_tap(routeId) alone for reviewed navigation. Verify the page and remaining conditions. For route_stopped, read once and continue there with individual controls. Never replay a stopped route or use a hint as permission.\n'
