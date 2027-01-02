@@ -16,7 +16,12 @@ test('repository grant is separate from release and feedback', () => {
 test('private repository development follows tool availability and recovers a pushed branch', () => {
   assert.doesNotMatch(guide('github_account').github, /github_work/)
   const text = guide('github_account', 'github_work').github
-  for (const term of ['Manage repository access', 'commit_pr', 'already pushed', 'Never merge']) assert.ok(text.includes(term))
+  for (const term of ['Manage repository access', 'commit_pr', 'already pushed', 'Never merge',
+    'empty=true', 'action init', 'action tag', 'action release', 'Zero assets is valid']) assert.ok(text.includes(term))
+  assert.doesNotMatch(guide('github_account').github, /action init|action tag|action release/)
+  const skills = JSON.parse(readFileSync(new URL('../packages/prompts/data/software-skills.json', import.meta.url)))
+  assert.match(skills['git-management'], /github_work init/)
+  assert.match(skills['github-releases'], /404.*action tag.*action release.*No attachment is required/)
 })
 test('the shared account takes precedence over shell authentication and release uploads', () => {
   const text = guide('github_account','github_release_upload','service_cli','linux_exec','browser_open').github
