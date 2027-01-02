@@ -1,5 +1,5 @@
-- Temporary chats use the shared composer with stop and jump-to-bottom controls.
-- Long-press to move or delete multiple chats. Choose a computer in Workspace.
-- See average speed and total tokens, and run workspace HTML in split view.
-- Refresh model services and fetch provider icons directly.
-- Use images generated in this chat for themes and search authorized GitHub repositories by name.
+- Switch usage periods, tap a time slot for the top three entries and details, or tap blank space to return to totals.
+- Customize chat bubbles, cards and settings icons. Preview, import and share theme packages.
+- Chat in a half-screen panel, review screenshots before sending and resume submitted questions in Dive.
+- Organize chats in bulk, run workspace HTML in split view, view Git status and manage extensions in chat.
+- See direct and relay connection status. The relay tries a fallback address if DNS fails or times out.

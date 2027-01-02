@@ -1,5 +1,5 @@
 <p align="center"><img src="docs/demo420/mark.svg" width="62" alt=""></p>
-<h1 align="center">SugarDot 糖点</h1>
+<h1 align="center">sugardot</h1>
 
 <p align="center"><strong>免 Root 的 Android AI 助手</strong><br>在对话里用图表和表单交流。<br>在手机上开发应用、打包 APK、安装和更新。<br>内置联网搜索与多图源，支持视觉脱敏。<br>可接入多家模型供应商。</p>
 
@@ -64,11 +64,11 @@
 <details>
 <summary>如何连接 Windows 电脑</summary>
 
-1. 在 Windows 上打开[连接助手](https://github.com/yan450863-ui/SugarDot/releases/download/v4.3.2/SugarDotBridge.exe)，让手机和电脑连入同一局域网。
-2. 用糖点扫码配对，选择电脑上的 Codex 或 DSH NEXT 对话。
+1. 在 Windows 上打开[连接助手](https://github.com/yan450863-ui/SugarDot/releases/download/v4.3.3/SugarDotBridge.exe)，让手机和电脑连入同一局域网。
+2. 用 sugardot 扫码配对，选择电脑上的 Codex 或 DSH NEXT 对话。
 3. 在手机上继续提问，查看电脑端的执行结果。[查看配对与共享步骤](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
 
-连接 Codex 无需插件。使用 [DSH NEXT 插件](https://github.com/yan450863-ui/SugarDot/releases/download/v4.3.2/sugardot-remote-bridge-1.13.0-lan.19.tgz)时，在连接助手的「插件管理」打开内置插件目录，在 DSH NEXT 中安装并启用插件，再回到助手首页扫码连接。
+连接 Codex 无需插件。使用 [DSH NEXT 插件](https://github.com/yan450863-ui/SugarDot/releases/download/v4.3.3/sugardot-remote-bridge-1.13.0-lan.19.tgz)时，在连接助手的「插件管理」打开内置插件目录，在 DSH NEXT 中安装并启用插件，再回到助手首页扫码连接。
 
 </details>
 
@@ -109,7 +109,7 @@ Android 10 及以上 · ARM64 · 免 Root。普通对话无需开启无障碍服
 <details>
 <summary>升级、校验与新手指引</summary>
 
-在「设置 → 关于」打开「新手指引」或检查更新。也可下载同签名 APK 覆盖安装，保留会话和模型配置。内置引擎随糖点更新。旧版 Linux v1 已停用，清理前请先导出需要的文件。
+在「设置 → 关于」打开「新手指引」或检查更新。也可下载同签名 APK 覆盖安装，保留会话和模型配置。内置引擎随 sugardot 更新。旧版 Linux v1 已停用，清理前请先导出需要的文件。
 
 开启更新提醒后，应用启动进入前台时会自动检查更新。也可在「设置 → 关于」手动检查。应用支持 GitHub 和 AtomGit 双源下载。手动下载时，请核对「附件校验值」中的 SHA-256。
 

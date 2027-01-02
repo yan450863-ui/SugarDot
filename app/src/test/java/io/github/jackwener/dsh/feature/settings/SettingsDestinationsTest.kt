@@ -106,7 +106,9 @@ class SettingsDestinationsTest {
     @Test fun onlyRealDestinations() {
         assertTrue(items.size > 60)
         assertEquals(items.size,items.distinctBy { it.title to it.path }.size)
-        assertTrue(items.all { (it.route != null) xor (it.externalFolder != null) })
+        val history = ApplicationProvider.getApplicationContext<Application>().getString(R.string.release_history_title)
+        assertEquals(listOf(history), items.filter { it.route == null && it.externalFolder == null }.map { it.title })
+        assertTrue(items.none { it.route != null && it.externalFolder != null })
         assertTrue(items.none { it.route == SectionRoute(SettingsSection.Backup) || it.route == SectionRoute(SettingsSection.ExportFolders) })
     }
     @Test fun retiredPluginPagesAreNotSearchDestinations() {
