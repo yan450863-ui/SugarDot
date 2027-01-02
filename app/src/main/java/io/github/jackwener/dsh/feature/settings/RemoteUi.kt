@@ -526,6 +526,7 @@ fun remoteStateText(st: RemoteState): String = when (st) {
     is RemoteState.Connected -> stringResource(R.string.remote_state_connected)
     is RemoteState.Connecting -> stringResource(R.string.remote_state_connecting)
     is RemoteState.Failed -> stringResource(when (st.error.kind) {
+        RemoteException.Kind.RelayNetwork -> R.string.remote_relay_network
         RemoteException.Kind.Offline, RemoteException.Kind.Unreachable, RemoteException.Kind.Refused,
         RemoteException.Kind.Timeout, RemoteException.Kind.Dns, RemoteException.Kind.Disconnected -> R.string.remote_state_offline
         else -> R.string.remote_state_failed
@@ -555,6 +556,7 @@ private fun RemoteHost.connectionSummary(state: RemoteState): String {
     val hint = when (state) {
         RemoteState.Idle -> stringResource(R.string.remote_tap_connect)
         is RemoteState.Failed -> when (state.error.kind) {
+            RemoteException.Kind.RelayNetwork -> ""
             RemoteException.Kind.Auth -> if (desktopBridge) stringResource(R.string.remote_dsh_pair_again)
                 else RemoteErrors.message(LocalContext.current, state.error)
             RemoteException.Kind.HostKeyChanged, RemoteException.Kind.HostKeyUnknown -> RemoteErrors.message(LocalContext.current, state.error)

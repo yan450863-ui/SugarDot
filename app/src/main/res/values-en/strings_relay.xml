@@ -1,4 +1,5 @@
 <resources>
+    <string name="remote_relay_network">Cannot reach relay. Check your network or proxy.</string>
     <string name="remote_keep_alive">Keep connected in background</string>
     <string name="remote_keep_detail">Allow background activity and notifications for task and approval alerts in the current chat.</string>
     <string name="remote_access">Remote access</string>

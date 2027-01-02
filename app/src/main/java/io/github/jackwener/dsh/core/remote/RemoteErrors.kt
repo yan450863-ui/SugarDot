@@ -15,6 +15,7 @@ object RemoteErrors {
         Kind.Timeout -> context.getString(R.string.remote_err_timeout)
         Kind.Refused -> context.getString(R.string.remote_err_refused)
         Kind.Unreachable -> context.getString(R.string.remote_err_unreachable)
+        Kind.RelayNetwork -> context.getString(R.string.remote_relay_network)
         Kind.HostKeyUnknown -> context.getString(R.string.remote_err_hostkey_unknown)
         Kind.HostKeyChanged -> context.getString(R.string.remote_err_hostkey_changed, e.presentedFingerprint ?: "?")
         Kind.Auth -> context.getString(R.string.remote_err_auth)

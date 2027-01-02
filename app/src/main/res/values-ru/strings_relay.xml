@@ -1,4 +1,5 @@
 <resources>
+    <string name="remote_relay_network">Нет связи с ретранслятором. Проверьте сеть или прокси.</string>
     <string name="remote_keep_alive">Оставаться на связи</string>
     <string name="remote_keep_detail">Разрешите работу в фоне и уведомления о завершении задач и запросах подтверждения в текущем чате.</string>
     <string name="remote_access">Удалённая работа</string>

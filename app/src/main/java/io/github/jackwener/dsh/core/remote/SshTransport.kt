@@ -60,7 +60,7 @@ class RemoteException(
     cause: Throwable? = null,
 ) : Exception(message, cause) {
     enum class Kind {
-        Offline, Dns, Timeout, Refused, Unreachable, HostKeyUnknown, HostKeyChanged, Auth, KeyInvalid, KeyPassphrase,
+        Offline, Dns, Timeout, Refused, Unreachable, RelayNetwork, HostKeyUnknown, HostKeyChanged, Auth, KeyInvalid, KeyPassphrase,
         Workdir, NoDsh, DshExited, Initialize, Disconnected, HostMissing, Other,
     }
 }
