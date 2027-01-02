@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dive_mark">Mark screen</string>
-    <string name="dive_start">Live</string>
-    <string name="dive_listen">Listening · Swipe up to end</string>
+    <string name="dive_start">Voice</string>
+    <string name="dive_listen">Listening · Say “stop” to end</string>
     <string name="dive_running">SugarDive · Live voice</string>
     <string name="dive_stop">End</string>
     <string name="dive_unavailable">Speech recognition unavailable</string>

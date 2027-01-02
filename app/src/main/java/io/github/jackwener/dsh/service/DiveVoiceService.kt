@@ -24,6 +24,7 @@ import io.github.jackwener.dsh.feature.quick.QuickActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -46,12 +47,12 @@ class DiveVoiceService : Service(), RecognitionListener {
     private var overlay: ScreenControlOverlay? = null
     private var ending = false
     private var spoken = false
-    private var partial = ""
+    private val utterance = DiveUtterance(scope, ::sendVoice)
     private var message = ""
     internal var session = ""
         private set
     internal val caption: String get() = when {
-        partial.isNotBlank() -> getString(R.string.dive_hearing) + " · " + partial
+        utterance.preview.isNotBlank() -> getString(R.string.dive_hearing) + " · " + utterance.preview
         message.isNotBlank() -> getString(R.string.dive_mic) + " · " + message
         else -> getString(R.string.dive_listen)
     }
@@ -136,40 +137,45 @@ class DiveVoiceService : Service(), RecognitionListener {
     private fun recognized(data: Bundle?) =
         data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
 
+    override fun onBeginningOfSpeech() = utterance.begin()
+
     override fun onPartialResults(partialResults: Bundle?) {
-        partial = recognized(partialResults)
+        utterance.partial(recognized(partialResults))
         overlay?.updateVoice(this)
     }
 
     override fun onResults(results: Bundle?) {
         if (ending) return
-        partial = ""
         val text = recognized(results)
-        if (text.isNotBlank()) {
-            spoken = true
-            if (lock.isLocked || diveStopCommand(text)) return end()
-            message = text
-            overlay?.updateVoice(this)
-            scope.launch {
-                try {
-                    sendLock.withLock {
-                        if (!ending && !store.send(session, "[SugarDive · 主屏] $text", now = true))
-                            message = getString(R.string.float_error)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    message = getString(R.string.float_error)
-                }
-                overlay?.updateVoice(this@DiveVoiceService)
-            }
-        }
+        if (lock.isLocked || diveStopCommand(text)) return end()
+        utterance.finish(text)
+        overlay?.updateVoice(this)
         listen()
+    }
+
+    private fun sendVoice(text: String) {
+        if (ending || lock.isLocked) return end()
+        spoken = true
+        message = text
+        overlay?.updateVoice(this)
+        scope.launch {
+            try {
+                sendLock.withLock {
+                    if (!ending && !store.send(session, "[SugarDive · 主屏] $text", now = true))
+                        message = getString(R.string.float_error)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = getString(R.string.float_error)
+            }
+            overlay?.updateVoice(this@DiveVoiceService)
+        }
     }
 
     override fun onError(error: Int) {
         if (ending) return
-        partial = ""
+        utterance.finish("")
         overlay?.updateVoice(this)
         when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
@@ -179,7 +185,6 @@ class DiveVoiceService : Service(), RecognitionListener {
         }
     }
 
-    override fun onBeginningOfSpeech() = Unit
     override fun onEndOfSpeech() = Unit
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -219,6 +224,45 @@ class DiveVoiceService : Service(), RecognitionListener {
     }
 
     private companion object { const val STOP = "dive.stop" }
+}
+
+// Android can split one sentence at a short pause. Listen again while the last result settles.
+internal class DiveUtterance(private val scope: CoroutineScope, private val send: (String) -> Unit) {
+    private var confirmed = ""
+    private var delivery: Job? = null
+    var preview = ""
+        private set
+
+    fun begin() {
+        delivery?.cancel()
+    }
+
+    fun partial(text: String) {
+        if (text.isNotBlank()) begin()
+        preview = when {
+            confirmed.isEmpty() -> text
+            text.isEmpty() -> confirmed
+            Character.isIdeographic(confirmed.last().code) || Character.isIdeographic(text.first().code) -> confirmed + text
+            else -> "$confirmed $text"
+        }
+    }
+
+    fun finish(text: String) {
+        if (text.isBlank()) {
+            if (delivery?.isActive != true) confirmed = ""
+            preview = confirmed
+            return
+        }
+        partial(text)
+        confirmed = preview
+        delivery = scope.launch {
+            delay(500)
+            val sentence = confirmed
+            confirmed = ""
+            preview = ""
+            send(sentence)
+        }
+    }
 }
 
 internal fun diveStopCommand(text: String) = text.trimEnd('。', '！', '!', '.').lowercase() in
