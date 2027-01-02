@@ -1,12 +1,50 @@
 import test from 'node:test'
+import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { diveGuidanceScope, deviceFailure, launchPreviewAllowed, screenFeedback } from '../packages/plugin-device/index.js'
+import { BridgePeer } from '../packages/plugin-device/bridge.js'
+import { apply, diveGuidanceScope, deviceFailure, launchPreviewAllowed, screenFeedback } from '../packages/plugin-device/index.js'
 import { systemPromptSection, screenSection } from '../packages/prompts/phone.js'
 
 const agent = {}
 const ctx = { tools: { get: (name, a) => a === agent && name === 'screen_read' ? { name } : undefined } }
 const requested = { readScreen: true }
+
+test('Dive keeps the tool catalog on exit but only the live root can mark or follow', async t => {
+  const peer = new EventEmitter()
+  peer.unref = peer.close = () => {}
+  const tools = ['screen_mark', 'screen_wait'].map(name => ({ name, description: name, group: 'screen', risk: 'read' }))
+  const calls = []
+  peer.request = async method => {
+    calls.push(method)
+    return method === 'capability/list' ? { tools } : { ok: true, content: [] }
+  }
+  t.mock.method(BridgePeer, 'fromFd', () => peer)
+  const registry = new Map()
+  apply({
+    get() {}, provide() {}, on() {}, effect(fn) { t.after(fn()) },
+    tools: { get: name => registry.get(name), register(tool) {
+      registry.set(tool.name, tool)
+      return () => registry.delete(tool.name)
+    } },
+  }, { fd: 3 })
+  await new Promise(resolve => setImmediate(resolve))
+  const mark = registry.get('screen_mark')
+  const invoke = (tool, id, parentSession) => tool.execute({ screen: 'main', change: true },
+    { agent: { session: { id, header: { parentSession } } }, callId: 'one' })
+  const update = sessionId => peer.emit('notification', 'dive/update', { sessionId })
+  await assert.rejects(invoke(mark, 'a'), /not active/)
+  update('a')
+  await invoke(mark, 'a')
+  await assert.rejects(invoke(mark, 'b'), /not active/)
+  await assert.rejects(invoke(mark, 'child', 'a'), /not active/)
+  update(undefined)
+  await assert.rejects(invoke(mark, 'a'), /not active/)
+  await assert.rejects(invoke(registry.get('screen_wait'), 'a'), /not active/)
+  update('a')
+  assert.equal(registry.get('screen_mark'), mark)
+  assert.deepEqual(calls, ['capability/list', 'capability/invoke'])
+})
 
 test('SugarDive guidance is scoped and never suggests relaunching to read', () => {
   const launch = { name: 'app_launch', group: 'apps' }

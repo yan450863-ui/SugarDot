@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.WeakHashMap
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -112,6 +113,7 @@ class DiveVoiceService : Service(), RecognitionListener {
             speech = runCatching { SpeechRecognizer.createSpeechRecognizer(this@DiveVoiceService) }
                 .getOrNull() ?: return@launch fail(R.string.dive_unavailable)
             speech?.setRecognitionListener(this@DiveVoiceService)
+            reply = DiveReply.resume(state)
             mode = DiveMode(id).also { DiveMode.active.value = it }
             listen()
             state.collect { live ->
@@ -185,7 +187,8 @@ class DiveVoiceService : Service(), RecognitionListener {
             } catch (_: Exception) {
                 false
             }
-            if (!sent && !ending && reply === current) {
+            if (sent) current.remember(state)
+            else if (!ending && reply === current) {
                 current.pending = false
                 if (!utterance.active) mode?.resume()
                 message = getString(R.string.float_error)
@@ -248,7 +251,7 @@ class DiveVoiceService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
-        end()
+        end(stopCurrent = false)
         super.onDestroy()
     }
 
@@ -272,12 +275,30 @@ internal class DiveReply(before: SessionLive, val input: String) {
     var pending = true
     private val after = before.events.lastOrNull { it.seq >= 0 }?.seq ?: -1L
     private val previousAttempt = before.assistantPreview?.attemptId
+    private var questionSeq: Long? = null
+
+    // Follow the submitted question for the lifetime of its SessionStore flow, never the service.
+    companion object {
+        private val submitted = WeakHashMap<StateFlow<SessionLive>, DiveReply>()
+
+        fun resume(state: StateFlow<SessionLive>) = submitted[state]?.takeIf { it.matches(state.value, allowPending = true) }
+    }
+
+    fun remember(state: StateFlow<SessionLive>) { submitted[state] = this }
+
+    private fun matches(live: SessionLive, allowPending: Boolean = false): Boolean {
+        val waiting = allowPending && pending && live.running
+        if (live.steers.isNotEmpty()) return waiting && live.steers.last().text == input
+        val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" }
+        if (user == null || user.seq <= after) return waiting
+        if (questionSeq != null) return user.seq == questionSeq
+        if (textOf(user.data["content"]) != input) return false
+        questionSeq = user.seq
+        return true
+    }
 
     fun answer(live: SessionLive): String? {
-        if (live.steers.isNotEmpty()) return null
-        val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" }
-            ?: return null
-        if (user.seq <= after || textOf(user.data["content"]) != input) return null
+        if (!matches(live)) return null
         pending = false
         if (live.running) return live.assistantPreview?.takeUnless { it.attemptId == previousAttempt }?.text
         return AgentStatus.lastTurn(live.events, false)?.let { finalReplyBlocks(it).lastOrNull()?.text }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -91,6 +92,13 @@ class DiveLiveTest {
         val before = SessionLive("s", events = listOf(event(0, "turn/start", """{"turn":1}"""), question(1)),
             running = true, assistantPreview = old)
         val reply = DiveReply(before, "然后呢")
+        val state = MutableStateFlow(before.withSteer(SteerMessage("pending", reply.input)))
+        assertNull(DiveReply.resume(state))
+        reply.remember(state)
+        assertSame(reply, DiveReply.resume(state))
+        state.value = before
+        assertSame(reply, DiveReply.resume(state))
+        assertNull(DiveReply.resume(MutableStateFlow(before.copy(sessionId = "elsewhere"))))
         assertNull(reply.answer(before))
         assertTrue(reply.pending)
         val logged = before.copy(events = before.events + question(2))
@@ -103,6 +111,10 @@ class DiveLiveTest {
             event(3, "assistant/message", """{"message":{"content":[{"type":"text","text":"再点设置"}]}}"""),
             event(4, "turn/end", """{"turn":1,"reason":{"kind":"completed"}}""")))
         assertEquals("再点设置", reply.answer(final))
+        state.value = final
+        assertEquals("再点设置", DiveReply.resume(state)?.answer(final))
+        state.value = final.copy(events = final.events + question(5))
+        assertNull(DiveReply.resume(state))
     }
 
     @Test fun aBusyRecognizerCanRecoverButDoesNotRetryForever() {
