@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="dive_schedule">Планы</string>
+    <string name="dive_exit">Выйти</string>
+    <string name="dive_resume">К Dive</string>
     <string name="dive_mark">Отметка на экране</string>
     <string name="dive_start">Голос</string>
     <string name="dive_listen">Слушаю · Скажите «стоп» для выхода</string>

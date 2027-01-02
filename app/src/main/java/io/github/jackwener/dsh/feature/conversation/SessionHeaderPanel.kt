@@ -48,6 +48,7 @@ import io.github.jackwener.dsh.feature.settings.RoutedProviderBalanceViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderBalanceSettings
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
+import io.github.jackwener.dsh.service.DiveVoiceService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -311,12 +312,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                 when (current) {
                     HeaderPage.Menu -> {
                         WorkHeading(title, stringResource(R.string.w_now)) {
-                            if (local) Row(Modifier.heightIn(min = 44.dp).pressable({ onPage(HeaderPage.Notes) }, Radius.md)
-                                .padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                DIcon(R.drawable.dsw_flat_list_outline, size = 17.dp, tint = Dsh.colors.link)
-                                Text(stringResource(R.string.chat_note), style = DshType.xs13m, color = Dsh.colors.link)
-                            }
+                            if (local) PanelRecords(onPage)
                         }
                         if (local) WorkContext(providerName, displayModel, meter, conversation, model.choice.contextWindow, parts)
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
@@ -435,7 +431,20 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
             }
         }
         if (local && current == HeaderPage.Menu) {
-            PanelShortcuts { page -> if (page == HeaderPage.Files) details(2) else onPage(page) }
+            val active = DiveVoiceService.activeSession
+            val label = when (active) {
+                null -> R.string.dive_mode
+                id -> R.string.dive_exit
+                else -> R.string.dive_resume
+            }
+            PanelShortcuts(label, files = { details(2) }, memory = { onPage(HeaderPage.Memory) }) {
+                close()
+                when (active) {
+                    null -> DiveVoiceService.enter(context, id)
+                    id -> DiveVoiceService.leave(context, id)
+                    else -> vm.open(active)
+                }
+            }
         }
     }
 }

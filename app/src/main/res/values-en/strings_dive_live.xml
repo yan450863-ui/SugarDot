@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="dive_schedule">Plans</string>
+    <string name="dive_exit">Exit Dive</string>
+    <string name="dive_resume">Resume Dive</string>
     <string name="dive_mark">Mark screen</string>
     <string name="dive_start">Voice</string>
     <string name="dive_listen">Listening · Say “stop” to end</string>

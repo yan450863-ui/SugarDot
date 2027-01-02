@@ -66,10 +66,26 @@ internal fun PanelSummary(icon: Int, title: String, sub: String?, value: String?
 }
 
 @Composable
-internal fun PanelShortcuts(onSelect: (HeaderPage) -> Unit) {
-    PanelShortcutRow(listOf(Triple(HeaderPage.Files, R.drawable.dsw_folder_open_outline, R.string.sd_files),
-        Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
-        Triple(HeaderPage.Plans, R.drawable.dsw_alarm_clock_outline, R.string.header_schedule)), onSelect)
+internal fun PanelRecords(onPage: (HeaderPage) -> Unit) {
+    @Composable
+    fun Record(page: HeaderPage, icon: Int, label: Int) {
+        Row(Modifier.heightIn(min = 44.dp).pressable({ onPage(page) }, Radius.md)
+            .padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            DIcon(icon, size = 17.dp, tint = Dsh.colors.link)
+            Text(stringResource(label), style = DshType.xs13m, color = Dsh.colors.link, maxLines = 1)
+        }
+    }
+    Record(HeaderPage.Notes, R.drawable.dsw_flat_list_outline, R.string.chat_note)
+    Record(HeaderPage.Plans, R.drawable.dsw_alarm_clock_outline, R.string.dive_schedule)
+}
+
+@Composable
+internal fun PanelShortcuts(diveLabel: Int, files: () -> Unit, memory: () -> Unit, dive: () -> Unit) {
+    val icon = if (diveLabel == R.string.dive_exit) R.drawable.dsw_stop_fill else R.drawable.sugar_dive
+    PanelShortcutRow(listOf(Triple(files, R.drawable.dsw_folder_open_outline, R.string.sd_files),
+        Triple(memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
+        Triple(dive, icon, diveLabel))) { it() }
 }
 
 @Composable

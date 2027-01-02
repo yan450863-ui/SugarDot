@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="dive_mode" translatable="false">Dive</string>
+    <string name="dive_schedule">日程</string>
+    <string name="dive_exit">退出 Dive</string>
+    <string name="dive_resume">返回 Dive</string>
     <string name="dive_mark">屏幕标注</string>
     <string name="dive_start">语音</string>
     <string name="dive_listen">正在听 · 说“停止”结束</string>

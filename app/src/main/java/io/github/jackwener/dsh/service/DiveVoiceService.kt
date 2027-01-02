@@ -2,14 +2,19 @@ package io.github.jackwener.dsh.service
 
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.jackwener.dsh.MainActivity
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.LockState
@@ -19,7 +24,11 @@ import io.github.jackwener.dsh.core.platform.ActivityStarts
 import io.github.jackwener.dsh.core.platform.Notifications
 import io.github.jackwener.dsh.core.session.PanelSession
 import io.github.jackwener.dsh.core.session.SessionStore
+import io.github.jackwener.dsh.core.session.Turn
+import io.github.jackwener.dsh.core.session.TurnStatus
+import io.github.jackwener.dsh.feature.conversation.ReadAloud
 import io.github.jackwener.dsh.feature.conversation.finalReplyBlocks
+import io.github.jackwener.dsh.feature.conversation.replySpeech
 import io.github.jackwener.dsh.feature.quick.QuickActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +51,8 @@ class DiveVoiceService : Service(), RecognitionListener {
     @Inject lateinit var lock: LockState
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val speaker = ReadAloud(this, scope)
+    private var playbackOverlap = false
     private val sendLock = Mutex()
     private var speech: SpeechRecognizer? = null
     private var overlay: ScreenControlOverlay? = null
@@ -62,7 +73,7 @@ class DiveVoiceService : Service(), RecognitionListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getStringExtra(QuickActivity.EXTRA_SESSION)
         if (intent?.action == STOP || id.isNullOrBlank()) {
-            end()
+            if (id == null || session.isEmpty() || session == id) end(stopCurrent = false)
             return START_NOT_STICKY
         }
         if (session.isNotEmpty()) {
@@ -97,15 +108,22 @@ class DiveVoiceService : Service(), RecognitionListener {
             speech = runCatching { SpeechRecognizer.createSpeechRecognizer(this@DiveVoiceService) }
                 .getOrNull() ?: return@launch fail(R.string.dive_unavailable)
             speech?.setRecognitionListener(this@DiveVoiceService)
+            activeSession = id
+            var lastReply = state.value.events.lastOrNull()?.seq ?: -1L
             listen()
             state.collect { live ->
                 if (!spoken || ending) return@collect
+                val reply = if (!live.running && !live.hasPendingRequest) AgentStatus.lastTurn(live.events, false) else null
                 val text = when {
                     live.hasPendingRequest -> getString(R.string.dive_waiting)
                     live.running -> live.assistantPreview?.text
-                    else -> AgentStatus.lastTurn(live.events, false)?.let { finalReplyBlocks(it).lastOrNull()?.text }
+                    else -> reply?.let { finalReplyBlocks(it).lastOrNull()?.text }
                 }
                 if (!text.isNullOrBlank()) {
+                    reply?.diveAnswerSeq(lastReply)?.let { seq ->
+                        lastReply = seq
+                        if (!utterance.inProgress) speaker.toggle(reply.key) { replySpeech(reply) }
+                    }
                     message = text.take(100).replace('\n', ' ')
                     overlay?.updateVoice(this@DiveVoiceService)
                 }
@@ -137,9 +155,16 @@ class DiveVoiceService : Service(), RecognitionListener {
     private fun recognized(data: Bundle?) =
         data?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
 
-    override fun onBeginningOfSpeech() = utterance.begin()
+    override fun onBeginningOfSpeech() {
+        playbackOverlap = speaker.active != null
+        if (!playbackOverlap) utterance.begin()
+    }
 
     override fun onPartialResults(partialResults: Bundle?) {
+        if (playbackOverlap || speaker.active != null) {
+            playbackOverlap = true
+            return
+        }
         utterance.partial(recognized(partialResults))
         overlay?.updateVoice(this)
     }
@@ -148,8 +173,18 @@ class DiveVoiceService : Service(), RecognitionListener {
         if (ending) return
         val text = recognized(results)
         if (lock.isLocked) return end()
-        if (diveStopCommand(text)) return end(stopCurrent = true)
-        utterance.finish(text)
+        val action = diveAction(text, playbackOverlap || speaker.active != null)
+        playbackOverlap = false
+        when (action) {
+            DiveAction.Stop -> return end(stopCurrent = true)
+            DiveAction.Exit -> {
+                ActivityStarts.start(this, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, session))
+                return end(stopCurrent = false)
+            }
+            DiveAction.Interrupt -> speaker.stop()
+            DiveAction.Ignore -> Unit
+            DiveAction.Send -> utterance.finish(text)
+        }
         overlay?.updateVoice(this)
         listen()
     }
@@ -162,7 +197,7 @@ class DiveVoiceService : Service(), RecognitionListener {
         scope.launch {
             try {
                 sendLock.withLock {
-                    if (!ending && !store.send(session, "[SugarDive · 主屏] $text", now = true))
+                    if (!ending && !store.send(session, DIVE_PREFIX + text, now = true))
                         message = getString(R.string.float_error)
                 }
             } catch (e: CancellationException) {
@@ -176,6 +211,7 @@ class DiveVoiceService : Service(), RecognitionListener {
 
     override fun onError(error: Int) {
         if (ending) return
+        playbackOverlap = false
         utterance.finish("")
         overlay?.updateVoice(this)
         when (error) {
@@ -199,16 +235,18 @@ class DiveVoiceService : Service(), RecognitionListener {
         end()
     }
 
-    internal fun end(stopCurrent: Boolean = false) {
+    internal fun end(stopCurrent: Boolean = spoken) {
         if (ending) return
         ending = true
+        activeSession = null
+        speaker.close()
         speech?.destroy()
         speech = null
         overlay?.clearMark(session)
         overlay?.updateVoice(null)
         overlay = null
         scope.coroutineContext.cancelChildren()
-        if (spoken || stopCurrent) {
+        if (stopCurrent) {
             hub.cancelSession(session, "SugarDive ended")
             scope.launch {
                 runCatching { store.stop(session) }.onFailure {
@@ -224,7 +262,19 @@ class DiveVoiceService : Service(), RecognitionListener {
         super.onDestroy()
     }
 
-    private companion object { const val STOP = "dive.stop" }
+    companion object {
+        private const val STOP = "dive.stop"
+        internal var activeSession by mutableStateOf<String?>(null)
+            private set
+
+        internal fun enter(context: Context, id: String) {
+            context.startActivity(Intent(context, DiveVoiceActivity::class.java).putExtra(QuickActivity.EXTRA_SESSION, id))
+        }
+
+        internal fun leave(context: Context, id: String) {
+            context.startService(Intent(context, DiveVoiceService::class.java).setAction(STOP).putExtra(QuickActivity.EXTRA_SESSION, id))
+        }
+    }
 }
 
 // Android can split one sentence at a short pause. Listen again while the last result settles.
@@ -233,8 +283,11 @@ internal class DiveUtterance(private val scope: CoroutineScope, private val send
     private var delivery: Job? = null
     var preview = ""
         private set
+    var inProgress = false
+        private set
 
     fun begin() {
+        inProgress = true
         delivery?.cancel()
     }
 
@@ -252,6 +305,7 @@ internal class DiveUtterance(private val scope: CoroutineScope, private val send
         if (text.isBlank()) {
             if (delivery?.isActive != true) confirmed = ""
             preview = confirmed
+            inProgress = confirmed.isNotEmpty()
             return
         }
         partial(text)
@@ -261,10 +315,27 @@ internal class DiveUtterance(private val scope: CoroutineScope, private val send
             val sentence = confirmed
             confirmed = ""
             preview = ""
+            inProgress = false
             send(sentence)
         }
     }
 }
 
-internal fun diveStopCommand(text: String) = text.trimEnd('。', '！', '!', '.').lowercase() in
-    setOf("急停", "停", "停止", "停止操作", "结束语音", "stop", "стоп")
+private const val DIVE_PREFIX = "[SugarDive · 主屏] "
+
+internal fun Turn.diveAnswerSeq(after: Long) = user?.takeIf {
+    status == TurnStatus.Completed && it.seq > after && it.text.startsWith(DIVE_PREFIX)
+}?.seq
+
+internal enum class DiveAction { Send, Interrupt, Ignore, Exit, Stop }
+
+internal fun diveAction(text: String, playing: Boolean): DiveAction {
+    val phrase = text.trim().trimEnd('。', '！', '!', '.').lowercase().replace(" ", "")
+    return when (phrase) {
+        "急停", "停", "停止", "停止操作", "结束语音", "stop", "стоп" -> DiveAction.Stop
+        "结束dive", "退出dive", "exitdive", "enddive", "выйтиизdive" -> DiveAction.Exit
+        "等一下", "停一下", "pause", "пауза" -> if (playing) DiveAction.Interrupt else DiveAction.Send
+        // A recognition spanning our own playback may be the phone's loudspeaker.
+        else -> if (playing) DiveAction.Ignore else DiveAction.Send
+    }
+}
