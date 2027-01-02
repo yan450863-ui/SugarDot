@@ -764,10 +764,12 @@ private fun Modifier.longPress(onLongPress: () -> Unit): Modifier =
 @Composable
 internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, offline: Boolean = false, onDisclosure: () -> Unit) {
     val open = LocalBoard.current
-    val (body, boards) = remember(text) { splitBoardMessage(text) }
-    if (boards.isNotEmpty() && open != null) {
+    val (plain, cards) = remember(text) { splitMarketCards(text) }
+    val (body, boards) = remember(plain, open) { if (open == null) plain to emptyList() else splitBoardMessage(plain) }
+    if (boards.isNotEmpty() || cards.isNotEmpty()) {
         Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (body.isNotBlank()) UserTextBubble(body, Modifier, onLongPress, offline, onDisclosure)
+            for (part in cards) DraftComponentTile(part, onLongPress = onLongPress)
             for (part in boards) {
                 BoardMessageCard(part.boardId.orEmpty(), part.request, onLongPress = onLongPress)
             }

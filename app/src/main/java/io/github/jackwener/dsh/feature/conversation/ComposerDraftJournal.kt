@@ -107,7 +107,8 @@ internal object ComposerDraftJournal {
         endArray().name("components").beginArray()
         for (part in draft.components) {
             beginObject().name("label").value(part.label).name("body").value(part.body)
-            if (part.boardId != null) name("board").value(part.boardId).name("request").value(part.request)
+            if (part.boardId != null) name("board").value(part.boardId)
+            if (part.request.isNotBlank()) name("request").value(part.request)
             endObject()
         }
         endArray().endObject()

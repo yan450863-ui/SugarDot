@@ -248,7 +248,7 @@ internal fun SugarComposer(
     val editingMessage = state.editing != null
     val stop = running && state.isEmpty && !editingMessage && state.pending == 0
     SugarComposerFrame(
-        value = state.editorValue, onChange = { state.editorValue = it }, focusRequest = state.focusRequest,
+        value = state.editorValue, onChange = state::changeInput, focusRequest = state.focusRequest,
         placeholder = placeholder, menuOpen = attachmentsOpen,
         hasAttachments = state.files.isNotEmpty() || state.images.isNotEmpty() || state.components.isNotEmpty(),
         editingMessage = editingMessage, stop = stop, pending = state.pending > 0,

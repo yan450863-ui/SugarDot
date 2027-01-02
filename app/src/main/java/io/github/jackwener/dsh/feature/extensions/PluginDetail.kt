@@ -351,6 +351,7 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             DButton("查看仓库", { linkFailed = runCatching { opener.openUri(pin.treeUrl) }.isFailure }, variant = BtnVariant.Outline, size = BtnSize.Sm)
             if (blocked == null && installed == null) DButton(stringResource(R.string.ext_install), { vm.install.startMarket(entry) }, size = BtnSize.Sm)
+            else if (installed == null) CopyMarketButton(entry, list?.dshVersion)
         }
     }
 }

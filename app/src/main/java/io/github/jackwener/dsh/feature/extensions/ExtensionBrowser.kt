@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.stringResource
@@ -154,7 +155,7 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     StatusBanners(vm)
     KeepAliveHint(vm)
     if (tab == 0) {
-        MarketRows(vm, market, installed, updates, marketPosition, open, reset = ::reset) { category ->
+        MarketRows(vm, market, installed, updates, marketPosition, open, list?.dshVersion, reset = ::reset) { category ->
             focus.clearFocus()
             vm.market.selectCategory(category)
             moveTop(marketPosition)
@@ -197,7 +198,7 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
 private fun MarketRows(
     vm: ExtensionsViewModel, market: MarketState.State, installed: Map<String, ExtPlugin>,
     updates: Map<String, MarketEntry>, position: LazyListState, open: (Route) -> Unit,
-    reset: () -> Unit, select: (String) -> Unit,
+    engineVersion: String?, reset: () -> Unit, select: (String) -> Unit,
 ) {
     val covers = remember(market.revision, market.hideInstalled, installed) {
         highlights.mapNotNull { cover ->
@@ -243,13 +244,13 @@ private fun MarketRows(
             val checked = market.checked[raw.name]
             val entry = checked?.let { src ->
                 MarketInstall.compatibleVersion(src)?.let { MarketInstall.forVersion(src, it) }
-            } ?: raw
+            } ?: checked ?: raw
             val plugin = installed[entry.name]
             val update = entry.name in updates
             val allIncompatible = checked != null && checked.versions.isNotEmpty() &&
                 checked.versions.all { it.compatibility?.compatible == false }
             val last = i == market.entries.lastIndex
-            MarketRow(entry, i == 0, last, plugin != null, update, allIncompatible, { detail(raw) }) {
+            MarketRow(entry, i == 0, last, plugin != null, update, allIncompatible, engineVersion, { detail(raw) }) {
                 vm.install.startMarket(entry, plugin)
             }
         }
@@ -261,7 +262,14 @@ private fun MarketRows(
 }
 
 @Composable
-private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, installed: Boolean, update: Boolean, incompatible: Boolean,
+internal fun CopyMarketButton(entry: MarketEntry, engineVersion: String?) {
+    val context = LocalContext.current
+    val card = MarketCard.from(entry, MarketDiscovery.title(entry), engineVersion) ?: return
+    DButton(stringResource(R.string.ext_ai_adapt), { copyWithFeedback(context, card.text()) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+}
+
+@Composable
+private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, installed: Boolean, update: Boolean, incompatible: Boolean, engineVersion: String?,
                       detail: () -> Unit, action: () -> Unit) {
     val top = if (first) 20.dp else 0.dp
     val bottom = if (last) 20.dp else 0.dp
@@ -280,6 +288,7 @@ private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, install
             }
             when {
                 update && !unavailable -> DButton(stringResource(R.string.upd_update), action, size = BtnSize.Sm)
+                !installed && unavailable && MarketInstall.pin(entry) != null -> CopyMarketButton(entry, engineVersion)
                 installed || unavailable -> Text(stringResource(if (installed) R.string.ext_installed_tag else R.string.fr_state_unavailable),
                     style = DshType.xs13m, color = if (installed) Dsh.colors.positiveInk else Dsh.colors.labelSecondary)
                 else -> DButton(stringResource(R.string.ext_install), action, variant = BtnVariant.Outline, size = BtnSize.Sm)

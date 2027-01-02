@@ -1,4 +1,5 @@
 <resources>
+    <string name="ext_ai_adapt">Адаптация ИИ</string>
     <string name="mp_install_enable">Установить и включить</string>
     <string name="mp_update_enable">Обновить и включить</string>
     <string name="mp_import_hint">Расширения DSH и ZIP с плагинами запросов Magpie</string>

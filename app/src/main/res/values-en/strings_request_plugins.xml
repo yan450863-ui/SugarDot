@@ -1,4 +1,5 @@
 <resources>
+    <string name="ext_ai_adapt">Adapt with AI</string>
     <string name="mp_install_enable">Install and enable</string>
     <string name="mp_update_enable">Update and enable</string>
     <string name="mp_import_hint">DSH extensions and Magpie request plugin ZIPs</string>

@@ -1,4 +1,5 @@
 <resources>
+    <string name="ext_ai_adapt">AI 适配</string>
     <string name="mp_install_enable">安装并启用</string>
     <string name="mp_update_enable">更新并启用</string>
     <string name="mp_import_hint">支持 DSH 插件和 Magpie 请求插件 ZIP</string>
