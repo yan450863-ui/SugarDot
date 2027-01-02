@@ -6,13 +6,22 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.Looper
+import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.core.capability.LockState
+import io.github.jackwener.dsh.core.engine.RpcJson
+import io.github.jackwener.dsh.core.session.AssistantReplyPreview
+import io.github.jackwener.dsh.core.session.LoggedEvent
+import io.github.jackwener.dsh.core.session.SessionLive
+import io.github.jackwener.dsh.core.session.SteerMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -23,6 +32,43 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "mdpi")
 class DiveLiveTest {
+    @Test fun aNewQuestionWaitsForItsOwnReplyEvenWhenRepeated() {
+        fun event(seq: Long, type: String, data: String) =
+            LoggedEvent(seq, type, seq, RpcJson.parseToJsonElement(data).jsonObject)
+        fun question(seq: Long) = event(seq, "user/message",
+            """{"source":{"kind":"user"},"content":[{"type":"text","text":"[SugarDive · 主屏] 然后呢"}]}""")
+        val old = AssistantReplyPreview("old", 1, 1, "先点我")
+        val before = SessionLive("s", events = listOf(event(0, "turn/start", """{"turn":1}"""), question(1)),
+            running = true, assistantPreview = old)
+        val reply = DiveReply(before, "然后呢")
+        assertNull(reply.answer(before))
+        val logged = before.copy(events = before.events + question(2))
+        assertNull(reply.answer(logged))
+        val fresh = logged.copy(assistantPreview = AssistantReplyPreview("new", 1, 2, "再点"))
+        assertNull(reply.answer(fresh.withSteer(SteerMessage("pending", reply.input))))
+        assertEquals("再点", reply.answer(fresh))
+        val final = fresh.copy(running = false, assistantPreview = null, events = fresh.events + listOf(
+            event(3, "assistant/message", """{"message":{"content":[{"type":"text","text":"再点设置"}]}}"""),
+            event(4, "turn/end", """{"turn":1,"reason":{"kind":"completed"}}""")))
+        assertEquals("再点设置", reply.answer(final))
+    }
+
+    @Test fun aBusyRecognizerCanRecoverButDoesNotRetryForever() {
+        val service = Robolectric.buildService(DiveVoiceService::class.java).get()
+        service.lock = LockState(ApplicationProvider.getApplicationContext())
+        fun busy() {
+            service.onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        }
+        busy()
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        service.onReadyForSpeech(null)
+        busy()
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        busy()
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
     @Test fun shortPauseCombinesFinalResultsAndKeepsListening() {
         val clock = shadowOf(Looper.getMainLooper())
         val sent = mutableListOf<String>()

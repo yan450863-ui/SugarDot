@@ -22,7 +22,11 @@ import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.platform.ActivityStarts
 import io.github.jackwener.dsh.core.platform.Notifications
 import io.github.jackwener.dsh.core.session.PanelSession
+import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.SessionStore
+import io.github.jackwener.dsh.core.session.o
+import io.github.jackwener.dsh.core.session.s
+import io.github.jackwener.dsh.core.session.textOf
 import io.github.jackwener.dsh.feature.conversation.finalReplyBlocks
 import io.github.jackwener.dsh.feature.quick.QuickActivity
 import kotlinx.coroutines.CancellationException
@@ -32,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -50,7 +55,9 @@ class DiveVoiceService : Service(), RecognitionListener {
     private var speech: SpeechRecognizer? = null
     private var overlay: ScreenControlOverlay? = null
     private var ending = false
-    private var spoken = false
+    private var retriedBusy = false
+    private lateinit var state: StateFlow<SessionLive>
+    private var reply: DiveReply? = null
     private val utterance = DiveUtterance(scope, ::sendVoice)
     private var message = ""
     internal var session = ""
@@ -87,7 +94,7 @@ class DiveVoiceService : Service(), RecognitionListener {
             return START_NOT_STICKY
         }
         scope.launch {
-            val state = store.state(id)
+            state = store.state(id)
             message = getString(R.string.dive_ready)
             if (state.value.hostId != null || lock.isLocked || ToolGroup.Screen !in settings.current().enabledGroups)
                 return@launch fail(R.string.dive_access)
@@ -104,12 +111,9 @@ class DiveVoiceService : Service(), RecognitionListener {
             activeSession = id
             listen()
             state.collect { live ->
-                if (!spoken || ending) return@collect
-                val text = when {
-                    live.hasPendingRequest -> getString(R.string.dive_waiting)
-                    live.running -> live.assistantPreview?.text
-                    else -> AgentStatus.lastTurn(live.events, false)?.let { finalReplyBlocks(it).lastOrNull()?.text }
-                }
+                val current = reply ?: return@collect
+                if (ending) return@collect
+                val text = if (live.hasPendingRequest) getString(R.string.dive_waiting) else current.answer(live)
                 if (!text.isNullOrBlank()) {
                     message = text.take(100).replace('\n', ' ')
                     overlay?.updateVoice(this@DiveVoiceService)
@@ -135,7 +139,8 @@ class DiveVoiceService : Service(), RecognitionListener {
     }
 
     override fun onReadyForSpeech(params: Bundle?) {
-        if (!spoken) message = ""
+        retriedBusy = false
+        if (reply == null) message = ""
         overlay?.updateVoice(this)
     }
 
@@ -151,6 +156,7 @@ class DiveVoiceService : Service(), RecognitionListener {
 
     override fun onResults(results: Bundle?) {
         if (ending || lock.isLocked) return end()
+        retriedBusy = false
         utterance.finish(recognized(results))
         overlay?.updateVoice(this)
         listen()
@@ -158,21 +164,24 @@ class DiveVoiceService : Service(), RecognitionListener {
 
     private fun sendVoice(text: String) {
         if (ending || lock.isLocked) return end()
-        spoken = true
+        val current = DiveReply(state.value, text)
+        reply = current
         message = text
         overlay?.updateVoice(this)
         scope.launch {
-            try {
+            val sent = try {
                 sendLock.withLock {
-                    if (!ending && !store.send(session, "[SugarDive · 主屏] $text", now = true))
-                        message = getString(R.string.float_error)
+                    !ending && store.send(session, current.input, now = true)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                message = getString(R.string.float_error)
+                false
             }
-            overlay?.updateVoice(this@DiveVoiceService)
+            if (!sent && !ending && reply === current) {
+                message = getString(R.string.float_error)
+                overlay?.updateVoice(this@DiveVoiceService)
+            }
         }
     }
 
@@ -180,12 +189,17 @@ class DiveVoiceService : Service(), RecognitionListener {
         if (ending) return
         utterance.finish("")
         overlay?.updateVoice(this)
-        when (error) {
-            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                scope.launch { delay(250); listen() }
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> fail(R.string.dive_permission)
-            else -> fail(R.string.dive_unavailable)
+        val pause = when (error) {
+            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 250L
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                if (retriedBusy) return fail(R.string.dive_unavailable)
+                retriedBusy = true
+                500L
+            }
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> return fail(R.string.dive_permission)
+            else -> return fail(R.string.dive_unavailable)
         }
+        scope.launch { delay(pause); listen() }
     }
 
     override fun onEndOfSpeech() = Unit
@@ -198,10 +212,10 @@ class DiveVoiceService : Service(), RecognitionListener {
 
     private fun fail(reason: Int) {
         Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
-        end()
+        end(stopCurrent = false)
     }
 
-    internal fun end(stopCurrent: Boolean = spoken) {
+    internal fun end(stopCurrent: Boolean = reply != null) {
         if (ending) return
         ending = true
         activeSession = null
@@ -239,6 +253,22 @@ class DiveVoiceService : Service(), RecognitionListener {
         internal fun leave(context: Context, id: String) {
             context.startService(Intent(context, DiveVoiceService::class.java).setAction(STOP).putExtra(QuickActivity.EXTRA_SESSION, id))
         }
+    }
+}
+
+// A mid-turn message is logged at the next model step. Until then the stream belongs to the previous question.
+internal class DiveReply(before: SessionLive, text: String) {
+    val input = "[SugarDive · 主屏] $text"
+    private val after = before.events.lastOrNull { it.seq >= 0 }?.seq ?: -1L
+    private val previousAttempt = before.assistantPreview?.attemptId
+
+    fun answer(live: SessionLive): String? {
+        if (live.steers.isNotEmpty()) return null
+        val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" }
+            ?: return null
+        if (user.seq <= after || textOf(user.data["content"]) != input) return null
+        if (live.running) return live.assistantPreview?.takeUnless { it.attemptId == previousAttempt }?.text
+        return AgentStatus.lastTurn(live.events, false)?.let { finalReplyBlocks(it).lastOrNull()?.text }
     }
 }
 
