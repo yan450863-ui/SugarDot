@@ -74,6 +74,7 @@ class QuickPanelRenderTest {
         host.get().setContentView(view)
         var chooseTarget = false
         var captured = false
+        var voice = false
         val targetLabel = "青岛有哪些适合散步的海边路线？"
         val first = "从栈桥沿海边向东走。"
         val answer = first + "走到小青岛公园就可以折返。"
@@ -86,7 +87,7 @@ class QuickPanelRenderTest {
                     1, if (live.running) null else 2, if (live.running) TurnStatus.Running else TurnStatus.Completed, null, Usage())
                 Column(Modifier.fillMaxWidth().padding(8.dp).clip(Radius.panel).background(ChatPalette.background).padding(bottom = 8.dp)) {
                     QuickPanelHeader(targetLabel, onTitle = { chooseTarget = true }, onOpen = {}, onClose = {}) {}
-                    if (!live.running) ScreenDraftActions { captured = it == null }
+                    if (!live.running) ScreenDraftActions(onLive = { voice = true }) { captured = it == null }
                     ChatStream(Conversation(listOf(turn)), live, rememberLazyListState(), onRetry = {}, onOpenSettings = {},
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp), compact = true)
                 }
@@ -125,7 +126,12 @@ class QuickPanelRenderTest {
         }
         click(targetLabel)
         click(view.context.getString(R.string.quick_draft_ask_screen))
-        check(chooseTarget && captured)
+        val mic = root.semanticsOwner.getAllSemanticsNodes(true).single {
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(view.context.getString(R.string.dive_start)) == true
+        }
+        check(mic.boundsInRoot.width >= mic.size.width - 1)
+        check(mic.config[SemanticsActions.OnClick].action!!.invoke())
+        check(chooseTarget && captured && voice)
         view.disposeComposition()
         recomposer.cancel()
         worker.cancel()

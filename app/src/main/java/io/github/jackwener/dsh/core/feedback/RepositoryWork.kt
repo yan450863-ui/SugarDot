@@ -5,13 +5,37 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import okio.ByteString.Companion.toByteString
 
-/** Create a new ref only after all files and the commit are ready. Never update a ref. */
+/** Existing repositories get new refs only. Only init can advance the root commit it just created. */
 internal class RepositoryWork(private val repo: String, private val send: suspend (String, JsonObject?) -> JsonElement) {
     class Stop(message: String) : Exception(message)
     private suspend fun get(route: String) = send(route, null).jsonObject
     private suspend fun post(route: String, data: JsonObjectBuilder.() -> Unit) = send(route, buildJsonObject(data)).jsonObject
     private fun JsonObject.sha() = str("sha")!!.also { check(hash.matches(it)) }
     private suspend fun head(name: String) = get("git/ref/heads/$name").getValue("object").jsonObject.sha()
+    private suspend fun emptyRepo() = send("branches?per_page=1", null).jsonArray.isEmpty()
+
+    suspend fun branchInfo(name: String) = buildJsonObject {
+        put("branch", name)
+        try { put("sha", head(name)) }
+        catch (e: GitHubFeedbackApi.Rejected) {
+            if (e.status !in setOf(404, 409) || !emptyRepo()) throw e
+            put("empty", true)
+        }
+    }
+
+    suspend fun tagInfo(tag: String) = buildJsonObject {
+        put("tag", tag)
+        val ref = send("git/matching-refs/tags/$tag", null).jsonArray
+            .firstOrNull { it.jsonObject.str("ref") == "refs/tags/$tag" }
+        if (ref == null) {
+            put("missing", true)
+        } else {
+            var target = ref.jsonObject.getValue("object").jsonObject
+            if (target.str("type") == "tag") target = get("git/tags/${target.sha()}").getValue("object").jsonObject
+            if (target.str("type") != "commit") throw Stop("Tag $tag does not point to a commit.")
+            put("sha", target.sha())
+        }
+    }
 
     suspend fun pull(number: Int): JsonObject {
         val row = get("pulls/$number")
@@ -34,21 +58,15 @@ internal class RepositoryWork(private val repo: String, private val send: suspen
         val body = args.str("body").orEmpty()
         val name = args.str("branch").orEmpty()
         when (action) {
-            "issue", "comment", "release" -> {
-                val route = when (action) {
-                    "issue" -> "issues"
-                    "comment" -> "issues/" + args.str("number") + "/comments"
-                    else -> {
-                        get("git/ref/tags/" + args.str("tag"))
-                        "releases"
-                    }
-                }
+            "init" -> return initialize(args, base, read)
+            "tag", "release" -> return publish(args)
+            "issue", "comment" -> {
+                val route = if (action == "issue") "issues" else "issues/" + args.str("number") + "/comments"
                 val row = post(route) {
-                    if (action == "release") { put("tag_name", args.str("tag")); put("name", title) }
                     if (action == "issue") put("title", title)
                     put("body", body)
                 }
-                return JsonObject(row.filterKeys { it in setOf("number", "id", "html_url", "tag_name", "state") })
+                return JsonObject(row.filterKeys { it in setOf("number", "id", "html_url", "state") })
             }
         }
         if (!branch(base) || base == name) throw Stop("Use a separate feature branch and an existing default branch.")
@@ -74,6 +92,33 @@ internal class RepositoryWork(private val repo: String, private val send: suspen
         }
     }
 
+    private suspend fun publish(args: JsonObject): JsonObject {
+        val tag = args.str("tag")!!
+        val expected = args.str("sha")
+        val sha = tagInfo(tag).str("sha")
+        if (args.str("action") == "tag") {
+            if (sha != null) throw Stop("Tag $tag already exists at $sha. Never move it.")
+            if (get("git/commits/$expected").sha() != expected) throw Stop("Commit mismatch. No tag created.")
+            post("git/refs") { put("ref", "refs/tags/$tag"); put("sha", expected) }
+            val receipt = tagInfo(tag)
+            if (receipt.str("sha") != expected) throw Stop("Tag unverified. Inspect $tag before publishing.")
+            return receipt
+        }
+        if (sha == null) throw Stop("Missing tag $tag. If authorized, create it with action tag and the verified commit SHA first.")
+        if (expected != null && sha != expected) throw Stop("Tag $tag points to $sha. No release created.")
+        val created = post("releases") {
+            put("tag_name", tag); put("target_commitish", sha); put("name", args.str("title"))
+            put("body", args.str("body").orEmpty())
+        }
+        val row = get("releases/tags/$tag")
+        if (row.id() != created.id() || row.str("tag_name") != tag || row["draft"] != JsonPrimitive(false) ||
+            tagInfo(tag).str("sha") != sha) throw Stop("Release unverified. Inspect $tag and releases before retrying.")
+        return buildJsonObject {
+            put("id", row.id()); put("tag_name", tag); put("sha", sha); put("html_url", row.str("html_url"))
+            put("assetCount", row.getValue("assets").jsonArray.size)
+        }
+    }
+
     private suspend fun commit(args: JsonObject, base: String, name: String, read: (String, Int) -> ByteArray): String {
         val parent = args.str("sha")!!
         if (head(base) != parent) throw Stop("Default branch changed. Recheck files and base SHA.")
@@ -83,9 +128,18 @@ internal class RepositoryWork(private val repo: String, private val send: suspen
         val listing = get("git/trees/$tree?recursive=1")
         if (listing["truncated"] != JsonPrimitive(false)) throw Stop("Incomplete repository tree. No files sent.")
         val entries = listing.getValue("tree").jsonArray.associate { it.jsonObject.str("path")!! to it.jsonObject }
+        val files = readFiles(args, entries, read)
+        val sha = createCommit(args, parent, tree, files, entries)
+        if (head(base) != parent) throw Stop("Base changed. No branch created. Review again.")
+        post("git/refs") { put("ref", "refs/heads/$name"); put("sha", sha) }
+        if (head(name) != sha) throw Stop("Branch verification failed. Inspect $name before continuing.")
+        return sha
+    }
+
+    private fun readFiles(args: JsonObject, entries: Map<String, JsonObject>, read: (String, Int) -> ByteArray): Map<String, ByteArray> {
         val updates = args["expected"]?.jsonObject.orEmpty()
         var remaining = 2 * 1024 * 1024
-        val files = args.getValue("files").jsonArray.associate { value ->
+        return args.getValue("files").jsonArray.associate { value ->
             val local = value.jsonPrimitive.content
             val target = args.str("prefix")?.let { "$it/$local" } ?: local
             val old = entries[target]
@@ -100,6 +154,10 @@ internal class RepositoryWork(private val repo: String, private val send: suspen
             require(remaining >= 0 && bytes.size <= 524288)
             target to bytes
         }
+    }
+
+    private suspend fun createCommit(args: JsonObject, parent: String, tree: String, files: Map<String, ByteArray>,
+        entries: Map<String, JsonObject>): String {
         val changes = buildJsonArray {
             for ((target, bytes) in files) {
                 val blob = post("git/blobs") { put("encoding", "base64"); put("content", bytes.toByteString().base64()) }
@@ -111,17 +169,37 @@ internal class RepositoryWork(private val repo: String, private val send: suspen
         }
         val next = post("git/trees") { put("base_tree", tree); put("tree", changes) }.sha()
         if (next == tree) throw Stop("No changes to commit.")
-        val sha = post("git/commits") {
+        return post("git/commits") {
             put("message", args.str("title")); put("tree", next); putJsonArray("parents") { add(parent) }
         }.sha()
-        if (head(base) != parent) throw Stop("Base changed. No branch created. Review again.")
-        post("git/refs") { put("ref", "refs/heads/$name"); put("sha", sha) }
-        if (head(name) != sha) throw Stop("Branch verification failed. Inspect $name before continuing.")
-        return sha
+    }
+
+    private suspend fun initialize(args: JsonObject, base: String, read: (String, Int) -> ByteArray): JsonObject {
+        if (base != args.str("branch") || !emptyRepo()) throw Stop("Init requires an empty repository and its default branch.")
+        val files = readFiles(args, emptyMap(), read)
+        val (path, bytes) = files.entries.first()
+        // GitHub cannot create refs in an empty repository. Seed it with a selected file.
+        val first = send("contents" + RepositoryApi.contentsPath(path), buildJsonObject {
+            put("message", args.str("title")); put("content", bytes.toByteString().base64())
+        }).jsonObject.getValue("commit").jsonObject
+        val root = first.sha()
+        if (first.getValue("parents").jsonArray.isNotEmpty() || head(base) != root)
+            throw Stop("Unexpected initial commit. Check $base and $path before continuing.")
+        val sha = if (files.size == 1) root else {
+            val tree = first.getValue("tree").jsonObject.sha()
+            val next = createCommit(args, root, tree, files - path, emptyMap())
+            if (head(base) != root) throw Stop("Branch changed after creating $path at $root. Review remaining files.")
+            send("git/refs/heads/$base", buildJsonObject { put("sha", next); put("force", false) })
+            if (head(base) != next) throw Stop("Init unverified. Inspect $base before continuing.")
+            next
+        }
+        return buildJsonObject {
+            put("repo", repo); put("branch", base); put("sha", sha); put("files", args.getValue("files"))
+        }
     }
 
     companion object {
-        val actions = listOf("commit", "commit_pr", "pr", "issue", "comment", "release")
+        val actions = listOf("init", "commit", "commit_pr", "pr", "issue", "comment", "tag", "release")
         private val hash = Regex("[a-f0-9]{40}")
         fun branch(value: String) = value.length in 1..180 && ".." !in value && value.split('/').all {
             it.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._-]*")) && !it.endsWith('.') && !it.endsWith(".lock")
@@ -136,23 +214,28 @@ internal class RepositoryWork(private val repo: String, private val send: suspen
         fun valid(args: JsonObject): Boolean {
             val action = args.str("action")
             if (action !in actions || !RepositoryAccess.validRepo(args.str("repo").orEmpty())) return false
-            val keys = mutableSetOf("action", "repo", "body")
+            val keys = mutableSetOf("action", "repo")
+            if (action != "tag" && action != "init") keys += "body"
             if (action == "comment") {
                 if ((args["number"] as? JsonPrimitive)?.intOrNull?.let { it > 0 } != true || args.str("body").isNullOrBlank()) return false
                 keys += "number"
-            } else {
+            } else if (action != "tag") {
                 if (args.str("title").isNullOrBlank() || args.str("title")!!.length > 256) return false
                 keys += "title"
             }
-            if (action == "release") {
+            if (action == "release" || action == "tag") {
                 if (!RepositoryApi.validTag(args.str("tag").orEmpty())) return false
                 keys += "tag"
             }
-            if (action in setOf("commit", "commit_pr", "pr")) {
-                if (!branch(args.str("branch").orEmpty()) || !hash.matches(args.str("sha").orEmpty())) return false
-                keys += listOf("branch", "sha")
+            if (action in setOf("commit", "commit_pr", "pr", "tag") || action == "release" && "sha" in args) {
+                if (!hash.matches(args.str("sha").orEmpty())) return false
+                keys += "sha"
             }
-            if (action in setOf("commit", "commit_pr")) {
+            if (action in setOf("init", "commit", "commit_pr", "pr")) {
+                if (!branch(args.str("branch").orEmpty())) return false
+                keys += "branch"
+            }
+            if (action in setOf("init", "commit", "commit_pr")) {
                 val files = args["files"] as? JsonArray ?: return false
                 val prefix = args.str("prefix")?.let { "$it/" }.orEmpty()
                 if (files.size !in 1..40 || files.distinct().size != files.size || files.any {
@@ -163,7 +246,8 @@ internal class RepositoryWork(private val repo: String, private val send: suspen
                     if (expected.any { (k,v) -> files.none { prefix + it.jsonPrimitive.content == k } ||
                         v !is JsonPrimitive || !v.isString || !hash.matches(v.content) }) return false
                 }
-                keys += listOf("files", "prefix", "expected")
+                keys += listOf("files", "prefix")
+                if (action != "init") keys += "expected"
             }
             return args.str("body").orEmpty().length <= 32000 && args.all { (k,v) -> k in keys &&
                 (k in setOf("files", "expected", "number") || v is JsonPrimitive && v.isString) }

@@ -177,7 +177,11 @@ class QuickActivity : ComponentActivity() {
                                 onSend = { sendDraft(review, currentId) }, onCancel = { cancelDraft(review) },
                                 onCapture = { captureDraft(review, null) })
                         } else if (!live.running && live.sessionId == currentId) {
-                            ScreenDraftActions { prompt -> captureDraft(null, prompt) }
+                            ScreenDraftActions(onLive = {
+                                startActivity(Intent(this@QuickActivity, io.github.jackwener.dsh.service.DiveVoiceActivity::class.java)
+                                    .putExtra(EXTRA_SESSION, currentId))
+                                if (composer.isEmpty) finish()
+                            }) { prompt -> captureDraft(null, prompt) }
                         }
                         if (review == null && (!conv.isEmpty || live.running || composer.outgoing != null)) {
                             // weight(fill = false): the stream gives way first, so the composer / approval buttons stay on screen.

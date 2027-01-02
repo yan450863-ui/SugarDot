@@ -56,6 +56,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -63,6 +64,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -289,9 +291,21 @@ class CapabilityHub @Inject constructor(
 
     init {
         scope.launch {
+            combine(DiveMode.active, softwareSkills.enabled, softwareSkills.disabled) { _, _, _ -> diveContext() }
+                .distinctUntilChanged().collect { state -> runCatching { bridge?.notify("dive/update", state) } }
+        }
+        scope.launch {
             settings.settings.map { it.enabledGroups }.distinctUntilChanged().drop(1).collect {
                 runCatching { bridge?.notify("capability/changed") }
             }
+        }
+    }
+
+    private fun diveContext() = buildJsonObject {
+        val mode = DiveMode.active.value ?: return@buildJsonObject
+        put("sessionId", mode.session)
+        putJsonArray("skills") {
+            softwareSkills.diveSkills().forEach { add(JsonPrimitive(it)) }
         }
     }
 
@@ -323,6 +337,7 @@ class CapabilityHub @Inject constructor(
 
     /** Cancels every in-flight call of a session tree (the user pressed stop, the session was closed). */
     fun cancelSession(sessionId: String, reason: String = "session stopped") {
+        dismissGuide(sessionId)
         inFlight.keys.filter { it.substringBefore('\u0000').let { s -> s == sessionId || s.startsWith("$sessionId/") } }
             .forEach { k -> inFlight[k]?.cancel(CancellationException(reason)) }
         linux.cancel(sessionId)
@@ -336,6 +351,10 @@ class CapabilityHub @Inject constructor(
 
     /** Bridge notifications (EngineManager routes the capability channel's notifications here). */
     fun onBridgeNotification(method: String, params: JsonObject) {
+        if (method == "dive/loaded") {
+            val mode = DiveMode.current(params.str("sessionId").orEmpty()) ?: return
+            softwareSkills.recordDive(mode.session, params.str("skill").orEmpty())
+        }
         if (method == "capability/cancel") {
             val callId = params["callId"]?.jsonPrimitive?.contentOrNull ?: return
             cancel(callId, params["sessionId"]?.jsonPrimitive?.contentOrNull, params["reason"]?.jsonPrimitive?.contentOrNull ?: "cancelled by the engine")
@@ -347,6 +366,7 @@ class CapabilityHub @Inject constructor(
         "capability/list" -> {
             val enabled = settings.current().enabledGroups
             buildJsonObject {
+                put("dive", diveContext())
                 putJsonArray("tools") {
                     allTools.values.filter { ToolGroup.of(it.descriptor.group) in enabled }.forEach { t ->
                         add(RpcJson.encodeToJsonElement(ToolDescriptor.serializer(), listed(t)))
@@ -386,10 +406,13 @@ class CapabilityHub @Inject constructor(
             job.cancel()
             return ToolResult.error("call_in_progress", "The original tool call is still running. Wait for its result before retrying.")
         }
+        DiveMode.current(sessionId)?.track(params.str("tool").orEmpty(), job)
         return try {
             job.await()
         } catch (e: CancellationException) {
             if (!currentCoroutineContext().isActive) { job.cancel(); throw e }
+            if (e is DiveMode.Interrupted) return ToolResult.error("dive_interrupted",
+                "Pause phone actions. Wait for the user's next message. Verify any previous action before continuing.")
             withSoftwareGuidance(sessionId, params.str("tool").orEmpty(), ToolResult.error("result_unknown",
                 "The call was interrupted. Verify its outcome before repeating an action that changes anything."), viaEngine = true)
         } finally {
@@ -522,11 +545,17 @@ class CapabilityHub @Inject constructor(
         softwareSkills.forget(sessionId)
     }
 
+    private fun dismissGuide(sessionId: String) {
+        val service = io.github.jackwener.dsh.service.DshAccessibilityService.instance ?: return
+        scope.launch(Dispatchers.Main.immediate) { service.controlOverlay?.clearMark(sessionId) }
+    }
+
     /**
      * The user spoke (a new turn or steering): the loop guard, experience hints and route tracking
      * start over ([text] ranks app notes), and agent-screen actions resume after a 我来接管.
      */
     fun onUserPrompt(sessionId: String, text: String = "") {
+        dismissGuide(sessionId)
         guard.reset(sessionId)
         appKnowledge.newTurn(sessionId, text)
         experience.newTurn(sessionId, text)

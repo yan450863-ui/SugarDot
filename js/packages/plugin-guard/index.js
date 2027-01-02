@@ -43,6 +43,7 @@ import { setupSessionModel } from './session-model.js'
 import { setupSessionFork } from './session-fork.js'
 import { setupObservations } from './observations.js'
 import { guideDefinition, scopedCapabilities } from './guidance.js'
+import { diveSkills } from '../prompts/dive.js'
 
 export { checkCommand, isReadOnlyCommand, refusalText } from './hardline.js'
 
@@ -651,6 +652,26 @@ export function apply(ctx, config = {}) {
       })
     })
     sp.section({ name: 'android:phone-context', order: 130, text: '{{android_phone_context}}' })
+    let previousDive
+    const loaded = new Set()
+    sp.context({
+      name: 'android:dive', order: 131, interpolate: false,
+      text: ({ agent }) => {
+        const sessionId = agent?.session?.id
+        const live = bridge()?.dive
+        if (!sessionId || live?.sessionId !== sessionId || agent.session.header?.parentSession != null || isUnattended(sessionId)) return ''
+        if (previousDive !== live) { loaded.clear(); previousDive = live }
+        const available = scopedCapabilities(ctx, agent, descriptors())
+        const preset = presets.get(sessionId)
+        const skills = diveSkills(live.skills, available.descriptors, preset === PRESETS.ask || preset === PRESETS.full)
+        for (const skill of skills.keys()) {
+          if (loaded.has(skill)) continue
+          bridge()?.notify?.('dive/loaded', { sessionId, skill })
+          loaded.add(skill)
+        }
+        return ['Live Dive in this conversation. Existing permissions still apply.', ...skills.values()].join('\n')
+      },
+    })
     sp.context({
       name: 'android:theme', order: 134, interpolate: false,
       text: ({ agent }) => {

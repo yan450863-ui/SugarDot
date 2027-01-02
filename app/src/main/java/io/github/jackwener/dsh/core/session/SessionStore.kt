@@ -630,12 +630,13 @@ class SessionStore @Inject constructor(
      * (dsh 排队发送) unless [now] is set (插话发送) or it carries images: then it is steered into the
      * running turn ([steer]).
      */
-    suspend fun send(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false, space: JianSpace? = null): Boolean {
+    suspend fun send(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false,
+                     space: JianSpace? = null, fromDive: Boolean = false): Boolean {
         // The session's preset is the store's (row value, or the settings default for a new id;
         // setPreset changes it): a caller's copy can belong to the previously shown session.
         val flow = flowOf(sessionId)
         val live = flow.value
-        if (live.hostId == null && images.isEmpty() && space == null && isBrowserContinue(text)) {
+        if (!fromDive && live.hostId == null && images.isEmpty() && space == null && isBrowserContinue(text)) {
             // browser_login is already waiting in this turn. Do not queue a second turn.
             if (browser.resumeAgent(sessionId) && live.running) return true
         }

@@ -33,8 +33,8 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 internal fun turnStartIndices(rows: List<ConversationRow>, offset: Int): List<Int> = buildList {
-    rows.forEachIndexed { index, row ->
-        if (index == 0 || row.turn.key != rows[index - 1].turn.key) add(index + offset)
+    rows.indices.forEach { index ->
+        if (index == 0 || rows[index - 1] is ConversationRow.Footer) add(index + offset)
     }
 }
 

@@ -43,15 +43,16 @@ import io.github.jackwener.dsh.feature.conversation.DraftImageThumbnail
 import io.github.jackwener.dsh.feature.conversation.modelLabel
 
 @Composable
-internal fun ScreenDraftActions(onClick: (String?) -> Unit) {
+internal fun ScreenDraftActions(onLive: () -> Unit, onClick: (String?) -> Unit) {
     val translate = stringResource(R.string.quick_draft_translate_image)
     val extract = stringResource(R.string.quick_draft_extract_text)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         DButton(stringResource(R.string.quick_draft_ask_screen), { onClick(null) },
             variant = BtnVariant.Info, size = BtnSize.Sm, icon = R.drawable.sugar_screenshot)
         DButton(stringResource(R.string.quick_draft_translate), { onClick(translate) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
         DButton(stringResource(R.string.quick_draft_extract), { onClick(extract) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+        IconBtn(R.drawable.sugar_mic, onLive, size = 36.dp, iconSize = 18.dp, contentDescription = stringResource(R.string.dive_start))
     }
 }
 

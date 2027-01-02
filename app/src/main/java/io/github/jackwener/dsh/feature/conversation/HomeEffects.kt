@@ -113,11 +113,10 @@ internal fun homeColors(period: HomePeriod): DshColors {
 }
 
 @Composable
-internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePeriod(welcome), motion: Boolean = rememberHomeMotion()) {
+internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePeriod(welcome), motion: Boolean = rememberHomeMotion()): WallInk {
     val skin = LocalSkin.current
     if (!skin.defaultHomeBackground) {
-        SkinBackdrop(skin, Dsh.colors.isDark, LocalSkinTrial.current.value?.image)
-        return
+        return SkinBackdrop(skin, Dsh.colors.isDark, LocalSkinTrial.current.value?.image)
     }
     val dark = Dsh.colors.isDark
     val progress by animateFloatAsState(if (welcome) 1f else 0f, tween(if (motion) 340 else 0))
@@ -165,6 +164,7 @@ internal fun HomeBackdrop(welcome: Boolean, period: HomePeriod = rememberHomePer
                 .graphicsLayer { alpha = .21f + .71f * progress }, contentScale = ContentScale.Crop)
         }
     }
+    return WallInk()
 }
 
 internal class CandyMotion {

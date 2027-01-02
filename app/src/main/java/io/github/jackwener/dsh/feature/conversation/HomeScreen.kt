@@ -89,6 +89,8 @@ import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.LocalSkin
+import io.github.jackwener.dsh.core.designsystem.LocalWallInk
+import io.github.jackwener.dsh.core.designsystem.findActivity
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.composerPadding
 import io.github.jackwener.dsh.core.designsystem.DDialog
@@ -364,7 +366,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                         onTemporary = if (local) ({ vm.openTemporary(); scope.launch { menus.show(HomeMenu.Closed) } }) else null,
                         onOpen = { leaveDesktop(); browser.phoneChat = true; vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
                         onSettings = { section -> scope.launch { menus.show(HomeMenu.Closed) }; onSettings(section) },
-                        onRename = vm::rename, onPin = vm::pin, onMove = vm::moveSessionToProject, onArchive = vm::archive, onDelete = vm::delete,
+                        onRename = vm::rename, onPin = vm::pin, onMove = vm::moveSessionToProject, onArchive = vm::archive, onDelete = vm::delete, onBatch = vm::batchSessions,
                         projectIndex = projectIndex.takeIf { local },
                         projectRepository = vm.workspaceRepository.takeIf { local },
                         onNewInProject = { projectId ->
@@ -448,7 +450,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             } else if (host != null && hosts.none { it.id == host }) {
                 DesktopEmpty(stringResource(R.string.loading), Modifier.fillMaxSize())
             } else if (temporary != null) androidx.compose.runtime.key(temporary) {
-                temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { menus.show(HomeMenu.Left) } }) }
+                temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, vm::stopTemporary, onMenu = { scope.launch { menus.show(HomeMenu.Left) } }) }
             } else ConversationPane(vm, panelComposer, board, leftActive || rightActive, onMenu = {
                 focusManager.clearFocus()
                 keyboard?.hide()
@@ -527,6 +529,8 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
     val prefill by vm.prefill.collectAsStateWithLifecycle()
     val lineage by vm.lineage.collectAsStateWithLifecycle()
     val artifacts by vm.workspaceArtifacts.collectAsStateWithLifecycle()
+    var splitHtml by remember(currentId) { mutableStateOf<String?>(null) }
+    var fullHtml by remember(currentId, splitHtml) { mutableStateOf(false) }
     val requestedFile by vm.requestedWorkspaceFile.collectAsStateWithLifecycle()
     composer.resolveWorkspace = { java.io.File(vm.ensureWorkspace(composer.sessionId).rootPath) }
     val takePicture = rememberSugarPhotoCapture(draftFor(currentId), view == SessionView.Chat) {
@@ -629,7 +633,17 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
     Box(Modifier.fillMaxSize()) {
         val homeMotion = rememberHomeMotion()
         val period = rememberHomePeriod(empty)
-        HomeBackdrop(empty, period, homeMotion)
+        val ink = HomeBackdrop(empty, period, homeMotion)
+        if (ink.top != Color.Unspecified && !drawerOpen && !browserOpen && boardId == null &&
+            requestedFile == null && view == SessionView.Chat && !fullHtml) {
+            val host = androidx.compose.ui.platform.LocalView.current
+            val dark = Dsh.colors.isDark
+            androidx.compose.runtime.DisposableEffect(host, ink.top, dark) {
+                val bars = host.context.findActivity()?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, host) }
+                bars?.isAppearanceLightStatusBars = ink.top == Color.Black
+                onDispose { bars?.isAppearanceLightStatusBars = !dark }
+            }
+        }
         val unobstructed = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser
         GitHubStarPrompt(vm.updater, idle = empty && unobstructed && view == SessionView.Chat &&
             composer.isEmpty && composer.quote == null && prefill == null && requestedFile == null)
@@ -642,24 +656,38 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
             conv?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.sugar_new_conversation)
         }
-        androidx.compose.runtime.key(currentId) {
-            CompositionLocalProvider(LocalDshColors provides headerColors) {
+        if (!fullHtml) androidx.compose.runtime.key(currentId) {
+            CompositionLocalProvider(LocalDshColors provides headerColors, LocalWallInk provides ink) {
                 SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
             }
             ThemeTrialBar()
         }
+        splitHtml?.let { html ->
+            BackHandler(!drawerOpen && requestedFile == null && !pickerOpen) {
+                if (fullHtml) fullHtml = false else splitHtml = null
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                DButton(stringResource(if (fullHtml) R.string.user_msg_collapse else R.string.html_full), { fullHtml = !fullHtml })
+                DButton(stringResource(R.string.close), { splitHtml = null })
+            }
+            io.github.jackwener.dsh.feature.sessiondetails.StaticHtmlPreview(html, Modifier.weight(1f).fillMaxWidth(), interactive = true)
+        }
+        if (!fullHtml) {
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
-        CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
-            ConversationBody(vm, currentId, live, conv, empty, actions,
-                lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
-                period = period, homeMotion = homeMotion,
-                animateHome = unobstructed)
+        CompositionLocalProvider(LocalWallInk provides ink) {
+            CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
+                ConversationBody(vm, currentId, live, conv, empty, actions,
+                    lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
+                    period = period, homeMotion = homeMotion,
+                    animateHome = unobstructed)
+            }
+            if (conv != null) {
+                if (!empty) Spacer(Modifier.height(6.dp))
+                BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
+                    downloads, locateDownload)
+            }
         }
-        if (conv != null) {
-            if (!empty) Spacer(Modifier.height(6.dp))
-            BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
-                downloads, locateDownload)
         }
     }
     if (pickerOpen) {
@@ -711,6 +739,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, board: 
             rootPath = file.rootPath,
             relativePath = file.relativePath,
             forcePreview = file.preview,
+            onSplit = { splitHtml = it },
             canMove = !live.running && index.bindings.values.none { binding ->
                 binding.rootPath == file.rootPath && statuses[binding.sessionId]?.let { it != RowStatus.Idle } == true
             },

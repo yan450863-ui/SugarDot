@@ -27,6 +27,7 @@ import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -87,8 +88,12 @@ internal class ScreenControlOverlay(
     private var endedUntil = 0L
     private var stopJob: Job? = null
     private var hidden = 0
+    private var mark: DiveMark? = null
+    private var expiry: Job? = null
+    private var voice: DiveVoiceService? = null
     private var edgeMist: EdgeMist? = null
     private var capsule: TextView? = null
+    private var capsuleTop = dp(36)
     internal val occupiesTop get() = capsule != null
     private var motion: ValueAnimator? = null
     private val screenEvents = object : BroadcastReceiver() {
@@ -98,6 +103,10 @@ internal class ScreenControlOverlay(
                 return
             }
             screenOn = intent.action == Intent.ACTION_SCREEN_ON
+            if (!screenOn) {
+                clearMark()
+                voice?.end()
+            }
             render()
         }
     }
@@ -153,7 +162,13 @@ internal class ScreenControlOverlay(
     }
 
     private fun stop() {
+        voice?.let {
+            val sameSession = target?.session == it.session
+            it.end(stopCurrent = sameSession)
+            if (sameSession) return
+        }
         val id = target?.session ?: return
+        clearMark(id)
         if (stopJob?.isActive == true || phase == Phase.Ended) return
         if (AgentStatus.roots(store.status.value)[id].let { it == null || it == RowStatus.Idle }) return
         phase = Phase.Stopping
@@ -174,9 +189,16 @@ internal class ScreenControlOverlay(
         }
     }
 
+    fun updateVoice(live: DiveVoiceService?): Boolean {
+        voice = live
+        render()
+        return capsule != null
+    }
+
     private fun render() {
-        val state = phase
-        if (closed || !enabled || !screenOn || state == null) { detach(); return }
+        val live = voice
+        val state = phase.takeIf { enabled && !(live != null && it == Phase.Ended) }
+        if (closed || !screenOn || (state == null && live == null)) { detach(); return }
         if (hidden > 0) {
             edgeMist?.visibility = View.GONE
             capsule?.visibility = View.GONE
@@ -184,13 +206,15 @@ internal class ScreenControlOverlay(
             return
         }
         val pane = capsule ?: attachCapsule() ?: return
-        val mist = edgeMist ?: attachMist()
+        val mist = if (state != null) edgeMist ?: attachMist() else null
+        if (state == null) { edgeMist?.visibility = View.INVISIBLE; cancelMotion() }
         val tint = when {
             state == Phase.Waiting -> 0xFFFFB020.toInt()
             state == Phase.StopUnconfirmed || target?.dangerous == true -> 0xFFFF4D4F.toInt()
             else -> 0xFF1679F0.toInt()
         }
-        pane.text = service.getString(when (state) {
+        val control = when (state) {
+            null -> null
             Phase.Waiting -> R.string.screen_control_waiting
             Phase.Stopping -> R.string.screen_control_stopping
             Phase.StopUnconfirmed -> R.string.screen_control_stop_unconfirmed
@@ -200,8 +224,20 @@ internal class ScreenControlOverlay(
                 target?.background == true -> R.string.screen_control_background
                 else -> R.string.screen_control_active
             }
-        })
-        val touchable = state == Phase.Active || state == Phase.Waiting || state == Phase.StopUnconfirmed
+        }?.let { service.getString(it) }
+        val label = when {
+            live == null -> control
+            control == null -> live.caption
+            else -> "$control\n${live.caption}"
+        }
+        if (pane.text != label) {
+            pane.text = label
+            if (motionAllowed && pane.isAttachedToWindow && live == null) {
+                pane.alpha = .78f
+                pane.animate().alpha(1f).setDuration(130).start()
+            }
+        }
+        val touchable = live != null || state == Phase.Active || state == Phase.Waiting || state == Phase.StopUnconfirmed
         pane.isClickable = touchable
         val params = pane.layoutParams as WindowManager.LayoutParams
         val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -250,24 +286,69 @@ internal class ScreenControlOverlay(
         if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
     }
 
+    private fun fullScreen() = window(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+        if (Build.VERSION.SDK_INT >= 30) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+    }
+
+    fun showMark(view: DiveMark): Boolean {
+        if (closed || !screenOn) return false
+        clearMark()
+        if (hidden > 0) view.visibility = View.GONE
+        if (runCatching { wm.addView(view, fullScreen()) }.isFailure) return false
+        mark = view
+        placeCapsule()
+        expiry = scope.launch { delay(15_000); clearMark() }
+        return true
+    }
+
+    fun clearMark(session: String? = null, clicked: Boolean = false) {
+        val view = mark ?: return
+        if (session != null && view.session != session) return
+        mark = null
+        placeCapsule()
+        expiry?.cancel()
+        runCatching { wm.removeViewImmediate(view) }
+        view.dismissed.complete(clicked)
+    }
+
+    fun onScreenEvent(event: AccessibilityEvent) {
+        val current = mark ?: return
+        if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return clearMark()
+        if (event.windowId == current.window) {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_VIEW_CLICKED -> clearMark(clicked = true)
+                AccessibilityEvent.TYPE_VIEW_SCROLLED, AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> clearMark()
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED ->
+                    if (event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0) clearMark()
+            }
+        } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.className?.toString() != DiveMark::class.java.name) clearMark()
+    }
+
+    private fun placeCapsule() {
+        val pane = capsule ?: return
+        val params = pane.layoutParams as WindowManager.LayoutParams
+        val bottom = mark?.nearTop == true
+        val gravity = Gravity.CENTER_HORIZONTAL or (if (bottom) Gravity.BOTTOM else Gravity.TOP)
+        val offset = if (bottom) dp(80) else capsuleTop
+        if (params.gravity == gravity && params.y == offset) return
+        params.gravity = gravity
+        params.y = offset
+        runCatching { wm.updateViewLayout(pane, params) }
+    }
+
     private fun attachMist(): EdgeMist? {
         val view = EdgeMist(service)
-        val lp = window(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
-            if (Build.VERSION.SDK_INT >= 30) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            }
-        }
+        val lp = fullScreen()
         view.setOnApplyWindowInsetsListener { _, insets ->
             view.updateRoundedCorners(insets)
             val safe = insets.displayCutout?.safeInsetTop ?: 0
             @Suppress("DEPRECATION")
             val bars = if (Build.VERSION.SDK_INT >= 30) insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top else insets.stableInsetTop
-            capsule?.let { pane ->
-                val params = pane.layoutParams as WindowManager.LayoutParams
-                // Accessibility windows can report zero insets while the status bar is present.
-                val y = maxOf(maxOf(safe, bars) + dp(8), dp(28))
-                if (params.y != y) { params.y = y; runCatching { wm.updateViewLayout(pane, params) } }
-            }
+            capsuleTop = maxOf(maxOf(safe, bars) + dp(8), dp(28))
+            placeCapsule()
             insets
         }
         return if (runCatching { wm.addView(view, lp) }.isSuccess) view.also { edgeMist = it } else null
@@ -285,13 +366,14 @@ internal class ScreenControlOverlay(
             textSize = 13f
             setTextColor(0xFFFFFFFF.toInt())
             background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(0xF0141822.toInt()) }
-            setOnClickListener { stop() }
+            setOnClickListener { voice?.openChat() ?: stop() }
             var downY = 0f
             setOnTouchListener { view, event ->
                 if (!view.isClickable) return@setOnTouchListener false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> downY = event.rawY
-                    MotionEvent.ACTION_UP -> if (downY - event.rawY >= dp(24)) view.performClick()
+                    MotionEvent.ACTION_UP -> if (downY - event.rawY >= dp(24)) stop()
+                        else if (voice != null && kotlin.math.abs(downY - event.rawY) < dp(10)) view.performClick()
                     MotionEvent.ACTION_CANCEL -> downY = 0f
                 }
                 true
@@ -300,6 +382,7 @@ internal class ScreenControlOverlay(
         val lp = window(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { y = dp(36) }
         if (runCatching { wm.addView(pane, lp) }.isFailure) return null
         capsule = pane
+        placeCapsule()
         FloatingBallService.onControlOverlayChanged()
         return pane
     }
@@ -321,20 +404,27 @@ internal class ScreenControlOverlay(
         var counted = false
         try {
             withContext(Dispatchers.Main.immediate) {
-                val visible = capsule?.visibility == View.VISIBLE
+                val visible = capsule?.visibility == View.VISIBLE || mark?.visibility == View.VISIBLE
                 hidden++
                 counted = true
+                mark?.visibility = View.GONE
                 render()
                 if (visible) { nextScreenFrame(); nextScreenFrame() }
             }
             return block()
         } finally {
-            if (counted) withContext(NonCancellable + Dispatchers.Main.immediate) { hidden--; render() }
+            if (counted) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                hidden--
+                if (hidden == 0) mark?.visibility = View.VISIBLE
+                render()
+            }
         }
     }
 
     fun close() {
         closed = true
+        voice?.end()
+        clearMark()
         monitor.cancel()
         // A stop already requested by the user is allowed to finish on unbind.
         service.unregisterReceiver(screenEvents)

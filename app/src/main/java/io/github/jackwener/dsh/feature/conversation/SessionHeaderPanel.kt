@@ -48,6 +48,7 @@ import io.github.jackwener.dsh.feature.settings.RoutedProviderBalanceViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderBalanceSettings
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
+import io.github.jackwener.dsh.service.DiveVoiceService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -93,7 +94,7 @@ internal fun SessionHeaderPanel(
         }
     }) {
         if (openBrowser != null) IconBtn(R.drawable.dsw_globe_outline, openBrowser, size = 48.dp,
-            iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
+            iconSize = 20.dp, tint = ChatPalette.topIcon, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
             Box(Modifier.widthIn(max = 96.dp)) {
                 RemoteBadge(it, vm::disconnectRemote, vm::connectRemote, onDesktop) { onSettings(SettingsSection.Remote.name) }
@@ -311,12 +312,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                 when (current) {
                     HeaderPage.Menu -> {
                         WorkHeading(title, stringResource(R.string.w_now)) {
-                            if (local) Row(Modifier.heightIn(min = 44.dp).pressable({ onPage(HeaderPage.Notes) }, Radius.md)
-                                .padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                DIcon(R.drawable.dsw_flat_list_outline, size = 17.dp, tint = Dsh.colors.link)
-                                Text(stringResource(R.string.chat_note), style = DshType.xs13m, color = Dsh.colors.link)
-                            }
+                            if (local) PanelRecords(onPage)
                         }
                         if (local) WorkContext(providerName, displayModel, meter, conversation, model.choice.contextWindow, parts)
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
@@ -331,12 +327,14 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         if (local && allowInfo) BoardSection(conversation.canvas, openBoard)
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
-                            directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder, showExternal = local)
-                        if (local && live.sessionId == id) key(id) {
-                            LanFilesPanel(vm, id, live.preset, live.running) { settingsPage(SettingsSection.Remote) }
-                        }
+                            directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder, showExternal = local,
+                            files = {
+                                if (local && live.sessionId == id) key(id) {
+                                    LanFilesPanel(vm, id, live.preset, live.running) { settingsPage(SettingsSection.Remote) }
+                                }
+                            })
                         if (local) key(id, directory) {
-                            GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
+                            GitHistoryCard(vm.workspaceRepository, id, directory, live.running, conversation.gitStatus)
                         }
                         if (local) {
                             val provider = if (model.retiredRoute) null else model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
@@ -435,7 +433,20 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
             }
         }
         if (local && current == HeaderPage.Menu) {
-            PanelShortcuts { page -> if (page == HeaderPage.Files) details(2) else onPage(page) }
+            val active = DiveVoiceService.activeSession
+            val label = when (active) {
+                null -> R.string.dive_mode
+                id -> R.string.dive_exit
+                else -> R.string.dive_resume
+            }
+            PanelShortcuts(label, files = { details(2) }, memory = { onPage(HeaderPage.Memory) }) {
+                close()
+                when (active) {
+                    null -> DiveVoiceService.enter(context, id)
+                    id -> DiveVoiceService.leave(context, id)
+                    else -> vm.open(active)
+                }
+            }
         }
     }
 }

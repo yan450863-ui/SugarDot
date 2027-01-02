@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -50,6 +53,7 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <permission android:name="${applicationId}.permission.JIAN_MODEL_BRIDGE" android:protectionLevel="signature" />
     <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.settings.ACCESSIBILITY_SETTINGS" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="cn.jianapp.offline" />
@@ -57,6 +61,7 @@
         <provider android:authorities="cn.jianapp.offline.multiapp;cn.jianapp.offline.webmodules;cn.jianbrowser.smartcookielab.multiapp" />
         <intent><action android:name="android.intent.action.MAIN" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="content" android:mimeType="text/html" /></intent>
         <!-- Custom Tabs provider for 用浏览器登录 (Browser.signInIntent). -->
         <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
         <!-- Shizuku manager (shell access) and Play Store (to install it). -->
@@ -315,6 +320,17 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Shows the user-enabled floating button that opens the assistant." />
         </service>
+
+        <activity
+            android:name=".service.DiveVoiceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="io.github.jackwener.dsh.dive"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".service.DiveVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".service.DshAccessibilityService"

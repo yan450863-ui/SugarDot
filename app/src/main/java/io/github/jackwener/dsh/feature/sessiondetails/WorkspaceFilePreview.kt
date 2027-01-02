@@ -81,6 +81,7 @@ internal fun WorkspaceFilePreview(
     ensureReady: suspend () -> Unit,
     onDismiss: () -> Unit,
     forcePreview: Boolean = false,
+    onSplit: ((String) -> Unit)? = null,
     canMove: Boolean = false,
     onMoved: () -> Unit = {},
     onRename: ((WorkspaceFileEntry) -> Unit)? = null,
@@ -249,6 +250,9 @@ internal fun WorkspaceFilePreview(
         menuActions = { closeMenu ->
                     if (preview != null) {
                             fun menuAction(action: () -> Unit) = { closeMenu(); action() }
+                            if (onSplit != null && format == PreviewFormat.Html && text != null) {
+                                MenuItem(stringResource(R.string.html_split), menuAction { onSplit(text.text); onDismiss() }, R.drawable.dsw_inspect_outline)
+                            }
                             if (text?.truncated == false) MenuItem(stringResource(R.string.file_preview_copy_source), menuAction { copyText(context, text.text) },
                                 R.drawable.dsw_copy_outline)
                             MenuItem(stringResource(R.string.agent_export_copy), menuAction(::exportCopy), description = exportModel.export.destinationLabel())
@@ -390,7 +394,10 @@ private suspend fun readPreview(repository: WorkspaceRepository, sessionId: Stri
     if (!file.isFile) throw IOException(missing)
     val mime = if (file.extension.equals("svg", ignoreCase = true)) "image/svg+xml" else WorkspaceProvider.mimeOf(file)
     val text = if (mime == "image/svg+xml" || mime.startsWith("text/") || file.extension.lowercase() in previewTextExtensions) {
-        try { repository.readText(sessionId, path).takeIf { it.exists } }
+        try {
+            val limit = if (previewFormat(file.name, mime) == PreviewFormat.Html) 1024 * 1024 else io.github.jackwener.dsh.core.workspace.WorkspaceFiles.TEXT_LIMIT
+            repository.readText(sessionId, path, limit).takeIf { it.exists }
+        }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: IOException) { null }
     } else null

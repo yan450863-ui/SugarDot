@@ -86,7 +86,8 @@ class DshAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 34 || !::agentScreen.isInitialized) return null
         return runCatching { BackgroundIme.owner(this, info) }.getOrNull()?.takeIf { it.display == Display.DEFAULT_DISPLAY || it.display in agentScreen.displays.value.values }
     }
-    private var controlOverlay: ScreenControlOverlay? = null
+    internal var controlOverlay: ScreenControlOverlay? = null
+        private set
     internal val showsControlOverlay: Boolean get() = controlOverlay != null
     internal val controlOccupiesTop get() = controlOverlay?.occupiesTop == true
 
@@ -145,9 +146,16 @@ class DshAccessibilityService : AccessibilityService() {
     }
     override fun onInterrupt() = AppTeaching.disconnect(this)
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        controlOverlay?.clearMark()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        controlOverlay?.onScreenEvent(event)
         if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return
         when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> diveSignals.changed()
         }

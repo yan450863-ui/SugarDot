@@ -223,7 +223,9 @@ internal fun ChatStream(
     var previousMessage by remember(live.sessionId) { mutableStateOf(latestMessage) }
     LaunchedEffect(latestMessage) {
         if (latestMessage != null) {
-            if (previousMessage != null && previousMessage != latestMessage && live.running) follow = true
+            val previous = conv.turns.getOrNull(conv.turns.lastIndex - 1)
+            if (previousMessage != null && previousMessage != latestMessage && live.running &&
+                previous?.status != TurnStatus.Steered && previous?.endReason != EndReason.NeedsUser) follow = true
             previousMessage = latestMessage
         }
     }
@@ -383,7 +385,7 @@ internal fun ChatStream(
                             if (smooth) listState.animateScrollToItem(index) else listState.scrollToItem(index)
                         } else if (overflow > 0) {
                             // Re-evaluate the remaining distance each frame, including new lines.
-                            val step = if (smooth) (overflow * .22f).coerceAtLeast(1f) else overflow.toFloat()
+                            val step = if (smooth) (overflow * .16f).coerceAtLeast(1f) else overflow.toFloat()
                             listState.scrollBy(step)
                         }
                     }
@@ -472,11 +474,17 @@ internal fun ChatStream(
                             val session = live.sessionId
                             val offer = remember(session, turn, book) { book?.let { themeOffer(session, conv.turns, turn, it) } }
                             if (offer == null) Text(stringResource(R.string.skin_invalid), color = Dsh.colors.labelSecondary)
-                            else androidx.compose.runtime.key(session, offer.skin.id) { ThemeReplyCard(offer, book?.personal?.get(offer.skin.id)) }
+                            else androidx.compose.runtime.key(session, offer.skin.id) {
+                                val workspace = artifacts?.takeIf { files ->
+                                    offer.file != null && files.sessionId == session && isWorkspaceImagePath(offer.file) &&
+                                        conv.turns.takeWhile { it.key != turn.key }.plus(turn).any { offer.file in files.changedFiles(it.endTime) }
+                                }
+                                ThemeReplyCard(offer, book?.personal?.get(offer.skin.id), workspace)
+                            }
                         }
                     }
                     is ConversationRow.Footer -> {
-                        if (turn.status != TurnStatus.Steered || !live.running) TurnFooter(turn, rowActions, readAloud)
+                        if (turn.status != TurnStatus.Steered || !live.running) TurnFooter(turn, row.metrics, rowActions, readAloud)
                         if (turn.key == planCardTurn && turn.status != TurnStatus.Running) planCard?.invoke()
                     }
                 }
@@ -532,7 +540,7 @@ internal fun ChatStream(
 
 
 @Composable
-private fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, onClick: () -> Unit) {
+internal fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, onClick: () -> Unit) {
     val c = Dsh.colors
     val angle = if (running) rememberInfiniteTransition(label = "return-to-bottom").animateFloat(
         0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "border-angle",
@@ -584,11 +592,11 @@ private fun TurnOutcome(
 }
 
 @Composable
-private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) {
+private fun TurnFooter(turn: Turn, metrics: ReplyMetrics, actions: TurnActions?, readAloud: ReadAloud) {
     val running = turn.status == TurnStatus.Running
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp)) {
-        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null || turn.endTime != null)) {
-            ReplyActions(turn, actions?.let { it::fork }, readAloud, forkEnabled = actions?.enabled == true)
+        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !metrics.usage.isEmpty || actions != null || turn.endTime != null)) {
+            ReplyActions(turn, metrics, actions?.let { it::fork }, readAloud, forkEnabled = actions?.enabled == true)
         }
     }
 }
@@ -607,14 +615,14 @@ internal fun TurnProcessRow(
                 onDisclosure()
                 toggle(row.expansionKey, !row.expanded)
             }) else null
-            TurnHeader(turn, row.process, row.expanded, onToggle, changes)
+            TurnHeader(turn, row.process, row.elapsed, row.expanded, onToggle, changes)
         }
         is ConversationRow.ReplyDivider -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val ink = ChatPalette.processInk
             val line = Modifier.weight(1f).height(Hairline).background(ink.copy(alpha = .22f))
             Spacer(line)
-            Text(stringResource(R.string.process_reply_below), style = DshType.xxs12, color = ink)
+            Text(stringResource(R.string.process_reply_below), style = ChatPalette.wallStyle(DshType.xxs12), color = ink)
             Spacer(line)
         }
         is ConversationRow.Group -> ProcessItem(grouped = row.method != null) {
@@ -647,7 +655,7 @@ internal fun AssistantMarkdown(text: String, streaming: Boolean, offline: Boolea
 
 /** Elapsed time and disclosure of the turn's process. */
 @Composable
-private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?,
+private fun TurnHeader(turn: Turn, process: List<Block>, elapsed: Long?, open: Boolean, onToggle: (() -> Unit)?,
                        changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?) {
     val context = LocalContext.current
     val summary = remember(process) { executionSummary(process) }
@@ -667,13 +675,13 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
     }
     val headline = if (turn.status == TurnStatus.Running && commandCount > 0)
         stringResource(R.string.commands_running, commandCount) else stringResource(label)
-    val duration = turn.endTime?.takeIf { turn.status != TurnStatus.Steered && turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
+    val duration = elapsed?.takeIf { turn.status != TurnStatus.Steered && turn.startTime > 0 }?.let { Fmt.duration(context, it) }
     val muted = ChatPalette.processInk
     val details = counts.filterKeys { turn.status != TurnStatus.Running || it != ProcessKind.Command }
         .map { (kind, count) -> stringResource(kind.label) + "\u00a0" + count }.joinToString(" · ")
     Column(Modifier.fillMaxWidth()) {
         SugarActivityRow(SugarActivity.Context, headline, details, open, onToggle, icon = glyph, maxLines = 2) {
-            duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
+            duration?.let { Text(it, style = ChatPalette.wallStyle(DshType.xxs12), color = muted, maxLines = 1) }
         }
         if (changes != null) {
             val files = remember(changes) { changeSummary(changes) }
@@ -692,7 +700,6 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, local: Boolean, onDisclosure: () -> Unit) {
-    val c = Dsh.colors
     val context = LocalContext.current
     val skin = LocalSkin.current
     val maxW = skin.userMaxWidth
@@ -744,11 +751,11 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
         }
         if (!compact) Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(remember(context, u.time) { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(u.time)) },
-                Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = ChatPalette.mutedInk)
+                Modifier.padding(horizontal = 4.dp), style = ChatPalette.wallStyle(DshType.xxs12), color = ChatPalette.mutedInk)
             if (copyLabel.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, copyLabel) }, size = 34.dp, iconSize = 15.dp,
-                tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
+                tint = ChatPalette.usageIcon, contentDescription = stringResource(R.string.copy_message))
             if (actions != null) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, size = 34.dp, iconSize = 15.dp,
-                tint = c.labelTertiary, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))
+                tint = ChatPalette.usageIcon, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))
         }
     }
 }
@@ -975,8 +982,12 @@ internal fun sessionActivityLabel(activity: SessionActivity): Int = when (activi
 @Composable
 internal fun DockedRunStatus(text: String, active: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.wrapContentWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
-        ShimmerText(text, DshType.row13, ChatPalette.processInk, active && rememberHomeMotion(),
-            highlight = Dsh.colors.labelPrimary)
+        ShimmerText(text, ChatPalette.wallStyle(DshType.row13), ChatPalette.processInk, active && rememberHomeMotion(),
+            highlight = when (LocalWallInk.current.body) {
+                Color.White -> Color(0xFFCCE1FF)
+                Color.Black -> Color(0xFF364667)
+                else -> Dsh.colors.labelPrimary
+            })
     }
 }
 

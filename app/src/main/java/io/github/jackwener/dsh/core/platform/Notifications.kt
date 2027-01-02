@@ -28,6 +28,7 @@ object Notifications {
     /** Remote mode (#51): a computer is connected (core/remote/RemoteService). */
     const val ID_REMOTE = 6
     const val ID_DYNAMIC_STATUS = 7
+    const val ID_DIVE = 8
     /** The group summary over several conversations' notifications. */
     const val ID_SESSIONS_SUMMARY = 5
 

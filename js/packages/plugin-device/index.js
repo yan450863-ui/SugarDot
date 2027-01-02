@@ -237,10 +237,12 @@ export function apply(ctx, config = {}) {
   const registered = new Map()
   const events = new EventEmitter()
   let budget = {}
+  let dive
   let disposed = false
 
   const service = {
     get connected() { return !peer.closed },
+    get dive() { return peer.closed ? undefined : dive },
     get budget() { return { ...budget } },
     /** Subscribe to budget updates; returns an unsubscribe function. */
     onBudget(listener) { events.on('budget', listener); return () => events.off('budget', listener) },
@@ -263,6 +265,10 @@ export function apply(ctx, config = {}) {
     },
     async execute(args, exec) {
       const sessionId = appSessionId(ctx, exec.agent) ?? ''
+      if (d.name === 'screen_mark' || (d.name === 'screen_wait' && args?.change === true)) {
+        if (!sessionId || dive?.sessionId !== sessionId || exec.agent?.session?.header?.parentSession != null)
+          throw new Error('Live Dive is not active in this conversation.')
+      }
       const callId = String(exec.callId)
       let result
       try {
@@ -303,6 +309,7 @@ export function apply(ctx, config = {}) {
   const applyList = descriptors => {
     const next = new Map()
     for (const raw of Array.isArray(descriptors) ? descriptors : []) {
+      if (raw?.name === 'screen_mark' && !dive?.sessionId) continue
       const d = normalizeDescriptor(raw)
       if (typeof d === 'string') { log(ctx, 'warn', `skipping capability: ${d}`); continue }
       if (next.has(d.name)) { log(ctx, 'warn', `skipping duplicate capability ${d.name}`); continue }
@@ -344,8 +351,10 @@ export function apply(ctx, config = {}) {
       do {
         again = false
         try {
+          const previous = dive
           const result = await peer.request('capability/list', {}, { timeoutMs: LIST_TIMEOUT_MS })
           if (disposed) return
+          if (previous === dive) dive = result?.dive
           applyList(result?.tools)
           attempt = 0
         } catch (error) {
@@ -361,7 +370,11 @@ export function apply(ctx, config = {}) {
 
   peer.on('notification', (method, params) => {
     if (method === 'capability/changed') void refresh()
-    else if (method === 'budget/update') {
+    else if (method === 'dive/update') {
+      const wasActive = !!dive?.sessionId
+      dive = params
+      if (wasActive !== !!dive?.sessionId) void refresh()
+    } else if (method === 'budget/update') {
       const next = {}
       for (const key of ['sessionTokenLimit', 'dailyTokenLimit', 'dailyCostLimitCny']) {
         const value = params?.[key]

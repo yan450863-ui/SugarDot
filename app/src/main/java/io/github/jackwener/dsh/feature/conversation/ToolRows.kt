@@ -337,7 +337,7 @@ internal fun SugarActivityRow(
     Row(Modifier.fillMaxWidth().then(disclosure).heightIn(min = 32.dp).padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically) {
         ProcessGlyph(icon, ink)
-        Text(text, Modifier.weight(1f, fill = false).padding(start = 8.dp), style = DshType.s14, color = ink,
+        Text(text, Modifier.weight(1f, fill = false).padding(start = 8.dp), style = ChatPalette.wallStyle(DshType.s14), color = ink,
             maxLines = maxLines,
             overflow = if (path) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
         if (trailing != null) Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,

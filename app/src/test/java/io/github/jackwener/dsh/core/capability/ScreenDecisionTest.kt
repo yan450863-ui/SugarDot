@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScreenDecisionTest {
+    @Test fun historyIsSeparateFromActions() {
+        assertNull(ScreenDecision.tapTakeover("支付记录"))
+        assertNull(ScreenDecision.tapTakeover("已删除文件"))
+        assertNotNull(ScreenDecision.tapTakeover("确认支付"))
+        assertNotNull(ScreenDecision.tapTakeover("删除文件"))
+        assertNotNull(ScreenDecision.tapTakeover("支付记录", password = true))
+    }
+
     @Test fun reviewUsesRealControlAndDraftContent() {
         assertFalse(ScreenDecision.needsTapReview("设置", null, null))
         assertTrue(ScreenDecision.needsTapReview(null, "发送", null))

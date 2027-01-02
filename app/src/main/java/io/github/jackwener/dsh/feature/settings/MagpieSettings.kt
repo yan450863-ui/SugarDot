@@ -504,7 +504,11 @@ internal fun MagpiePage(
         }
         return
     }
-    SettingsPage(stringResource(title), back) {
+    val snapshotState by vm.state.collectAsStateWithLifecycle()
+    SettingsPage(stringResource(title), back, actions = {
+        if (page == MagpiePageKind.Providers) IconBtn(R.drawable.dsw_refresh_outline, vm::refresh,
+            enabled = !snapshotState.loading && !snapshotState.working, contentDescription = stringResource(R.string.magpie_refresh))
+    }) {
         MagpieContent(vm) { snapshot, working ->
             val vendors = snapshot.rows("providers")
             when (page) {
@@ -977,6 +981,8 @@ internal fun MagpieProviderForm(
         ServiceIdentity(name.ifBlank { host }, savedMark.takeIf { sameHost && icon.isBlank() && brand == null && it.isNotBlank() } ?: mark,
             enabled, canEdit, connected = connected, editIcon = { editingIcon = true },
             refreshIcon = if (iconURL.isNotBlank() || host.isNotBlank()) ::refreshIcon else null) { enabled = it }
+        ServiceChip(stringResource(R.string.service_get_icon), R.drawable.dsw_refresh_outline,
+            canEdit && (iconURL.isNotBlank() || host.isNotBlank())) { refreshIcon() }
         if (editingIcon) ServiceIconSheet(iconURL, name, fetchIcon, close = { editingIcon = false }, applyIcon = ::updateIcon)
         if (savedId.isEmpty() && initial.optString("icon").isBlank() && original.isEmpty()) {
             DButton("扫码连接电脑模型", {

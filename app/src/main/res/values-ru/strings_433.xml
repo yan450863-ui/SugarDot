@@ -1,0 +1,25 @@
+<resources>
+    <string name="batch_result">Готово %1$d · Ошибки %2$d</string>
+    <string name="work_avg_speed">Средняя скорость</string>
+    <string name="work_speed_unit">ток/с</string>
+    <string name="work_token_total">Всего токенов</string>
+    <string name="html_split">Открыть рядом</string>
+    <string name="html_full">Во весь экран</string>
+    <string name="service_get_icon">Загрузить значок</string>
+    <string name="git_panel_update">Обновить статус Git</string>
+    <string name="git_panel_status">Состояние</string>
+    <string name="git_panel_history">История</string>
+    <string name="git_panel_refresh">Обновить историю Git</string>
+    <string name="git_panel_no_history">Нет локальной истории</string>
+    <string name="git_panel_clean">Чисто</string>
+    <string name="git_panel_modified">Изменения</string>
+    <string name="git_panel_conflict">Конфликты</string>
+    <string name="git_panel_empty">Нет коммитов</string>
+    <string name="git_panel_unknown">Не проверено</string>
+    <string name="git_panel_updated">Отчёт ИИ · %1$s</string>
+    <string name="git_panel_remote">На сервере</string>
+    <string name="git_panel_branches">Ветки</string>
+    <string name="git_panel_main">Основная</string>
+    <string name="git_panel_side">Ветка</string>
+    <string name="git_panel_current">Текущая</string>
+</resources>
