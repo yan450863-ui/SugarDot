@@ -42,6 +42,20 @@ class ScreenContextTest {
         assertEquals(SourceState.SYSTEM, quickWindowState(app, Region(app), system, false, bars))
     }
 
+    @Test fun onlyWindowCaptureCanIgnorePassiveLayersOverPartOfTheApp() {
+        val strip = Region(10, 130, 95, 200)
+        fun state(type: Int, isolated: Boolean = true, focused: Boolean = false, region: Region = strip) =
+            quickWindowState(app, region, type, focused, bars, isolatedLayer = isolated)
+        for (type in listOf(system, AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, AccessibilityWindowInfo.TYPE_INPUT_METHOD)) {
+            assertEquals(SourceState.READY, state(type))
+            assertEquals(SourceState.FOCUSED_WINDOW, state(type, focused = true))
+        }
+        assertEquals(SourceState.SYSTEM, state(system, isolated = false))
+        assertEquals(SourceState.KEYBOARD, state(AccessibilityWindowInfo.TYPE_INPUT_METHOD, isolated = false))
+        assertEquals(SourceState.APPLICATION, state(AccessibilityWindowInfo.TYPE_APPLICATION))
+        assertEquals(SourceState.SYSTEM, state(system, region = Region(app)))
+    }
+
     @Test fun barExceptionRequiresAnUnfocusedSystemWindow() {
         val region = Region(bars.last())
         assertEquals(SourceState.FOCUSED_WINDOW, quickWindowState(app, region, system, true, bars))

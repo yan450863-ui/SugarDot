@@ -13,22 +13,19 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -42,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -52,21 +48,20 @@ import io.github.jackwener.dsh.MainActivity
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.ReceiptStatus
 import io.github.jackwener.dsh.core.data.SettingsRepository
-import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshTheme
-import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SugarMark
+import io.github.jackwener.dsh.core.designsystem.TitleCapsule
 import io.github.jackwener.dsh.core.designsystem.elevated
-import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.PanelSession
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.session.SessionModels
 import io.github.jackwener.dsh.core.session.SessionStore
+import io.github.jackwener.dsh.feature.conversation.ChatPalette
 import io.github.jackwener.dsh.feature.conversation.ChatStream
 import io.github.jackwener.dsh.feature.conversation.LocalImageDraft
 import io.github.jackwener.dsh.feature.conversation.ComposerSlot
@@ -157,39 +152,21 @@ class QuickActivity : ComponentActivity() {
                     .statusBarsPadding(), contentAlignment = Alignment.BottomCenter) {
                     if (!capturing) Column(
                         Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(8.dp)
-                            .elevated(Radius.panel, c.borderL2, 12.dp).clip(Radius.panel).background(c.bgBase)
+                            .elevated(Radius.panel, c.borderL2, 12.dp).clip(Radius.panel).background(ChatPalette.background)
                             .clickable(remember { MutableInteractionSource() }, null) {}.padding(bottom = 8.dp),
                     ) {
-                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SugarMark(width = 20.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Box(Modifier.weight(1f)) {
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                                        .background(c.selector, CircleShape)
-                                        .pressable({ chooseTarget = true }, CircleShape, review?.busy != true)
-                                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(stringResource(R.string.quick_draft_target), style = DshType.xxs12,
-                                            color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(targetLabel, style = DshType.s14m, color = c.labelPrimary,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    Chevron(open = chooseTarget, size = 16.dp, tint = c.labelSecondary)
-                                }
-                                DMenu(chooseTarget, { chooseTarget = false }) {
-                                    MenuItem(stringResource(R.string.quick_draft_new_chat), { chooseTarget = false; vm.newSession() }, icon = R.drawable.dsw_new_chat_outline)
-                                    rows.asSequence().filter { !it.archived && it.hostId == null }.take(30).forEach { row ->
-                                        MenuItem(row.title.ifBlank { stringResource(R.string.quick_draft_new_chat) },
-                                            { chooseTarget = false; vm.open(row.id) }, selected = row.id == currentId)
-                                    }
+                        QuickPanelHeader(targetLabel,
+                            onTitle = if (review?.busy == true) null else ({ chooseTarget = true }),
+                            onOpen = if (review == null) ({ open(vm.id) }) else null,
+                            onClose = { if (review == null) finish() else if (!review.busy) cancelDraft(review) },
+                        ) {
+                            DMenu(chooseTarget, { chooseTarget = false }) {
+                                MenuItem(stringResource(R.string.quick_draft_new_chat), { chooseTarget = false; vm.newSession() }, icon = R.drawable.dsw_new_chat_outline)
+                                rows.asSequence().filter { !it.archived && it.hostId == null }.take(30).forEach { row ->
+                                    MenuItem(row.title.ifBlank { stringResource(R.string.quick_draft_new_chat) },
+                                        { chooseTarget = false; vm.open(row.id) }, selected = row.id == currentId)
                                 }
                             }
-                            if (review == null) IconBtn(R.drawable.dsw_right_up_outline, { open(vm.id) }, size = 40.dp, contentDescription = stringResource(R.string.open_in_app))
-                            IconBtn(R.drawable.dsw_close_outline, { if (review == null) finish() else if (!review.busy) cancelDraft(review) }, size = 40.dp, contentDescription = stringResource(R.string.close))
                         }
                         val permission = live.permission
                         if (review?.busy == true && live.sessionId == currentId && permission != null) {
@@ -488,5 +465,22 @@ class QuickActivity : ComponentActivity() {
 
         /** The conversation last used in the panel (a run started there reopens in the panel, not the app). */
         fun panelSession(context: Context): String? = PanelSession.last(context)
+    }
+}
+
+@Composable
+internal fun QuickPanelHeader(
+    title: String,
+    onTitle: (() -> Unit)?,
+    onOpen: (() -> Unit)?,
+    onClose: () -> Unit,
+    menu: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        TitleCapsule(title, Modifier.weight(1f).height(38.dp), onTitle = onTitle,
+            leading = { Box(Modifier.padding(start = 10.dp)) { SugarMark(width = 20.dp) } },
+            titleMenu = menu)
+        if (onOpen != null) IconBtn(R.drawable.dsw_right_up_outline, onOpen, iconSize = 20.dp, contentDescription = stringResource(R.string.open_in_app))
+        IconBtn(R.drawable.dsw_close_outline, onClose, iconSize = 20.dp, contentDescription = stringResource(R.string.close))
     }
 }

@@ -52,11 +52,10 @@ internal fun SessionLive.floatLabel(route: ScreenRoute): Int {
     return status.islandLabel(assistantPreview?.let { !it.thinking && it.text.isNotBlank() } == true)
 }
 
-internal enum class FloatingEntry { Ball, Island }
+internal enum class FloatingEntry { Ball, BallWithIsland }
 
-internal fun floatingEntry(visible: Boolean, expanded: Boolean, island: Boolean, label: Int): FloatingEntry? = when {
-    !visible || expanded -> null
-    !island -> FloatingEntry.Ball
-    label == R.string.float_idle -> null
-    else -> FloatingEntry.Island
+internal fun floatingEntry(visible: Boolean, island: Boolean, label: Int): FloatingEntry? = when {
+    !visible -> null
+    island && label != R.string.float_idle -> FloatingEntry.BallWithIsland
+    else -> FloatingEntry.Ball
 }

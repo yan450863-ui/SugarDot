@@ -25,16 +25,15 @@ class TaskIslandTest {
             CapsuleStatus.End.entries.map { CapsuleStatus.Ended(it).islandLabel() }.toSet())
     }
 
-    @Test fun onlyOneCollapsedEntry() {
-        assertEquals(FloatingEntry.Ball, floatingEntry(true, false, Settings().taskIsland, R.string.float_idle))
-        assertEquals(null, floatingEntry(true, false, true, R.string.float_idle))
+    @Test fun theBallStaysAvailableWhileTheIslandReportsStatus() {
+        assertEquals(FloatingEntry.Ball, floatingEntry(true, Settings().taskIsland, R.string.float_idle))
+        assertEquals(FloatingEntry.Ball, floatingEntry(true, true, R.string.float_idle))
         for (label in listOf(R.string.float_execute, R.string.float_approval, R.string.sidebar_paused, R.string.float_done)) {
-            assertEquals(FloatingEntry.Island, floatingEntry(true, false, true, label))
-            assertEquals(FloatingEntry.Ball, floatingEntry(true, false, false, label))
+            assertEquals(FloatingEntry.BallWithIsland, floatingEntry(true, true, label))
+            assertEquals(FloatingEntry.Ball, floatingEntry(true, false, label))
         }
         for (island in listOf(true, false)) {
-            assertEquals(null, floatingEntry(true, true, island, R.string.float_execute))
-            assertEquals(null, floatingEntry(false, false, island, R.string.float_execute))
+            assertEquals(null, floatingEntry(false, island, R.string.float_execute))
         }
     }
 

@@ -1,6 +1,6 @@
 <resources>
-    <string name="task_position">Вид</string>
-    <string name="task_beside">Шар</string>
+    <string name="task_position">Положение статуса</string>
+    <string name="task_beside">У шара</string>
     <string name="task_island">Остров</string>
     <string name="float_idle">Готов</string>
     <string name="float_think">Думаю</string>

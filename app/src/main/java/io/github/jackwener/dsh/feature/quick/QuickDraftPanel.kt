@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -31,7 +28,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
@@ -43,31 +39,19 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.Radius
-import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.feature.conversation.DraftImageThumbnail
 import io.github.jackwener.dsh.feature.conversation.modelLabel
 
 @Composable
-internal fun ScreenDraftActions(onAsk: (() -> Unit)? = null, onClick: (String?) -> Unit) {
+internal fun ScreenDraftActions(onClick: (String?) -> Unit) {
     val translate = stringResource(R.string.quick_draft_translate_image)
     val extract = stringResource(R.string.quick_draft_extract_text)
-    val layout = if (onAsk != null) Modifier.wrapContentWidth().widthIn(max = 242.dp).fillMaxWidth().padding(top = 3.dp)
-        else Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)
-    Row(Modifier.fillMaxWidth().then(layout).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (onAsk != null) 8.dp else 6.dp)) {
-        @Composable
-        fun Action(label: Int, click: () -> Unit) {
-            if (onAsk == null) {
-                DButton(stringResource(label), click, variant = BtnVariant.Outline, size = BtnSize.Sm)
-            } else {
-                Text(stringResource(label), Modifier.weight(1f).pressable(click, CircleShape)
-                    .background(Dsh.colors.bgModule, CircleShape).padding(horizontal = 4.dp, vertical = 6.dp),
-                    color = Dsh.colors.labelSecondary, style = DshType.xxs12, textAlign = TextAlign.Center,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Action(R.string.quick_draft_translate) { onClick(translate) }
-        if (onAsk != null) Action(R.string.float_ask, onAsk) else Action(R.string.quick_draft_extract) { onClick(extract) }
-        Action(if (onAsk != null) R.string.screenshot else R.string.quick_draft_ask_screen) { onClick(null) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        DButton(stringResource(R.string.quick_draft_ask_screen), { onClick(null) },
+            variant = BtnVariant.Info, size = BtnSize.Sm, icon = R.drawable.sugar_screenshot)
+        DButton(stringResource(R.string.quick_draft_translate), { onClick(translate) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+        DButton(stringResource(R.string.quick_draft_extract), { onClick(extract) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
     }
 }
 
