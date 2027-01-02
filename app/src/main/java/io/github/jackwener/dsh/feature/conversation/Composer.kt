@@ -76,6 +76,7 @@ import io.github.jackwener.dsh.core.provider.ModelSearch
 import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.SkinIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -482,7 +483,7 @@ fun Composer(
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(c.selector).pressable({ if (settled()) plusOpen = true }, CircleShape), contentAlignment = Alignment.Center) {
-                    DIcon(R.drawable.dsw_plus_outline, size = 14.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.plus_hint))
+                    SkinIcon("add", R.drawable.dsw_plus_outline, 14.dp, c.labelPrimary, description = stringResource(R.string.plus_hint), surface = c.selector)
                 }
                 DMenu(plusOpen, { plusOpen = false }) {
                     commands.forEachIndexed { i, cmd ->

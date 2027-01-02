@@ -1,27 +1,20 @@
 package io.github.jackwener.dsh.core.designsystem
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,14 +24,10 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.*
 import io.github.jackwener.dsh.feature.conversation.decodePreview
 import kotlinx.coroutines.*
-import java.io.File
-import java.util.UUID
 
 internal val LocalSkin = compositionLocalOf { Skin() }
 internal val LocalThemeLibrary = compositionLocalOf<ThemeLibrary?> { null }
-internal data class SkinTrial(val skin: Skin, val saved: Skin?, val image: Bitmap?)
-internal val LocalSkinTrial = compositionLocalOf<MutableState<SkinTrial?>> { error("Missing DshTheme") }
-internal val Skin.cardShape get() = RoundedCornerShape(corner.dp)
+internal val LocalSkinTrial = compositionLocalOf<MutableState<SkinDraft?>> { error("Missing DshTheme") }
 internal fun Skin.controlShape(default: Shape) = controlRadius?.let { RoundedCornerShape(it.dp) } ?: default
 internal fun String.skinColor() = Color(0xff000000L or drop(1).toLong(16))
 internal fun Color.contrastInk() = if (luminance() > .179f) Color.Black else Color.White
@@ -94,49 +83,6 @@ internal fun Skin.palette(c: DshColors): DshColors {
 
 private val scenic = mapOf("meadow" to R.drawable.theme_v3_meadow, "lake" to R.drawable.theme_v3_lake,
     "night" to R.drawable.theme_v3_night, "dusk" to R.drawable.theme_v3_dusk, "coast" to R.drawable.theme_v3_coast)
-
-private fun Context.wallFile(key: String): File {
-    require(UUID.fromString(key).toString() == key)
-    val target = File(filesDir.canonicalFile, "theme-v3/$key.jpg")
-    require(target.canonicalFile == target)
-    return target
-}
-
-internal suspend fun Context.saveSkin(skin: Skin, expected: Skin?, image: Bitmap? = null,
-    feedback: FeedbackState? = null): Boolean = try {
-    withContext(Dispatchers.IO) {
-        var staged: File? = null
-        try {
-            val record = if (skin.wall != "photo") skin.copy(photo = "") else if (image == null && skin.photo == expected?.photo) skin else {
-                val key = UUID.randomUUID().toString()
-                val file = wallFile(key)
-                file.parentFile?.mkdirs()
-                check(file.createNewFile())
-                staged = file
-                if (image != null) file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 93, it)) }
-                else wallFile(skin.photo).inputStream().use { source -> file.outputStream().use { source.copyTo(it) } }
-                skin.copy(photo = key)
-            }
-            withContext(NonCancellable) {
-                changeSkin { book ->
-                    val saved = if (record.id in themePresets) book.get(record.id) else book.personal[record.id]
-                    check(saved == expected)
-                    record
-                }
-                staged = null
-            }
-        } finally { staged?.delete() }
-        expected?.photo?.takeIf { it.isNotEmpty() && (skin.wall != "photo" || image != null) }?.let { old ->
-            // Personal photos are never shared between records.
-            runCatching { wallFile(old).delete() }
-        }
-    }
-    true
-} catch (e: CancellationException) { throw e } catch (_: Exception) {
-    if (feedback != null) feedback.show(getString(R.string.skin_error), error = true)
-    else Toast.makeText(this, R.string.skin_error, Toast.LENGTH_LONG).show()
-    false
-}
 
 private fun neutralWall(dark: Boolean) = if (dark) Color(0xff111523) else Color(0xfff8faff)
 
@@ -219,63 +165,4 @@ internal fun SkinBackdrop(skin: Skin, dark: Boolean, draft: Bitmap? = null, edge
         }
     }
     return remember(skin, dark, original, size) { skin.wallInk(dark, original, size) }
-}
-
-@Composable
-internal fun SkinPreview(skin: Skin, image: Bitmap?, modifier: Modifier, editor: Boolean = false) {
-    var home by remember { mutableStateOf(false) }
-    var large by remember { mutableStateOf(false) }
-    val dark = skin.mode.useDarkPalette(isSystemInDarkTheme())
-    val colors = skin.palette(if (dark) NightSugar else SugarDsh)
-    Box(modifier.clip(skin.cardShape), contentAlignment = if (editor) Alignment.TopCenter else Alignment.Center) {
-        val ink = SkinBackdrop(skin, dark, image, 720, Modifier.matchParentSize())
-        CompositionLocalProvider(LocalWallInk provides ink, LocalDshColors provides colors, LocalSkin provides skin, LocalThemeFont provides themeFont(skin.face)) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (editor) {
-                    val controls = colors.copy(labelPrimary = ink.top, labelSecondary = ink.top)
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                        CompositionLocalProvider(LocalDshColors provides controls) {
-                            ChoiceStrip(listOf(stringResource(R.string.skin_chat), stringResource(R.string.skin_home)),
-                                if (home) 1 else 0, Modifier.padding(horizontal = 48.dp).widthIn(max = 152.dp).fillMaxWidth(),
-                                tabs = true) { home = it == 1 }
-                        }
-                        IconBtn(if (large) R.drawable.dsw_close_outline else R.drawable.dsw_fullscreen_outline, { large = !large },
-                            Modifier.align(Alignment.CenterEnd),
-                            contentDescription = stringResource(if (large) R.string.skin_shrink else R.string.skin_expand),
-                            size = 48.dp, iconSize = 18.dp, tint = controls.labelPrimary)
-                    }
-                } else TitleCapsule(stringResource(R.string.app_name), Modifier.align(Alignment.CenterHorizontally)
-                    .padding(horizontal = 12.dp).titleWidth(skin.header).height(32.dp), plain = skin.header == "plain")
-                if (large) Spacer(Modifier.height(110.dp))
-                if (home) {
-                    DIcon(R.drawable.sugar_mascot, Modifier.align(Alignment.CenterHorizontally), size = 96.dp, tint = Color.Unspecified)
-                } else {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = skin.margin.dp),
-                        verticalArrangement = Arrangement.spacedBy(skin.gap.dp)) {
-                        Box(Modifier.align(skin.userAlignment).fillMaxWidth(if (skin.reading) 1f else skin.userWidth / 100f),
-                            contentAlignment = if (skin.layout == "chat") Alignment.CenterEnd else Alignment.CenterStart) {
-                            Text(stringResource(R.string.skin_hello), Modifier.userSurface(skin, colors), maxLines = 1,
-                                style = skin.chatStyle(DshType.chatBody), color = skin.messageInk(true, skin.userFill(), colors))
-                        }
-                        if (skin.timeline) Text(stringResource(R.string.sugar_activity_tool),
-                            Modifier.processIndent(true, false, ink.body), style = DshType.xs13, color = ink.body)
-                        ReplySurface {
-                            Text(stringResource(R.string.skin_reply), maxLines = 1,
-                                style = skin.chatStyle(DshType.chatBody), color = Dsh.colors.labelPrimary)
-                        }
-                    }
-                }
-                if (large) Spacer(Modifier.height(110.dp))
-                Box(Modifier.padding(horizontal = if (skin.input == "docked") 0.dp else 10.dp)) {
-                    ComposerSurface {
-                        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(" ＋  " + stringResource(R.string.skin_input), Modifier.weight(1f), maxLines = 1,
-                                color = Dsh.colors.labelSecondary, style = skin.chatStyle(DshType.chatInput))
-                            DIcon(R.drawable.sugar_send_arrow, size = 20.dp, tint = Dsh.colors.info)
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

@@ -634,10 +634,15 @@ fun DInput(
 
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val c = Dsh.colors
-    Card(modifier.fillMaxWidth(), shape = LocalSkin.current.cardShape, colors = CardDefaults.cardColors(
-        containerColor = if (LocalSugarSettings.current) c.bgLayer1 else c.bgLayer2, contentColor = c.labelPrimary),
-        content = content)
+    SkinCardContent {
+        val c = Dsh.colors
+        val shape = LocalSkin.current.cardShape
+        Card(modifier.fillMaxWidth(), shape = shape, colors = CardDefaults.cardColors(
+            containerColor = if (LocalSugarSettings.current || LocalSkin.current.cardFill.isNotEmpty()) c.bgLayer1 else c.bgLayer2,
+            contentColor = c.labelPrimary)) {
+            Column(Modifier.fillMaxWidth().cardFrame(shape), content = content)
+        }
+    }
 }
 
 @Composable
@@ -649,7 +654,7 @@ fun SettingsGroupTitle(text: String) {
 
 @Composable
 fun SettingsRowIcon(@DrawableRes icon: Int, tint: Color = Dsh.colors.labelSecondary) {
-    DIcon(icon, size = 24.dp, tint = tint)
+    SkinIcon(null, icon, 24.dp, tint)
 }
 
 /**
