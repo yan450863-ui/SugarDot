@@ -18,6 +18,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -155,43 +157,68 @@ private fun Skin.imageAlpha(dark: Boolean) =
     opacity / 100f * (if (showReplyBox && showUserBox && minOf(userAlpha, replyAlpha) >= 85) .9f else .21f) *
         (if (dark && wall != "night") .55f else 1f)
 
+internal data class WallInk(val top: Color = Color.Unspecified, val body: Color = Color.Unspecified)
+internal val LocalWallInk = compositionLocalOf { WallInk() }
+
+// Sample the same crop and opacity as the wallpaper. A few bright stars should not flip the text.
+internal fun Skin.wallInk(dark: Boolean, bitmap: Bitmap?, size: IntSize): WallInk {
+    val base = wallColor(dark, 0f)
+    if (bitmap == null || size == IntSize.Zero) return WallInk(base.contrastInk(), wallColor(dark).contrastInk())
+    val scale = maxOf(size.width.toFloat() / bitmap.width, size.height.toFloat() / bitmap.height)
+    val width = size.width / scale
+    val height = size.height / scale
+    val left = (bitmap.width - width) * position / 100f
+    val top = (bitmap.height - height) / 2f
+    val alpha = imageAlpha(dark)
+    fun ink(rows: IntRange): Color {
+        var darkSamples = 0
+        for (y in rows) for (x in 0..8) {
+            val pixel = bitmap.getPixel((left + width * (x + .5f) / 9).toInt(), (top + height * (y + .5f) / 16).toInt())
+            if (Color(pixel).copy(alpha = alpha).compositeOver(base).contrastInk() == Color.White) darkSamples++
+        }
+        return if (darkSamples * 2 >= rows.count() * 9) Color.White else Color.Black
+    }
+    return WallInk(ink(0..1), ink(2..15))
+}
+
 @Composable
-internal fun SkinBackdrop(skin: Skin, dark: Boolean, draft: Bitmap? = null, edge: Int = 1800) {
+internal fun SkinBackdrop(skin: Skin, dark: Boolean, draft: Bitmap? = null, edge: Int = 1800,
+                          modifier: Modifier = Modifier): WallInk {
     val context = LocalContext.current
     val base = skin.wallColor(dark, 0f)
-    Box(Modifier.fillMaxSize().background(base)) {
+    val original = if (!skin.imageWall) null else key(skin.wall, skin.photo, draft, edge) {
+        produceState<Bitmap?>(null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (skin.wall == "photo" && draft != null) draft else {
+                        val source = if (skin.wall == "photo") ImageDecoder.createSource(context.wallFile(skin.photo))
+                            else ImageDecoder.createSource(context.resources, scenic.getValue(skin.wall))
+                        decodePreview(source, edge)
+                    }
+                }.getOrNull()
+            }
+        }.value
+    }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    Box(modifier.fillMaxSize().background(base).onSizeChanged { size = it }) {
         if (skin.wall == "glow" && skin.gradientEnd.isNotEmpty()) {
             val end = skin.wallColor(dark, 1f)
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(base, end))))
         } else if (skin.wall == "glow") {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
                 lerp(base, Color(0xffa6deff), skin.opacity / 250f), base, neutralWall(dark)))))
-        } else if (skin.wall != "plain") {
-            key(skin.wall, skin.photo, draft, edge) {
-                val original by produceState<Bitmap?>(null) {
-                    value = withContext(Dispatchers.IO) {
-                        runCatching {
-                            if (skin.wall == "photo" && draft != null) draft else {
-                                val source = if (skin.wall == "photo") ImageDecoder.createSource(context.wallFile(skin.photo))
-                                    else ImageDecoder.createSource(context.resources, scenic.getValue(skin.wall))
-                                decodePreview(source, edge)
-                            }
-                        }.getOrNull()
-                    }
-                }
-                original?.let { bitmap ->
-                    val blur = skin.blur
-                    val image = remember(bitmap, blur) {
-                        if (android.os.Build.VERSION.SDK_INT >= 31 || blur == 0) bitmap else
-                            Bitmap.createScaledBitmap(bitmap, maxOf(1, bitmap.width / (blur + 1)), maxOf(1, bitmap.height / (blur + 1)), true)
-                    }
-                    Image(image.asImageBitmap(), null, Modifier.fillMaxSize().blur(blur.dp),
-                        contentScale = ContentScale.Crop, alignment = BiasAlignment(skin.position / 50f - 1f, 0f),
-                        alpha = skin.imageAlpha(dark))
-                }
+        } else if (original != null) {
+            val blur = skin.blur
+            val image = remember(original, blur) {
+                if (android.os.Build.VERSION.SDK_INT >= 31 || blur == 0) original else
+                    Bitmap.createScaledBitmap(original, maxOf(1, original.width / (blur + 1)), maxOf(1, original.height / (blur + 1)), true)
             }
+            Image(image.asImageBitmap(), null, Modifier.fillMaxSize().blur(blur.dp),
+                contentScale = ContentScale.Crop, alignment = BiasAlignment(skin.position / 50f - 1f, 0f),
+                alpha = skin.imageAlpha(dark))
         }
     }
+    return remember(skin, dark, original, size) { skin.wallInk(dark, original, size) }
 }
 
 @Composable
@@ -201,12 +228,11 @@ internal fun SkinPreview(skin: Skin, image: Bitmap?, modifier: Modifier, editor:
     val dark = skin.mode.useDarkPalette(isSystemInDarkTheme())
     val colors = skin.palette(if (dark) NightSugar else SugarDsh)
     Box(modifier.clip(skin.cardShape), contentAlignment = if (editor) Alignment.TopCenter else Alignment.Center) {
-        Box(Modifier.matchParentSize()) { SkinBackdrop(skin, dark, image, 720) }
-        CompositionLocalProvider(LocalDshColors provides colors, LocalSkin provides skin, LocalThemeFont provides themeFont(skin.face)) {
+        val ink = SkinBackdrop(skin, dark, image, 720, Modifier.matchParentSize())
+        CompositionLocalProvider(LocalWallInk provides ink, LocalDshColors provides colors, LocalSkin provides skin, LocalThemeFont provides themeFont(skin.face)) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (editor) {
-                    val backdrop = if (skin.wall == "night") skin.base.skinColor().copy(alpha = skin.imageAlpha(dark)) else Color.Transparent
-                    val controls = skin.barPalette(colors, backdrop)
+                    val controls = colors.copy(labelPrimary = ink.top, labelSecondary = ink.top)
                     Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                         CompositionLocalProvider(LocalDshColors provides controls) {
                             ChoiceStrip(listOf(stringResource(R.string.skin_chat), stringResource(R.string.skin_home)),
@@ -232,7 +258,7 @@ internal fun SkinPreview(skin: Skin, image: Bitmap?, modifier: Modifier, editor:
                                 style = skin.chatStyle(DshType.chatBody), color = skin.messageInk(true, skin.userFill(), colors))
                         }
                         if (skin.timeline) Text(stringResource(R.string.sugar_activity_tool),
-                            Modifier.processIndent(true, false, colors.labelSecondary), style = DshType.xs13, color = colors.labelSecondary)
+                            Modifier.processIndent(true, false, ink.body), style = DshType.xs13, color = ink.body)
                         ReplySurface {
                             Text(stringResource(R.string.skin_reply), maxLines = 1,
                                 style = skin.chatStyle(DshType.chatBody), color = Dsh.colors.labelPrimary)

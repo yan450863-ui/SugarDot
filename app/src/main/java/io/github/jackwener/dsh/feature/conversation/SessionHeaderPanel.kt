@@ -93,7 +93,7 @@ internal fun SessionHeaderPanel(
         }
     }) {
         if (openBrowser != null) IconBtn(R.drawable.dsw_globe_outline, openBrowser, size = 48.dp,
-            iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
+            iconSize = 20.dp, tint = ChatPalette.topIcon, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
             Box(Modifier.widthIn(max = 96.dp)) {
                 RemoteBadge(it, vm::disconnectRemote, vm::connectRemote, onDesktop) { onSettings(SettingsSection.Remote.name) }
@@ -331,12 +331,14 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         if (local && allowInfo) BoardSection(conversation.canvas, openBoard)
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
-                            directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder, showExternal = local)
-                        if (local && live.sessionId == id) key(id) {
-                            LanFilesPanel(vm, id, live.preset, live.running) { settingsPage(SettingsSection.Remote) }
-                        }
+                            directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder, showExternal = local,
+                            files = {
+                                if (local && live.sessionId == id) key(id) {
+                                    LanFilesPanel(vm, id, live.preset, live.running) { settingsPage(SettingsSection.Remote) }
+                                }
+                            })
                         if (local) key(id, directory) {
-                            GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
+                            GitHistoryCard(vm.workspaceRepository, id, directory, live.running, conversation.gitStatus)
                         }
                         if (local) {
                             val provider = if (model.retiredRoute) null else model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)

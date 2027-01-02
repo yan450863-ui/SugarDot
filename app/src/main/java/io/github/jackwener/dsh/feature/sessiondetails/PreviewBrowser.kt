@@ -33,8 +33,10 @@ internal fun previewBrowsers(context: Context, uri: Uri, name: String, mime: Str
         clipData = ClipData.newRawUri(name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    return manager.queryIntentActivities(open, PackageManager.MATCH_DEFAULT_ONLY)
-        .filter { it.activityInfo.packageName in browserPackages && it.activityInfo.packageName != context.packageName }
+    return manager.queryIntentActivities(open, PackageManager.MATCH_DEFAULT_ONLY or PackageManager.GET_RESOLVED_FILTER)
+        .filter { it.activityInfo.packageName != context.packageName &&
+            (it.activityInfo.packageName in browserPackages ||
+                mime == "text/html" && it.filter?.hasCategory(Intent.CATEGORY_BROWSABLE) == true && it.filter?.hasDataType("text/html") == true) }
         .distinctBy { it.activityInfo.packageName }
         .map { info ->
             val activity = info.activityInfo

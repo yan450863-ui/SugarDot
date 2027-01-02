@@ -1,0 +1,25 @@
+<resources>
+    <string name="batch_result">成功 %1$d · 失败 %2$d</string>
+    <string name="work_avg_speed">平均速度</string>
+    <string name="work_speed_unit">Token/s</string>
+    <string name="work_token_total">累计 Token</string>
+    <string name="html_split">分屏运行</string>
+    <string name="html_full">全屏</string>
+    <string name="service_get_icon">获取图标</string>
+    <string name="git_panel_update">更新 Git 状态</string>
+    <string name="git_panel_status">仓库状态</string>
+    <string name="git_panel_history">版本历史</string>
+    <string name="git_panel_refresh">刷新 Git 历史</string>
+    <string name="git_panel_no_history">暂无本地提交记录</string>
+    <string name="git_panel_clean">干净</string>
+    <string name="git_panel_modified">有改动</string>
+    <string name="git_panel_conflict">有冲突</string>
+    <string name="git_panel_empty">无提交</string>
+    <string name="git_panel_unknown">未核实</string>
+    <string name="git_panel_updated">模型更新 · %1$s</string>
+    <string name="git_panel_remote">远端</string>
+    <string name="git_panel_branches">分支</string>
+    <string name="git_panel_main">主线</string>
+    <string name="git_panel_side">支线</string>
+    <string name="git_panel_current">当前</string>
+</resources>

@@ -57,6 +57,7 @@
         <provider android:authorities="cn.jianapp.offline.multiapp;cn.jianapp.offline.webmodules;cn.jianbrowser.smartcookielab.multiapp" />
         <intent><action android:name="android.intent.action.MAIN" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="content" android:mimeType="text/html" /></intent>
         <!-- Custom Tabs provider for 用浏览器登录 (Browser.signInIntent). -->
         <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
         <!-- Shizuku manager (shell access) and Play Store (to install it). -->

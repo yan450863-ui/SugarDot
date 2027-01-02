@@ -257,6 +257,10 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             }
             if (section == SettingsSection.Usage) UsageHelp()
             if (modelServices && !filtering) {
+                val services = hiltViewModel<MagpieSettingsViewModel>()
+                val snapshot by services.state.collectAsStateWithLifecycle()
+                ServiceTool(R.drawable.dsw_refresh_outline, stringResource(R.string.magpie_refresh),
+                    enabled = !snapshot.loading && !snapshot.working, click = services::refresh)
                 TitleSearchButton(R.string.search_models) { searchingServices = true }
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }

@@ -542,6 +542,36 @@ class ConversationRowsTest {
         assertEquals("Checking", reply(rows).block.text)
     }
 
+    @Test fun answerAndSteerKeepOneHeaderWithTheOriginalMessages() {
+        fun user(seq: Long) = io.github.jackwener.dsh.core.session.UserMsg(seq, seq * 100, "message $seq", 0, 0)
+        val question = conversation(false).turns.single().copy(user = user(1), startTime = 100, endTime = 120,
+            blocks = listOf(tool(1), Block.Text("ask", "which?", false)), usage = Usage(output = 50),
+            outcome = io.github.jackwener.dsh.core.session.TurnOutcome("needs_user", 0))
+        val answer = question.copy(key = "answer", number = 2, user = user(2), startTime = 200, endTime = 300,
+            blocks = listOf(tool(2)), status = TurnStatus.Steered, outcome = null)
+        val steer = answer.copy(key = "steer", user = user(3), startTime = 300, endTime = null,
+            status = TurnStatus.Running, blocks = listOf(tool(3)))
+        val cache = ConversationRowCache()
+        val initial = cache.project(Conversation(listOf(question)), emptyMap())
+        val live = cache.project(Conversation(listOf(question, answer, steer)), emptyMap())
+        assertEquals(header(initial).key, header(live).key)
+        assertEquals(listOf("k1", "k2", "k3"), header(live).process.map { it.key })
+        assertEquals(listOf(0), turnStartIndices(live, 0))
+        assertEquals(3, live.disclosureRows(processExpansionKey(question)).size)
+        val done = steer.copy(status = TurnStatus.Completed, endTime = 350,
+            blocks = steer.blocks + Block.Text("done", "finished", false))
+        val history = Conversation(listOf(question, answer, done))
+        val folded = cache.project(history, emptyMap())
+        assertEquals(conversationRows(history, emptyMap()), folded)
+        assertEquals(170L, header(folded).elapsed)
+        assertEquals(150L, folded.filterIsInstance<ConversationRow.Footer>().single().metrics.usage.output)
+        assertEquals(listOf(1L, 2L, 3L), folded.filterIsInstance<ConversationRow.User>().map { it.turn.user!!.seq })
+        assertEquals(listOf("which?", "finished"), folded.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+        val next = cache.project(Conversation(history.turns + done.copy(key = "next", number = 3)), emptyMap())
+        assertEquals(2, next.count { it is ConversationRow.Header })
+        assertEquals(initial, cache.project(Conversation(listOf(question)), emptyMap()))
+    }
+
     @Test fun finishedTurnExpandsProcessFromTheHeaderAboveTheReply() {
         val conv = conversation(false)
         val folded = conversationRows(conv, emptyMap())

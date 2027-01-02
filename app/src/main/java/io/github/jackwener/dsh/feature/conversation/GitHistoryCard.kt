@@ -14,26 +14,34 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.engine.*
+import io.github.jackwener.dsh.core.session.GitStatus
 import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, directory: String?, running: Boolean) {
+internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, directory: String?, running: Boolean,
+    report: GitStatus?) {
     val context = LocalContext.current.applicationContext
     var refresh by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf<GitHistory?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var showTree by androidx.compose.runtime.saveable.rememberSaveable(session, directory) { mutableStateOf(false) }
+    var versions by androidx.compose.runtime.saveable.rememberSaveable(session, directory) { mutableStateOf(false) }
+    val overview = report != null && !versions
+    val readHistory = report == null || (showTree && versions)
     LifecycleResumeEffect(Unit) { refresh++; onPauseOrDispose {} }
-    LaunchedEffect(refresh, selected, running) {
+    LaunchedEffect(refresh, selected, running, readHistory) {
+        if (!readHistory) return@LaunchedEffect
         loading = true
         try {
             history = withContext(Dispatchers.IO) { readGitHistory(context, repository, session, directory, selected) }
@@ -43,23 +51,42 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
             history = GitHistory(message = "工作目录不可读，请检查授权后刷新")
         } finally { loading = false }
     }
-    val data = history ?: return
-    var showTree by androidx.compose.runtime.saveable.rememberSaveable(session, directory) { mutableStateOf(false) }
-    val head = data.versions.firstOrNull { it.current }
-    val currentLabel = listOfNotNull(data.branch.takeIf { it.isNotEmpty() }, head?.hash?.take(7)).joinToString(" · ")
-    PanelSummary(R.drawable.dsw_branch_outline, "Git 版本树",
-        data.message ?: currentLabel, data.versions.size.takeIf { it > 0 }?.let { if (it >= 24) "最近 24 条" else "$it 次提交" },
-        workBlue) { showTree = true }
+    if (report != null) GitStatusSummary(report) { versions = false; showTree = true }
+    else {
+        val data = history ?: return
+        val head = data.versions.firstOrNull { it.current }
+        val currentLabel = listOfNotNull(data.branch.takeIf { it.isNotEmpty() }, head?.hash?.take(7)).joinToString(" · ")
+        PanelSummary(R.drawable.dsw_branch_outline, "Git 版本树",
+            data.message ?: currentLabel, data.versions.size.takeIf { it > 0 }?.let { if (it >= 24) "最近 24 条" else "$it 次提交" },
+            workBlue) { versions = true; showTree = true }
+    }
     if (!showTree) return
     Dialog(onDismissRequest = { showTree = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxWidth(.96f).fillMaxHeight(.85f).background(workBase, RoundedCornerShape(24.dp)).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth(.96f).fillMaxHeight(.85f).then(if (overview) Modifier.wrapContentHeight() else Modifier)
+            .background(workBase, RoundedCornerShape(24.dp)).padding(14.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                DIcon(R.drawable.dsw_branch_outline, size = 22.dp, tint = workBlue)
-                Text("版本历史", Modifier.weight(1f).padding(start = 8.dp), style = DshType.base16m, color = workInk)
-                if (loading) Spinner(16.dp) else IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, size = 44.dp,
-                    iconSize = 18.dp, tint = workMuted, contentDescription = "刷新 Git 历史")
+                if (report != null) {
+                    WorkTabs(listOf(stringResource(R.string.git_panel_status), stringResource(R.string.git_panel_history)),
+                        if (overview) 0 else 1, Modifier.weight(1f)) { versions = it == 1 }
+                } else {
+                    DIcon(R.drawable.dsw_branch_outline, size = 22.dp, tint = workBlue)
+                    Text(stringResource(R.string.git_panel_history), Modifier.weight(1f).padding(start = 8.dp),
+                        style = DshType.base16m, color = workInk)
+                }
+                if (!overview) {
+                    if (loading) Spinner(16.dp) else IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, size = 44.dp,
+                        iconSize = 18.dp, tint = workMuted, contentDescription = stringResource(R.string.git_panel_refresh))
+                }
                 IconBtn(R.drawable.dsw_close_outline, { showTree = false }, size = 44.dp, iconSize = 18.dp,
-                    tint = workMuted, contentDescription = "关闭版本历史")
+                    tint = workMuted, contentDescription = stringResource(R.string.close))
+            }
+            if (report != null && overview) {
+                GitStatusDetails(report)
+                return@Column
+            }
+            val data = history ?: run {
+                if (!loading) Text(stringResource(R.string.git_panel_no_history), style = DshType.xs13, color = workMuted)
+                return@Column
             }
             var detail by remember(data.folder) { mutableStateOf<String?>(null) }
             var compare by remember(data.folder) { mutableStateOf<String?>(null) }

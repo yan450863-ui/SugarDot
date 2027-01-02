@@ -10,6 +10,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectorTest {
+    @Test fun gitPanelUsesOnlyCompletedReportsInTheCurrentDirectory() {
+        val call = ev(1, "tool/call", """{"callId":"g","name":"git_status_update","arguments":"{\"repo\":\"a/b\",\"state\":\"modified\",\"current\":\"topic\",\"main\":\"main\",\"branches\":[\"topic\",\"other\"]}"}""")
+        val done = ev(2, "tool/result", """{"message":{"toolCallId":"g","content":"OK"}}""")
+        val failed = ev(3, "tool/result", """{"message":{"toolCallId":"g","isError":true}}""")
+        fun status(vararg events: LoggedEvent) = Projector.conversation(events.toList(), false).gitStatus
+        assertNull(status(call))
+        assertNull(status(call, failed))
+        val report = checkNotNull(status(call, done))
+        assertEquals(listOf("main", "topic", "other"), report.branches)
+        assertEquals(done.time, report.updated)
+        val detached = checkNotNull(GitStatus.from(ev(3, "tool/call", """{"repo":"a/b","state":"clean","current":"HEAD abc1234"}""").data, 3000))
+        assertTrue(detached.branches.isEmpty())
+        assertEquals("HEAD abc1234", detached.local)
+        assertNull(status(call, done, ev(4, "working-directory/change", """{"cwd":"/another"}""")))
+    }
+
+    @Test fun timedOutputIsWeightedByDuration() {
+        val a = Turn("a", 1, null, emptyList(), 0, 1000, TurnStatus.Completed, null, Usage(output = 30),
+            timedTokens = 30, timedMillis = 1000)
+        val b = a.copy(key = "b", usage = Usage(output = 90), timedTokens = 90, timedMillis = 2000)
+        assertEquals(40.0, Conversation(listOf(a, b)).averageSpeed!!, 0.001)
+        assertNull(Conversation().averageSpeed)
+    }
+
     @Test fun directoryLookupMatchesReplayAndStopsAtLatestValidChange() {
         val changes = listOf(
             ev(1, "working-directory/change", """{"cwd":"/old"}"""),

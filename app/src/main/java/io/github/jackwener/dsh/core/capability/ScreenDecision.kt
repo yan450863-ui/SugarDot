@@ -12,6 +12,7 @@ internal object ScreenDecision {
         val text = label.orEmpty().trim()
         return when {
             password || credentials.containsMatchIn(text) -> "login"
+            text in setOf("支付记录", "付款记录", "转账记录", "已删除文件", "最近删除") -> null
             payment.containsMatchIn(text) -> "payment"
             irreversible.containsMatchIn(text) || OutwardAction.matches(text, includeChat) ||
                 includeChat && (plainSend(text) || chatAction.containsMatchIn(text)) -> "other"

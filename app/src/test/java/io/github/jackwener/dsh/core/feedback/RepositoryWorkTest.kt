@@ -73,6 +73,30 @@ class RepositoryWorkTest {
         }
     }
 
+    @Test fun initAndTagNeverReplaceExistingWork() = runBlocking {
+        val work = RepositoryWork("a/b") { route, data ->
+            assertNull(data)
+            when (route) {
+                "git/ref/heads/main" -> throw GitHubFeedbackApi.Rejected(404)
+                "branches?per_page=1" -> buildJsonArray { addJsonObject { put("name", "other") } }
+                "git/matching-refs/tags/v1" -> Json.parseToJsonElement("""[{"ref":"refs/tags/v1","object":{"type":"tag","sha":"$tree"}}]""")
+                "git/tags/$tree" -> Json.parseToJsonElement("""{"object":{"type":"commit","sha":"$parent"}}""")
+                else -> error(route)
+            }
+        }
+        assertTrue(runCatching { work.branchInfo("main") }.exceptionOrNull() is GitHubFeedbackApi.Rejected)
+        val init = JsonObject(args - "sha" + mapOf("action" to JsonPrimitive("init"), "branch" to JsonPrimitive("main")))
+        val tag = buildJsonObject { put("action", "tag"); put("repo", "a/b"); put("tag", "v1"); put("sha", commit) }
+        val release = JsonObject(tag + mapOf("action" to JsonPrimitive("release"), "title" to JsonPrimitive("First")))
+        assertEquals(JsonPrimitive(parent), work.tagInfo("v1")["sha"])
+        for (input in listOf(init, tag, release)) {
+            val error = runCatching { work.write(input, "main") { _, _ -> error("export") } }.exceptionOrNull()
+            assertTrue(error is RepositoryWork.Stop)
+        }
+        assertFalse(RepositoryWork.valid(JsonObject(tag - "sha")))
+        assertFalse(RepositoryWork.valid(JsonObject(init + ("expected" to buildJsonObject {}))))
+    }
+
     @Test fun rejectsInvalidInputs() {
         fun invalid(key: String, value: JsonElement) = assertFalse(RepositoryWork.valid(JsonObject(args + (key to value))))
         for (name in listOf(".git/config", "key.pem", "x/.env", "../a", "local.properties"))

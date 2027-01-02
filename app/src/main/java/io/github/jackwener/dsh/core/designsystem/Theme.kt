@@ -12,7 +12,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
@@ -118,10 +118,11 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val view = LocalView.current
-    if (!view.isInEditMode) SideEffect {
+    if (!view.isInEditMode) DisposableEffect(view, dark) {
         context.findActivity()?.window?.let { w ->
             WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
         }
+        onDispose { }
     }
     CompositionLocalProvider(
         LocalRippleConfiguration provides ControlFeedback,

@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.foundation.layout.*
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,21 +19,30 @@ import io.github.jackwener.dsh.feature.settings.defaultPresets
 
 internal class TemporaryChat {
     val messages = mutableStateListOf<Pair<String, String>>()
-    var input by mutableStateOf("")
+    var input by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue())
     var instruction by mutableStateOf("")
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
 }
 
 @Composable
-internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> Unit) {
+internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, stop: () -> Unit, onMenu: () -> Unit) {
     val context = LocalContext.current
     val restriction = remember { defaultPresets(context).getString("restriction") }
     val messages = chat.messages
     val readAloud = rememberReadAloud(chat)
     var editing by remember { mutableStateOf(false) }
     val scroll = rememberLazyListState()
-    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) scroll.scrollToItem(messages.lastIndex) }
+    val scope = rememberCoroutineScope()
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.isScrollInProgress to scroll.canScrollForward }.collect { (moving, below) ->
+            if (moving || !below) follow = !below
+        }
+    }
+    LaunchedEffect(messages.size, chat.busy) {
+        if (chat.busy || follow) scroll.scrollToItem(messages.size)
+    }
     val prompt = stringResource(R.string.temporary_instruction)
     val skin = LocalSkin.current
     val bubbleWidth = skin.userMaxWidth
@@ -41,7 +51,8 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
         Column(Modifier.fillMaxSize().padding(horizontal = skin.margin.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (messages.isEmpty() || editing) Text(restriction, style = DshType.xs13, color = Dsh.colors.labelSecondary)
             if (editing) DInput(chat.instruction, { chat.instruction = it }, placeholder = prompt, singleLine = false)
-            LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy((skin.gap + 4).dp)) {
+            Box(Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), state = scroll, verticalArrangement = Arrangement.spacedBy((skin.gap + 4).dp)) {
                 itemsIndexed(messages) { index, (role, text) ->
                     if (role == "user") Column(Modifier.fillMaxWidth(), horizontalAlignment = skin.userAlignment) {
                         UserBubble(text, Modifier.widthIn(max = bubbleWidth), onDisclosure = {})
@@ -50,7 +61,13 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
                         ReadAloudButton(readAloud, index.toString()) { speechPlainText(text) }
                     }
                 }
-                if (chat.busy) item { WaitingCandies() }
+                item { if (chat.busy) WaitingCandies() else Spacer(Modifier.height(1.dp)) }
+            }
+            if (scroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter)) {
+                BackToBottomButton(chat.busy, chat.error.isNotEmpty(), false) {
+                    scope.launch { scroll.animateScrollToItem(messages.size) }
+                }
+            }
             }
             if (chat.error.isNotEmpty()) {
                 val issue = diagnoseTurn(io.github.jackwener.dsh.core.session.TurnError("llm", chat.error, null, null))
@@ -59,13 +76,9 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
                     Text("${issue.cause} ${issue.advice}", style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.weight(1f)) {
-                    DInput(chat.input, { chat.input = it }, placeholder = stringResource(R.string.sugar_composer_hint),
-                        singleLine = false, inputStyle = skin.chatStyle(DshType.chatInput))
-                }
-                DButton(stringResource(R.string.send_message), send, enabled = !chat.busy && chat.input.isNotBlank())
-            }
+            SugarComposerFrame(chat.input, { chat.input = it }, 0,
+                stringResource(R.string.sugar_composer_hint), !chat.busy && chat.input.text.isNotBlank(), send,
+                leading = {}, controls = {}, stop = chat.busy, onStop = stop)
         }
     }
 }

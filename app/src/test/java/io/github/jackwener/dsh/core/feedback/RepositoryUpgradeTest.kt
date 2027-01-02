@@ -181,6 +181,80 @@ class RepositoryUpgradeTest {
         assertTrue("keep" in output.toString() && "omit" !in output.toString())
     }
 
+    @Test fun initializesSelectedFilesThenTagsAndPublishesWithoutAssets() = runBlocking {
+        val root = "a".repeat(40)
+        val tree = "b".repeat(40)
+        val commit = "c".repeat(40)
+        var head: String? = null
+        var tagged = false
+        val writes = mutableListOf<String>()
+        val api = RepositoryApi(client { request ->
+            val route = request.url.encodedPath.removePrefix("/repos/a/b/")
+            val body = request.body?.let {
+                writes += request.method + " " + route
+                Json.parseToJsonElement(Buffer().apply { it.writeTo(this) }.readUtf8()).jsonObject
+            }
+            when (route) {
+                "branches" -> 200 to "[]"
+                "git/ref/heads/trunk" -> if (head == null) 409 to "{}" else 200 to """{"object":{"sha":"$head"}}"""
+                "contents/src/a%20%23.txt" -> {
+                    assertEquals("YWJj", body!!.str("content"))
+                    assertFalse("sha" in body)
+                    head = root
+                    201 to """{"commit":{"sha":"$root","parents":[],"tree":{"sha":"$tree"}}}"""
+                }
+                "git/blobs" -> 201 to """{"sha":"$tree"}"""
+                "git/trees" -> {
+                    assertEquals(tree, body!!.str("base_tree"))
+                    assertEquals("src/b.kt", body.getValue("tree").jsonArray.single().jsonObject.str("path"))
+                    201 to """{"sha":"$commit"}"""
+                }
+                "git/commits" -> {
+                    assertEquals(JsonPrimitive(root), body!!.getValue("parents").jsonArray.single())
+                    201 to """{"sha":"$commit"}"""
+                }
+                "git/refs/heads/trunk" -> {
+                    assertEquals(JsonPrimitive(false), body!!["force"])
+                    head = body.str("sha")
+                    200 to "{}"
+                }
+                "git/commits/$commit" -> 200 to """{"sha":"$commit"}"""
+                "git/matching-refs/tags/v1" -> if (tagged)
+                    200 to """[{"ref":"refs/tags/v1","object":{"type":"commit","sha":"$commit"}}]"""
+                    else 200 to """[{"ref":"refs/tags/v10"}]"""
+                "git/refs" -> {
+                    assertEquals("refs/tags/v1", body!!.str("ref"))
+                    assertEquals(commit, body.str("sha"))
+                    tagged = true
+                    201 to "{}"
+                }
+                "releases" -> {
+                    assertEquals("v1", body!!.str("tag_name"))
+                    assertEquals(commit, body.str("target_commitish"))
+                    201 to """{"id":7}"""
+                }
+                "releases/tags/v1" -> 200 to """{"id":7,"tag_name":"v1","html_url":"https://github.com/a/b/releases/tag/v1","draft":false,"assets":[]}"""
+                else -> error(route)
+            }
+        })
+        val branch = buildJsonObject { put("action", "branch"); put("repo", "a/b"); put("branch", "trunk") }
+        assertEquals(JsonPrimitive(true), api.read(id('a'), branch)["empty"])
+        val work = api.development(id('a'), "a/b") { true }
+        val init = buildJsonObject {
+            put("action", "init"); put("repo", "a/b"); put("branch", "trunk"); put("title", "First")
+            put("prefix", "src"); putJsonArray("files") { add("a #.txt"); add("b.kt") }
+        }
+        assertEquals(commit, work.write(init, "trunk") { _, _ -> "abc".toByteArray() }.str("sha"))
+        val tag = buildJsonObject { put("action", "tag"); put("repo", "a/b"); put("tag", "v1"); put("sha", commit) }
+        assertEquals(commit, work.write(tag, "trunk") { _, _ -> error("files") }.str("sha"))
+        val release = JsonObject(tag + mapOf("action" to JsonPrimitive("release"), "title" to JsonPrimitive("First")))
+        val result = work.write(release, "trunk") { _, _ -> error("files") }
+        assertEquals("0", result.str("assetCount"))
+        assertEquals(commit, result.str("sha"))
+        assertEquals(listOf("PUT contents/src/a%20%23.txt", "POST git/blobs", "POST git/trees", "POST git/commits",
+            "PATCH git/refs/heads/trunk", "POST git/refs", "POST releases"), writes)
+    }
+
     @Test fun uploadHasOnePostAndRequiresVerifiedReadback() = runBlocking {
         val bytes = "one immutable file".toByteArray()
         val methods = mutableListOf<String>()

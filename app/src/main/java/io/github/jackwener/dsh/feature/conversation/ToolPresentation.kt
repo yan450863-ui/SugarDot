@@ -116,6 +116,7 @@ object ToolPresentation {
     }
 
     fun info(name: String): ToolInfo = when (name) {
+        "git_status_update" -> ToolInfo(R.drawable.dsw_branch_outline, R.string.git_panel_update, Activity.Other, BodyKind.Text)
         "linux_output" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_linux_output, Activity.Other)
         "read_image", "view_image" -> ToolInfo(R.drawable.sugar_gallery, R.string.tool_view_image, Activity.Image, BodyKind.Read)
         "read", "file_read" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_read, Activity.Read, BodyKind.Read)
@@ -242,6 +243,7 @@ object ToolPresentation {
         if (t.name == "linux_output") return null
         val a = t.args ?: return t.arguments.take(80).ifBlank { null }
         return when (t.name) {
+            "git_status_update" -> a.str("repo")
             "bash", "pwsh", "shell", "shell_exec", "linux_shell", "linux_exec", "adb_shell", "termux_run" -> a.str("command")?.lineSequence()?.firstOrNull()
             "read", "write", "edit", "str_replace_editor", "read_image", "view_image", "file_read", "file_write" ->
                 a.str("path") ?: a.str("file_path") ?: a.str("image_path") ?: a.str("paths")

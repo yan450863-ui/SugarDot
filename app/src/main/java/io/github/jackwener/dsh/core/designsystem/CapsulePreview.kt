@@ -66,7 +66,12 @@ internal fun TitleCapsule(
 ) {
     val skin = LocalSkin.current
     val fill = skin.titleColor(Dsh.colors, plain)
-    val colors = if (!plain && skin.headerFill.isEmpty()) Dsh.colors else skin.barPalette(Dsh.colors, fill)
+    val topInk = LocalWallInk.current.top
+    val colors = when {
+        plain && topInk != Color.Unspecified -> Dsh.colors.copy(labelPrimary = topInk, labelSecondary = topInk)
+        !plain && skin.headerFill.isEmpty() -> Dsh.colors
+        else -> skin.barPalette(Dsh.colors, fill)
+    }
     Surface(modifier, shape = skin.controlShape(Radius.lg), color = fill, contentColor = colors.labelPrimary,
         shadowElevation = if (plain) 0.dp else 1.dp,
         border = if (plain) null else androidx.compose.foundation.BorderStroke(Hairline, Dsh.colors.borderL1)) {
