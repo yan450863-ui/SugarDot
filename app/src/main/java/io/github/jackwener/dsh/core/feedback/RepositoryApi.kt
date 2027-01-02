@@ -16,7 +16,8 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
     private val client = http.newBuilder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(25, TimeUnit.SECONDS).build()
 
-    private fun request(token: String, path: String, upload: RequestBody? = null, asset: String? = null): JsonElement {
+    private fun request(token: String, path: String, upload: RequestBody? = null, asset: String? = null,
+        method: String = if (upload == null) "GET" else "POST"): JsonElement {
         val host = if (asset == null) "api.github.com" else "uploads.github.com"
         val url = "https://$host/$path".toHttpUrl().newBuilder().apply {
             if (asset != null) addQueryParameter("name", asset)
@@ -24,11 +25,12 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
         check(url.host == host && url.isHttps)
         val request = Request.Builder().url(url).header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28").header("Authorization", "Bearer $token")
-            .apply { if (upload != null) post(upload) }.build()
+            .method(method, upload).build()
         val call = client.newCall(request)
         if (asset != null) call.timeout().timeout(5, TimeUnit.MINUTES)
         return call.execute().use { response ->
-            if (response.code != (if (upload == null) 200 else 201)) throw GitHubFeedbackApi.Rejected(response.code)
+            val expected = if (method == "GET" || method == "PATCH") 200 else 201
+            if (response.code != expected) throw GitHubFeedbackApi.Rejected(response.code)
             val source = checkNotNull(response.body).source()
             check(!source.request(4_194_305L))
             Json.parseToJsonElement(source.readUtf8())
@@ -38,7 +40,13 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
         require(RepositoryAccess.validRepo(repo))
         return RepositoryWork(repo) { route, data ->
             check(allowed())
-            request(token, "repos/$repo/$route", data?.toString()?.toRequestBody("application/json".toMediaType()))
+            val method = when {
+                data == null -> "GET"
+                route.startsWith("contents/") -> "PUT"
+                route.startsWith("git/refs/heads/") -> "PATCH"
+                else -> "POST"
+            }
+            request(token, "repos/$repo/$route", data?.toString()?.toRequestBody("application/json".toMediaType()), method = method)
         }
     }
 
@@ -65,12 +73,10 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
         if (action == "release") return release(token, repo!!, args.str("tag")!!)
         val branch = args.str("branch")
         val number = args.str("number")
-        if (action == "branch") return buildJsonObject {
-            put("branch", branch)
-            put("sha", request(token, "repos/$repo/git/ref/heads/$branch").jsonObject.getValue("object").jsonObject.str("sha"))
-        }
+        if (action == "branch") return development(token, repo!!) { true }.branchInfo(branch!!)
+        if (action == "tag") return development(token, repo!!) { true }.tagInfo(args.str("tag")!!)
         if (action == "contents") {
-            val path = "https://api.github.com".toHttpUrl().newBuilder().addPathSegments(args.str("path").orEmpty()).build().encodedPath
+            val path = contentsPath(args.str("path").orEmpty())
             val row = request(token, "repos/$repo/contents$path" + (branch?.let { "?ref=$it" } ?: ""))
             return buildJsonObject {
                 if (row is JsonArray) {
@@ -139,7 +145,8 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
     }
 
     companion object {
-        val actions = listOf("status", "repos", "repo", "issues", "prs", "releases", "release", "branch", "contents", "pr", "issue")
+        val actions = listOf("status", "repos", "repo", "issues", "prs", "releases", "release", "tag", "branch", "contents", "pr", "issue")
+        fun contentsPath(path: String) = "https://api.github.com".toHttpUrl().newBuilder().addPathSegments(path).build().encodedPath
         fun validTag(value: String) = value.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._+-]{0,126}")) &&
             ".." !in value && !value.endsWith(".")
         internal fun normalizedRepoName(value: String) = value.lowercase().filterNot { it in "-_ " }
@@ -155,7 +162,7 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
                 if (!RepositoryAccess.validRepo(args.str("repo").orEmpty())) return false
                 allowed += "repo"
             }
-            if (action == "release") {
+            if (action == "release" || action == "tag") {
                 if (!validTag(args.str("tag").orEmpty())) return false
                 allowed += "tag"
             }
