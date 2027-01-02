@@ -67,7 +67,7 @@ class RemoteConnectionTest {
             frame()
             val text = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
                 .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString()
-            check("全局代理" in text && "备用地址" in text && "重新连接" in text)
+            check("全局代理" in text && "sugardot" in text && "备用地址" in text && "重新连接" in text)
             val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
             File("build/remote-failure.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

@@ -11,8 +11,8 @@
     <string name="remote_relay_no_desktop">中继未接通电脑</string>
     <string name="remote_route_fallback">直连 → 中继（备用地址）</string>
     <string name="remote_route_relay">直连 → 中继</string>
-    <string name="remote_check_desktop">请检查电脑上的糖点连接助手是否在线。</string>
-    <string name="remote_global_proxy_hint">若使用全局代理，当前线路不通。请将糖点设为直连后重试。</string>
+    <string name="remote_check_desktop">请检查电脑上的 sugardot 连接助手是否在线。</string>
+    <string name="remote_global_proxy_hint">若使用全局代理，当前线路不通。请将 sugardot 设为直连后重试。</string>
     <string name="remote_check_network">请检查手机网络，或切换网络后重试。</string>
     <string name="remote_relay_network">中继连接失败，请检查网络或代理</string>
     <string name="remote_keep_alive">后台保持连接</string>

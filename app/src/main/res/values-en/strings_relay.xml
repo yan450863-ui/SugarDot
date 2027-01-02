@@ -11,8 +11,8 @@
     <string name="remote_relay_no_desktop">Relay could not reach your computer</string>
     <string name="remote_route_fallback">Direct → relay (backup address)</string>
     <string name="remote_route_relay">Direct → relay</string>
-    <string name="remote_check_desktop">Check that SugarDot Connect is online on your computer.</string>
-    <string name="remote_global_proxy_hint">If your proxy is in global mode, this connection cannot get through. Set SugarDot to connect directly in the proxy settings and retry.</string>
+    <string name="remote_check_desktop">Check that sugardot Connect is online on your computer.</string>
+    <string name="remote_global_proxy_hint">If your proxy is in global mode, this connection cannot get through. Set sugardot to connect directly in the proxy settings and retry.</string>
     <string name="remote_check_network">Check your phone’s connection or switch networks and retry.</string>
     <string name="remote_relay_network">Cannot reach relay. Check your network or proxy.</string>
     <string name="remote_keep_alive">Keep connected in background</string>
