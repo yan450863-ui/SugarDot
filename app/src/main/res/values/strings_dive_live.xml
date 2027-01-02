@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dive_mark">屏幕标注</string>
+    <string name="dive_start">实时</string>
+    <string name="dive_listen">正在听 · 上滑结束</string>
+    <string name="dive_running">SugarDive · 实时语音</string>
+    <string name="dive_stop">结束</string>
+    <string name="dive_unavailable">系统语音识别不可用</string>
+    <string name="dive_access">请先开启 SugarDive 和无障碍服务</string>
+    <string name="dive_permission">需要麦克风权限</string>
+    <string name="dive_waiting">点按处理请求</string>
+    <string name="dive_ready">正在连接</string>
+    <string name="dive_hearing">正在听</string>
+    <string name="dive_mic">语音</string>
 </resources>

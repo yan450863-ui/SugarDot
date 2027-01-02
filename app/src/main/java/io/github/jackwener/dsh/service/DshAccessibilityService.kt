@@ -146,6 +146,11 @@ class DshAccessibilityService : AccessibilityService() {
     }
     override fun onInterrupt() = AppTeaching.disconnect(this)
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        controlOverlay?.clearMark()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         controlOverlay?.onScreenEvent(event)
         if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return

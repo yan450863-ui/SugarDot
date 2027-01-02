@@ -110,7 +110,7 @@ internal fun FloatingBar(
     draft: QuickDraft, rows: List<SessionEntity>, label: Int, action: FloatAction?, canSend: Boolean,
     island: Boolean, right: Boolean, anchorY: Dp,
     onClose: () -> Unit, onSelect: (String?) -> Unit, onJump: () -> Unit, onAction: (FloatAction) -> Unit,
-    onCapture: (String?) -> Unit, onSend: () -> Unit,
+    onCapture: (String?) -> Unit, onSend: () -> Unit, onLive: () -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
     var tools by remember { mutableStateOf(false) }
@@ -203,7 +203,7 @@ internal fun FloatingBar(
                             }
                         })
                 }
-                if (tools) ScreenDraftActions(onAsk = {
+                if (tools) ScreenDraftActions(onLive = onLive, onAsk = {
                     tools = false
                     focus.requestFocus()
                     keyboard?.show()

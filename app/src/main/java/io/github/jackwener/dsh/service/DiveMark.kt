@@ -15,9 +15,10 @@ import kotlinx.coroutines.CompletableDeferred
 /** Bounds stay in physical display pixels until the overlay is laid out. */
 internal class DiveMark(
     context: Context, val session: String, val window: Int, private val kind: String,
-    private val target: Rect, private val screenWidth: Int, private val screenHeight: Int,
+    private val target: Rect,
 ) : View(context) {
     val dismissed = CompletableDeferred<Boolean>()
+    val nearTop = target.top < 120 * resources.displayMetrics.density
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -30,10 +31,11 @@ internal class DiveMark(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (width != screenWidth || height != screenHeight) return
         val density = resources.displayMetrics.density
         val area = Area(0f, 0f, width.toFloat(), height.toFloat())
-        val center = Offset(target.exactCenterX(), target.exactCenterY())
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        val center = Offset(target.exactCenterX() - origin[0], target.exactCenterY() - origin[1])
         val radius = if (kind == "point") 8f else 22f
         val half = if (kind == "point") Offset(radius * density, radius * density)
             else Offset(maxOf(radius * density, target.width() * .55f + density * 5),

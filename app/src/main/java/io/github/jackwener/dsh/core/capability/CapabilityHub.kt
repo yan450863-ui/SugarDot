@@ -323,6 +323,7 @@ class CapabilityHub @Inject constructor(
 
     /** Cancels every in-flight call of a session tree (the user pressed stop, the session was closed). */
     fun cancelSession(sessionId: String, reason: String = "session stopped") {
+        dismissGuide(sessionId)
         inFlight.keys.filter { it.substringBefore('\u0000').let { s -> s == sessionId || s.startsWith("$sessionId/") } }
             .forEach { k -> inFlight[k]?.cancel(CancellationException(reason)) }
         linux.cancel(sessionId)
@@ -522,11 +523,17 @@ class CapabilityHub @Inject constructor(
         softwareSkills.forget(sessionId)
     }
 
+    private fun dismissGuide(sessionId: String) {
+        val service = io.github.jackwener.dsh.service.DshAccessibilityService.instance ?: return
+        scope.launch(Dispatchers.Main.immediate) { service.controlOverlay?.clearMark(sessionId) }
+    }
+
     /**
      * The user spoke (a new turn or steering): the loop guard, experience hints and route tracking
      * start over ([text] ranks app notes), and agent-screen actions resume after a 我来接管.
      */
     fun onUserPrompt(sessionId: String, text: String = "") {
+        dismissGuide(sessionId)
         guard.reset(sessionId)
         appKnowledge.newTurn(sessionId, text)
         experience.newTurn(sessionId, text)

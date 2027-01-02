@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dive_mark">Отметка на экране</string>
+    <string name="dive_start">Эфир</string>
+    <string name="dive_listen">Слушаю · Смахните вверх для выхода</string>
+    <string name="dive_running">SugarDive · Голос</string>
+    <string name="dive_stop">Завершить</string>
+    <string name="dive_unavailable">Распознавание речи недоступно</string>
+    <string name="dive_access">Включите SugarDive и специальные возможности</string>
+    <string name="dive_permission">Разрешите доступ к микрофону</string>
+    <string name="dive_waiting">Нажмите для подтверждения</string>
+    <string name="dive_ready">Подключение</string>
+    <string name="dive_hearing">Слушаю</string>
+    <string name="dive_mic">Голос</string>
 </resources>

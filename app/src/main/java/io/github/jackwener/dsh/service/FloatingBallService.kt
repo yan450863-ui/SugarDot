@@ -633,7 +633,11 @@ class FloatingBallService : Service(), SavedStateRegistryOwner {
             }, {
                 ActivityStarts.start(this, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, current.target))
                 closeBar()
-            }, { control -> changeTask(current, control) }, { prompt -> capture(current, source, prompt) }, { send(current) })
+            }, { control -> changeTask(current, control) }, { prompt -> capture(current, source, prompt) }, { send(current) }) {
+                ActivityStarts.start(this, Intent(this, DiveVoiceActivity::class.java)
+                    .putExtra(io.github.jackwener.dsh.feature.quick.QuickActivity.EXTRA_SESSION, current.target))
+                closeBar()
+            }
         }
         editor.isFocusableInTouchMode = true
         editor.setOnKeyListener { _, key, event ->

@@ -48,10 +48,10 @@ import io.github.jackwener.dsh.feature.conversation.DraftImageThumbnail
 import io.github.jackwener.dsh.feature.conversation.modelLabel
 
 @Composable
-internal fun ScreenDraftActions(onAsk: (() -> Unit)? = null, onClick: (String?) -> Unit) {
+internal fun ScreenDraftActions(onLive: () -> Unit, onAsk: (() -> Unit)? = null, onClick: (String?) -> Unit) {
     val translate = stringResource(R.string.quick_draft_translate_image)
     val extract = stringResource(R.string.quick_draft_extract_text)
-    val layout = if (onAsk != null) Modifier.wrapContentWidth().widthIn(max = 242.dp).fillMaxWidth().padding(top = 3.dp)
+    val layout = if (onAsk != null) Modifier.wrapContentWidth().widthIn(max = 316.dp).fillMaxWidth().padding(top = 3.dp)
         else Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)
     Row(Modifier.fillMaxWidth().then(layout).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (onAsk != null) 8.dp else 6.dp)) {
         @Composable
@@ -65,6 +65,7 @@ internal fun ScreenDraftActions(onAsk: (() -> Unit)? = null, onClick: (String?) 
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        Action(R.string.dive_start, onLive)
         Action(R.string.quick_draft_translate) { onClick(translate) }
         if (onAsk != null) Action(R.string.float_ask, onAsk) else Action(R.string.quick_draft_extract) { onClick(extract) }
         Action(if (onAsk != null) R.string.screenshot else R.string.quick_draft_ask_screen) { onClick(null) }

@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dive_mark">Mark screen</string>
+    <string name="dive_start">Live</string>
+    <string name="dive_listen">Listening · Swipe up to end</string>
+    <string name="dive_running">SugarDive · Live voice</string>
+    <string name="dive_stop">End</string>
+    <string name="dive_unavailable">Speech recognition unavailable</string>
+    <string name="dive_access">Enable SugarDive and accessibility first</string>
+    <string name="dive_permission">Allow microphone access</string>
+    <string name="dive_waiting">Tap to review</string>
+    <string name="dive_ready">Connecting</string>
+    <string name="dive_hearing">Listening</string>
+    <string name="dive_mic">Voice</string>
 </resources>

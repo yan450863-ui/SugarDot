@@ -877,19 +877,18 @@ class ScreenTools @Inject constructor(
                     val p = point(call, d, args, current.frame)
                     bounds.set(p.x, p.y, p.x, p.y)
                 }
-                val m = metrics(d)
+                if (!SugarDive.samePage(current.frame, read(call, d).frame)) stale()
                 val guide = withContext(Dispatchers.Main.immediate) {
                     EngineCalls.ensureCallActive()
                     if (lock.isLocked || knowledge.turnToken(sid) !== token || service.controlOverlay !== overlay ||
-                        io.github.jackwener.dsh.feature.settings.KeychainWindow.active ||
-                        !SugarDive.samePage(current.frame, read(call, d).frame)) stale()
-                    DiveMark(service, sid, window, kind, bounds, m.widthPixels, m.heightPixels)
+                        io.github.jackwener.dsh.feature.settings.KeychainWindow.active) stale()
+                    DiveMark(service, sid, window, kind, bounds)
                         .also { if (!overlay.showMark(it)) stale() }
                 }
                 if (args.bool("follow") != true) return ToolResult.text("Guide shown. Nothing tapped.")
                 return try {
-                    if (guide.dismissed.await()) ToolResult.text("User clicked. Read screen: main again to check the result.")
-                    else ToolResult.text("Guide ended. Wait for the user's next instruction.")
+                    if (guide.dismissed.await()) ToolResult.text("User clicked. The screen may have changed.")
+                    else ToolResult.text("Guide dismissed without a confirmed click.")
                 } finally {
                     if (!guide.dismissed.isCompleted) withContext(NonCancellable + Dispatchers.Main.immediate) {
                         if (!guide.dismissed.isCompleted) overlay.clearMark(sid)
