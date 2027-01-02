@@ -338,7 +338,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 }
                             })
                         if (local) key(id, directory) {
-                            GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
+                            GitHistoryCard(vm.workspaceRepository, id, directory, live.running, conversation.gitStatus)
                         }
                         if (local) {
                             val provider = if (model.retiredRoute) null else model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)

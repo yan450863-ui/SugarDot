@@ -19,8 +19,11 @@ test('private repository development follows tool availability and recovers a pu
   for (const term of ['Manage repository access', 'commit_pr', 'already pushed', 'Never merge',
     'empty=true', 'action init', 'action tag', 'action release', 'Zero assets is valid']) assert.ok(text.includes(term))
   assert.doesNotMatch(guide('github_account').github, /action init|action tag|action release/)
+  assert.doesNotMatch(text, /git_status_update/)
+  assert.match(guide('linux_exec', 'git_status_update').github, /git_status_update.*unknown/)
   const skills = JSON.parse(readFileSync(new URL('../packages/prompts/data/software-skills.json', import.meta.url)))
   assert.match(skills['git-management'], /github_work init/)
+  assert.ok(['git-management', 'github-releases'].every(key => skills[key].includes('git_status_update')))
   assert.match(skills['github-releases'], /404.*action tag.*action release.*No attachment is required/)
 })
 test('the shared account takes precedence over shell authentication and release uploads', () => {

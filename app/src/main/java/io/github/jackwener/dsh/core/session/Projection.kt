@@ -381,6 +381,7 @@ data class Conversation(
     val cwd: String? = null,
     val canvas: Map<String, CanvasRegion> = emptyMap(),
     val contextEstimated: Boolean = false,
+    val gitStatus: GitStatus? = null,
 ) {
     val isEmpty get() = turns.isEmpty()
     val averageSpeed: Double? get() = turns.sumOf { it.timedMillis }.takeIf { it > 0 }?.let { ms ->
@@ -574,6 +575,7 @@ object Projector {
     fun conversation(events: List<LoggedEvent>, running: Boolean): Conversation {
         val turns = mutableListOf<TurnB>()
         val canvas = linkedMapOf<String, CanvasRegion>()
+        var gitStatus: GitStatus? = null
         val turnStarts = HashMap<Long, TurnB>()
         // Legacy receipts can carry only a call ID. Never attach one to an earlier visible tool.
         val hiddenCalls = mutableSetOf<String>()
@@ -721,6 +723,9 @@ object Projector {
                     val legacyRefusal = "The call to \"${call.name}\" did not run because approval was not granted."
                     val rejected = listOf("REJECT", "DENIED", "NOT_AUTHORIZED").any { code.contains(it, ignoreCase = true) } ||
                         (isError && listOfNotNull(err?.s("reason"), text).any { it.removePrefix("Error: ").startsWith(legacyRefusal) })
+                    if (!isError && !rejected && call.name == GitStatus.TOOL && call.args != null) {
+                        GitStatus.from(call.args, e.time)?.let { gitStatus = it }
+                    }
                     t.blocks[index] = call.copy(
                         state = when { rejected -> ToolState.Rejected; isError -> ToolState.Error; else -> ToolState.Done },
                         result = text,
@@ -733,7 +738,10 @@ object Projector {
                     if (t.number != null && d.i("turn") != null && d.i("turn") != t.number) return@let
                     t.outcome = TurnOutcome(d.s("reason") ?: "done", d.i("nudges") ?: 0, d.s("kind"))
                 }
-                "working-directory/change" -> cwd = d.s("cwd") ?: cwd
+                "working-directory/change" -> d.s("cwd")?.let {
+                    if (it != cwd) gitStatus = null
+                    cwd = it
+                }
                 "compaction/start" -> current(e.time, e.seq).blocks += Block.Compaction("m${d.s("compactionId") ?: e.seq}", true, 0, 0, "", false)
                 "compaction/summary" -> {
                     val key = "m${d.s("compactionId")}"
@@ -818,7 +826,7 @@ object Projector {
         }
         val settled = turns.map { it.build() }
         val total = settled.fold(Usage()) { sum, turn -> sum + turn.usage }
-        return Conversation(settled, context, total, cwd, canvas, estimated)
+        return Conversation(settled, context, total, cwd, canvas, estimated, gitStatus)
     }
 }
 

@@ -160,6 +160,7 @@ Creating Jian App modules:
       account: available.has('github_account'), work: available.has('github_work'), upload: available.has('github_release_upload'), cli: available.has('service_cli'),
       release: available.has('github_release'), download: available.has('browser_download'),
       status: available.has('jian_download_status'), linux: available.has('linux_exec'), browser: available.has('browser_open'),
+      panel: available.has('git_status_update'),
     }) } : {}),
     ...(shell || available.has('linux_exec') ? { build: dependencyPreflightSection(!shell ? 'linux_exec for required Debian tools' : available.has('linux_exec')
       ? 'the target environment (bash for Android, linux_exec only for required Debian tools)'

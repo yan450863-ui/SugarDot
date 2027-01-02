@@ -6,4 +6,20 @@
     <string name="html_split">Run in split view</string>
     <string name="html_full">Full screen</string>
     <string name="service_get_icon">Fetch icon</string>
+    <string name="git_panel_update">Update Git status</string>
+    <string name="git_panel_status">Status</string>
+    <string name="git_panel_history">History</string>
+    <string name="git_panel_refresh">Refresh Git history</string>
+    <string name="git_panel_no_history">No local history available</string>
+    <string name="git_panel_clean">Clean</string>
+    <string name="git_panel_modified">Modified</string>
+    <string name="git_panel_conflict">Conflicts</string>
+    <string name="git_panel_empty">No commits</string>
+    <string name="git_panel_unknown">Unknown</string>
+    <string name="git_panel_updated">AI update · %1$s</string>
+    <string name="git_panel_remote">Remote</string>
+    <string name="git_panel_branches">Branches</string>
+    <string name="git_panel_main">Main</string>
+    <string name="git_panel_side">Branch</string>
+    <string name="git_panel_current">Current</string>
 </resources>

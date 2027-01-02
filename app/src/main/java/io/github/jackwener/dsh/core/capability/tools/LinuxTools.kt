@@ -18,6 +18,7 @@ import io.github.jackwener.dsh.core.engine.LinuxToolsBusyException
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.session.APP_PROMPT_PREFIX
+import io.github.jackwener.dsh.core.session.GitStatus
 import io.github.jackwener.dsh.core.session.LoggedEvent
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.SessionStore
@@ -71,6 +72,21 @@ internal class LinuxTools(
     fun forget(session: String) = jobs.forget(session)
 
     override val tools = listOf(
+        // The successful tool event itself is the panel entry. No shell or filesystem access.
+        object : Tool(GitStatus.TOOL, ToolGroup.Files, Risk.read, false,
+            "Display a complete Git snapshot in this chat's right panel after inspecting or changing a repo. Use verified facts only, concise user-language text, no credentials. Does not execute Git.", {
+                string("repo", "owner/name or local project name", true)
+                string("state", "Local worktree. Use unknown if not inspected.", true, GitStatus.states)
+                string("main", "Verified default branch")
+                string("current", "Checked-out branch. When detached, omit current and put HEAD and short SHA in local.")
+                strings("branches", "Other observed branches. Qualify remote-only names.")
+                string("local", "Short local summary, e.g. staged, modified, untracked or conflicting counts")
+                string("remote", "Verified upstream, ahead/behind, tag or release")
+            }) {
+            override suspend fun invoke(args: JsonObject, call: CallContext) =
+                if (GitStatus.from(args, 0) != null) ToolResult.text("Git status displayed.")
+                else ToolResult.error("invalid_args", "Provide repo and a valid local state.")
+        },
         object : Tool("linux_exec", ToolGroup.Files, Risk.dangerous, false,
             "Run one non-interactive Debian Bash command (python3, git) in this chat's workspace. HOME is project-scoped. Never store credentials or run interactive login here. Prefer github_account, github_work, service_cli and github_release_upload when available. " +
                 "sugarapp is injected only when command starts with sugarapp. Pass cwd separately, without a cd or shell prefix. Never probe private directories or search for a sugarapp executable. Inspect existing projects with sugarapp inspect . and check tools with sugarapp doctor. Preserve existing sources, lockfiles and data. " +
