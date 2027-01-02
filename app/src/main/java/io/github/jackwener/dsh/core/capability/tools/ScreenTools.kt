@@ -35,6 +35,7 @@ import io.github.jackwener.dsh.core.capability.HostDisplay
 import io.github.jackwener.dsh.core.capability.AppKnowledge
 import io.github.jackwener.dsh.core.capability.CallContext
 import io.github.jackwener.dsh.core.capability.DiveWait
+import io.github.jackwener.dsh.core.capability.DiveMode
 import io.github.jackwener.dsh.core.capability.DiveRoute
 import io.github.jackwener.dsh.core.capability.LockState
 import io.github.jackwener.dsh.core.capability.NavigationSample
@@ -87,6 +88,9 @@ import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal fun ScreenSnapshot.changedSince(before: Frame) = packageName != null &&
+    (packageName != before.packageName || windowId != before.windowId || !SugarDive.sameElements(before.elements, elements))
 
 /**
  * Reading and operating a screen through the accessibility service (Shizuku `input` as fallback):
@@ -844,7 +848,7 @@ class ScreenTools @Inject constructor(
 
     override val tools = listOf(
         object : ScreenTool("screen_mark", Risk.read, true,
-            "Show a temporary, touch-through guide on the user's main screen. Never taps. Use screen: main.", {
+            "Live Dive only. Show a touch-through guide on the main screen. Never taps. Use screen: main.", {
                 string("kind", "Default circle", enum = listOf("circle", "arrow", "box", "point", "clear"))
                 string("node", "Current element or OCR id")
                 string("text", "Unique visible label")
@@ -854,8 +858,9 @@ class ScreenTools @Inject constructor(
             }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val sid = call.sessionId
-                if (!call.viaEngine || call.unattended || t.agent || sessions.get().notebookPrompt(sid) == null)
-                    return ToolResult.error("not_authorized", "Use screen: main in a local user conversation.")
+                val mode = DiveMode.current(sid)
+                if (mode == null || !call.viaEngine || call.unattended || t.agent || sessions.get().notebookPrompt(sid) == null)
+                    return ToolResult.error("not_authorized", "Screen marks require live Dive in this conversation and screen: main.")
                 val service = svc()
                 val overlay = service.controlOverlay ?: stale()
                 val kind = args.str("kind") ?: "circle"
@@ -880,7 +885,7 @@ class ScreenTools @Inject constructor(
                 if (!SugarDive.samePage(current.frame, read(call, d).frame)) stale()
                 val guide = withContext(Dispatchers.Main.immediate) {
                     EngineCalls.ensureCallActive()
-                    if (lock.isLocked || knowledge.turnToken(sid) !== token || service.controlOverlay !== overlay ||
+                    if (lock.isLocked || DiveMode.current(sid) !== mode || knowledge.turnToken(sid) !== token || service.controlOverlay !== overlay ||
                         io.github.jackwener.dsh.feature.settings.KeychainWindow.active) stale()
                     DiveMark(service, sid, window, kind, bounds)
                         .also { if (!overlay.showMark(it)) stale() }
@@ -1314,22 +1319,29 @@ class ScreenTools @Inject constructor(
                 string("text", "Visible text/description to wait for")
                 string("package", "Wait until this app is in front")
                 bool("gone", "Wait for the text to disappear instead")
+                bool("change", "Live Dive only. Wait for the main page to change since the last read, without a text or app filter.")
                 int("timeoutMs", "Default 10000, max 30000")
             }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val text = args.str("text")?.takeIf { it.isNotBlank() }
                 val pkg = args.str("package")?.takeIf { it.isNotBlank() }
-                if (text == null && pkg == null) throw InvalidArgsException("Give text and/or package")
+                val change = args.bool("change") == true
+                val mode = DiveMode.current(call.sessionId)
+                if (change && (mode == null || !call.viaEngine || call.unattended || t.agent))
+                    return ToolResult.error("not_authorized", "Page following requires live Dive on the main screen.")
+                if (!change && text == null && pkg == null) throw InvalidArgsException("Give text and/or package")
+                val before = if (change) view(call, t.displayId).shown ?: throw InvalidArgsException("Read the main screen first.") else null
                 val gone = args.bool("gone") == true
                 val timeout = (args.int("timeoutMs") ?: 10_000).coerceIn(500, 30_000).toLong()
                 fun matches(snap: ScreenSnapshot): Boolean {
+                    if (before != null) return snap.changedSince(before)
                     val hasText = text == null || snap.elements.any { e -> (e.text ?: "").contains(text, true) || (e.desc ?: "").contains(text, true) }
                     return (pkg == null || snap.packageName == pkg) && (if (gone && text != null)
                         !hasText && snap.packageName != null && snap.elements.any { !it.system } else hasText)
                 }
                 val service = svc()
-                fun lostScreen() = t.agent && (agent.current(call.sessionId) != t.displayId ||
-                    agent.userTookOver(call.sessionId))
+                fun lostScreen() = (change && (lock.isLocked || DiveMode.current(call.sessionId) !== mode)) ||
+                    (t.agent && (agent.current(call.sessionId) != t.displayId || agent.userTookOver(call.sessionId)))
                 val snap = DiveWait(service.diveSignals).until(timeout, 500, {
                     if (lostScreen() || DshAccessibilityService.instance !== service ||
                         io.github.jackwener.dsh.feature.settings.KeychainWindow.active) null

@@ -16,4 +16,11 @@
     <string name="dive_ready">正在连接</string>
     <string name="dive_hearing">正在听</string>
     <string name="dive_mic">语音</string>
+    <string name="dive_skill_trigger">仅在 Dive 中加载</string>
+    <string name="dive_skill_dialogue">Dive · 连续对话</string>
+    <string name="dive_skill_dialogue_body">结合前文理解追问和改口。</string>
+    <string name="dive_skill_guidance">Dive · 看屏指引</string>
+    <string name="dive_skill_guidance_body">根据当前页面标记目标，跟随页面变化逐步指引。</string>
+    <string name="dive_skill_control">Dive · 协同操作</string>
+    <string name="dive_skill_control_body">按要求操作，插话后先核对进度，需要时交还控制。</string>
 </resources>

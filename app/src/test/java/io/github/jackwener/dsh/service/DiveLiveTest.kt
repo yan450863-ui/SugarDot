@@ -8,7 +8,11 @@ import android.graphics.Rect
 import android.os.Looper
 import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.core.capability.DiveMode
+import io.github.jackwener.dsh.core.capability.Frame
 import io.github.jackwener.dsh.core.capability.LockState
+import io.github.jackwener.dsh.core.capability.UiElement
+import io.github.jackwener.dsh.core.capability.tools.changedSince
 import io.github.jackwener.dsh.core.engine.RpcJson
 import io.github.jackwener.dsh.core.session.AssistantReplyPreview
 import io.github.jackwener.dsh.core.session.LoggedEvent
@@ -16,6 +20,7 @@ import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.SteerMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
@@ -32,21 +37,68 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "mdpi")
 class DiveLiveTest {
+    @Test fun followUsesPageContentAndIgnoresStatusBarUpdates() {
+        val control = UiElement("Button", "设置", null, null, 64, 120)
+        val before = Frame(1, "app", listOf(control), listOf("e1"), 42)
+        fun page(vararg elements: UiElement) = ScreenSnapshot(0, "app", elements.toList(), emptyList(), 42)
+        assertFalse(page(control, control.copy(text = "12:01", system = true)).changedSince(before))
+        assertTrue(page(control.copy(text = "隐私")).changedSince(before))
+        assertTrue(page(control.copy(y = 400)).changedSince(before))
+    }
+
+    @Test fun speakingInterruptsOnlyPhoneWorkAndDoesNotReplayIt() {
+        val mode = DiveMode("here")
+        DiveMode.active.value = mode
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
+        val sent = mutableListOf<String>()
+        val voice = DiveUtterance(scope, mode::pause) { sent += it }
+        fun action(name: String) = Job().also { mode.track(name, it) }
+        try {
+            assertNull(DiveMode.current("elsewhere"))
+            val oldTap = action("screen_tap")
+            val reading = action("screen_read")
+            val file = action("file_write")
+            voice.begin()
+            assertTrue(oldTap.isCancelled)
+            assertTrue(reading.isActive && file.isActive)
+            voice.finish("等一下，")
+            val clock = shadowOf(Looper.getMainLooper())
+            clock.idleFor(Duration.ofMillis(750))
+            assertTrue(sent.isEmpty())
+            voice.finish("我说的是上一张")
+            clock.idleFor(Duration.ofMillis(500))
+            assertEquals(listOf("等一下，我说的是上一张"), sent)
+            assertTrue(action("app_launch").isCancelled)
+            mode.resume()
+            val newTap = action("screen_tap")
+            val wait = action("screen_wait")
+            mode.leave()
+            assertNull(DiveMode.current("here"))
+            assertTrue(wait.isCancelled && oldTap.isCancelled && newTap.isActive)
+            newTap.complete()
+        } finally {
+            mode.leave()
+            scope.cancel()
+        }
+    }
+
     @Test fun aNewQuestionWaitsForItsOwnReplyEvenWhenRepeated() {
         fun event(seq: Long, type: String, data: String) =
             LoggedEvent(seq, type, seq, RpcJson.parseToJsonElement(data).jsonObject)
         fun question(seq: Long) = event(seq, "user/message",
-            """{"source":{"kind":"user"},"content":[{"type":"text","text":"[SugarDive · 主屏] 然后呢"}]}""")
+            """{"source":{"kind":"user"},"content":[{"type":"text","text":"然后呢"}]}""")
         val old = AssistantReplyPreview("old", 1, 1, "先点我")
         val before = SessionLive("s", events = listOf(event(0, "turn/start", """{"turn":1}"""), question(1)),
             running = true, assistantPreview = old)
         val reply = DiveReply(before, "然后呢")
         assertNull(reply.answer(before))
+        assertTrue(reply.pending)
         val logged = before.copy(events = before.events + question(2))
         assertNull(reply.answer(logged))
         val fresh = logged.copy(assistantPreview = AssistantReplyPreview("new", 1, 2, "再点"))
         assertNull(reply.answer(fresh.withSteer(SteerMessage("pending", reply.input))))
         assertEquals("再点", reply.answer(fresh))
+        assertFalse(reply.pending)
         val final = fresh.copy(running = false, assistantPreview = null, events = fresh.events + listOf(
             event(3, "assistant/message", """{"message":{"content":[{"type":"text","text":"再点设置"}]}}"""),
             event(4, "turn/end", """{"turn":1,"reason":{"kind":"completed"}}""")))

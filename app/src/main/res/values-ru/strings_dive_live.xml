@@ -15,4 +15,11 @@
     <string name="dive_ready">Подключение</string>
     <string name="dive_hearing">Слушаю</string>
     <string name="dive_mic">Голос</string>
+    <string name="dive_skill_trigger">Только в Dive</string>
+    <string name="dive_skill_dialogue">Dive · Диалог</string>
+    <string name="dive_skill_dialogue_body">Учитывать контекст вопросов и поправок.</string>
+    <string name="dive_skill_guidance">Dive · Подсказки</string>
+    <string name="dive_skill_guidance_body">Выделять следующий шаг с учётом изменений на экране.</string>
+    <string name="dive_skill_control">Dive · Управление</string>
+    <string name="dive_skill_control_body">Действовать по просьбе, проверять результат после паузы и при необходимости возвращать управление.</string>
 </resources>

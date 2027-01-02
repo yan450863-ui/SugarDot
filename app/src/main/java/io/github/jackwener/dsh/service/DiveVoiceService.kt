@@ -9,13 +9,13 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.widget.Toast
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.core.app.NotificationCompat
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.CapabilityHub
+import io.github.jackwener.dsh.core.capability.DiveMode
 import io.github.jackwener.dsh.core.capability.LockState
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.model.ToolGroup
@@ -58,7 +58,11 @@ class DiveVoiceService : Service(), RecognitionListener {
     private var retriedBusy = false
     private lateinit var state: StateFlow<SessionLive>
     private var reply: DiveReply? = null
-    private val utterance = DiveUtterance(scope, ::sendVoice)
+    private var mode: DiveMode? = null
+    private val utterance = DiveUtterance(scope, onStart = {
+        mode?.pause()
+        overlay?.clearMark(session)
+    }, send = ::sendVoice)
     private var message = ""
     internal var session = ""
         private set
@@ -108,12 +112,14 @@ class DiveVoiceService : Service(), RecognitionListener {
             speech = runCatching { SpeechRecognizer.createSpeechRecognizer(this@DiveVoiceService) }
                 .getOrNull() ?: return@launch fail(R.string.dive_unavailable)
             speech?.setRecognitionListener(this@DiveVoiceService)
-            activeSession = id
+            mode = DiveMode(id).also { DiveMode.active.value = it }
             listen()
             state.collect { live ->
                 val current = reply ?: return@collect
                 if (ending) return@collect
-                val text = if (live.hasPendingRequest) getString(R.string.dive_waiting) else current.answer(live)
+                val answer = current.answer(live)
+                if (!current.pending && !utterance.active) mode?.resume()
+                val text = if (live.hasPendingRequest) getString(R.string.dive_waiting) else answer
                 if (!text.isNullOrBlank()) {
                     message = text.take(100).replace('\n', ' ')
                     overlay?.updateVoice(this@DiveVoiceService)
@@ -158,6 +164,7 @@ class DiveVoiceService : Service(), RecognitionListener {
         if (ending || lock.isLocked) return end()
         retriedBusy = false
         utterance.finish(recognized(results))
+        if (!utterance.active && reply?.pending != true) mode?.resume()
         overlay?.updateVoice(this)
         listen()
     }
@@ -171,7 +178,7 @@ class DiveVoiceService : Service(), RecognitionListener {
         scope.launch {
             val sent = try {
                 sendLock.withLock {
-                    !ending && store.send(session, current.input, now = true)
+                    !ending && store.send(session, current.input, now = true, fromDive = true)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -179,6 +186,8 @@ class DiveVoiceService : Service(), RecognitionListener {
                 false
             }
             if (!sent && !ending && reply === current) {
+                current.pending = false
+                if (!utterance.active) mode?.resume()
                 message = getString(R.string.float_error)
                 overlay?.updateVoice(this@DiveVoiceService)
             }
@@ -188,6 +197,7 @@ class DiveVoiceService : Service(), RecognitionListener {
     override fun onError(error: Int) {
         if (ending) return
         utterance.finish("")
+        if (!utterance.active && reply?.pending != true) mode?.resume()
         overlay?.updateVoice(this)
         val pause = when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 250L
@@ -218,7 +228,8 @@ class DiveVoiceService : Service(), RecognitionListener {
     internal fun end(stopCurrent: Boolean = reply != null) {
         if (ending) return
         ending = true
-        activeSession = null
+        mode?.leave()
+        mode = null
         speech?.destroy()
         speech = null
         overlay?.clearMark(session)
@@ -243,8 +254,8 @@ class DiveVoiceService : Service(), RecognitionListener {
 
     companion object {
         private const val STOP = "dive.stop"
-        internal var activeSession by mutableStateOf<String?>(null)
-            private set
+        internal val activeSession: String?
+            @Composable get() = DiveMode.active.collectAsState().value?.session
 
         internal fun enter(context: Context, id: String) {
             context.startActivity(Intent(context, DiveVoiceActivity::class.java).putExtra(QuickActivity.EXTRA_SESSION, id))
@@ -257,8 +268,8 @@ class DiveVoiceService : Service(), RecognitionListener {
 }
 
 // A mid-turn message is logged at the next model step. Until then the stream belongs to the previous question.
-internal class DiveReply(before: SessionLive, text: String) {
-    val input = "[SugarDive · 主屏] $text"
+internal class DiveReply(before: SessionLive, val input: String) {
+    var pending = true
     private val after = before.events.lastOrNull { it.seq >= 0 }?.seq ?: -1L
     private val previousAttempt = before.assistantPreview?.attemptId
 
@@ -267,19 +278,26 @@ internal class DiveReply(before: SessionLive, text: String) {
         val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" }
             ?: return null
         if (user.seq <= after || textOf(user.data["content"]) != input) return null
+        pending = false
         if (live.running) return live.assistantPreview?.takeUnless { it.attemptId == previousAttempt }?.text
         return AgentStatus.lastTurn(live.events, false)?.let { finalReplyBlocks(it).lastOrNull()?.text }
     }
 }
 
 // Android can split one sentence at a short pause. Listen again while the last result settles.
-internal class DiveUtterance(private val scope: CoroutineScope, private val send: (String) -> Unit) {
+internal class DiveUtterance(
+    private val scope: CoroutineScope, private val onStart: () -> Unit = {}, private val send: (String) -> Unit,
+) {
     private var confirmed = ""
     private var delivery: Job? = null
+    var active = false
+        private set
     var preview = ""
         private set
 
     fun begin() {
+        if (!active) onStart()
+        active = true
         delivery?.cancel()
     }
 
@@ -295,17 +313,21 @@ internal class DiveUtterance(private val scope: CoroutineScope, private val send
 
     fun finish(text: String) {
         if (text.isBlank()) {
-            if (delivery?.isActive != true) confirmed = ""
+            if (delivery?.isActive != true) {
+                confirmed = ""
+                active = false
+            }
             preview = confirmed
             return
         }
         partial(text)
         confirmed = preview
         delivery = scope.launch {
-            delay(500)
+            delay(if (confirmed.last() in "，、,：:…") 1000L else 500L)
             val sentence = confirmed
             confirmed = ""
             preview = ""
+            active = false
             send(sentence)
         }
     }

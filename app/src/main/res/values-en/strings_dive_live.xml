@@ -15,4 +15,11 @@
     <string name="dive_ready">Connecting</string>
     <string name="dive_hearing">Listening</string>
     <string name="dive_mic">Voice</string>
+    <string name="dive_skill_trigger">Only in Dive</string>
+    <string name="dive_skill_dialogue">Dive · Conversation</string>
+    <string name="dive_skill_dialogue_body">Follow questions and corrections in context.</string>
+    <string name="dive_skill_guidance">Dive · Screen guidance</string>
+    <string name="dive_skill_guidance_body">Mark the next step and follow changes on screen.</string>
+    <string name="dive_skill_control">Dive · Shared control</string>
+    <string name="dive_skill_control_body">Act on request, check progress after interruptions and hand back control when needed.</string>
 </resources>

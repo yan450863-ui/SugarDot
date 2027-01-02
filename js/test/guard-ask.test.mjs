@@ -311,6 +311,42 @@ test('GitHub public feedback follows full, ask and read-only without duplicate a
   assert.equal(requests.length, 4, 'one review per distinct public post, even in Full')
 })
 
+test('Dive follows only the active root conversation, enabled skills and scoped phone tools', () => {
+  let render
+  const sp = { variable() {}, section() {}, context(item) {
+    if (item.name === 'android:dive') render = item.text
+  } }
+  const loaded = []
+  const tools = ['screen_read', 'screen_tap', 'screen_mark', 'screen_wait', 'hand_to_user']
+  const phone = {
+    tools: () => tools.map(name => ({ name, group: 'screen' })),
+    notify: (method, data) => { if (method === 'dive/loaded') loaded.push(data.skill) },
+  }
+  const { ctx, listeners } = fakeContext({ systemPrompt: sp, androidBridge: phone })
+  ctx.tools.register = () => {}
+  ctx.tools.get = name => tools.includes(name) ? { name } : undefined
+  ctx.inject = (names, cb) => { if (names.includes('systemPrompt')) cb(ctx) }
+  apply(ctx)
+  const read = (id, header = {}) => render({ agent: { session: { id, header } } })
+  const preset = listeners.get('sdk-extensions/resolve')[0]('android/session/permission')
+  assert.equal(read('a'), '')
+  phone.dive = { sessionId: 'a', skills: ['dive-dialogue', 'dive-guidance', 'dive-control'] }
+  assert.equal(read('b'), '')
+  assert.equal(read('a', { parentSession: 'other' }), '')
+  preset({ sessionId: 'a', preset: 'read-only' })
+  assert.match(read('a'), /Interpret follow-ups.*\n.*screen_mark.*change: true/)
+  assert.doesNotMatch(read('a'), /hand_to_user/)
+  preset({ sessionId: 'a', preset: 'workspace-write' })
+  assert.match(read('a'), /hand_to_user/)
+  assert.deepEqual(loaded, phone.dive.skills)
+  tools.splice(2)
+  assert.doesNotMatch(read('a'), /screen_mark|screen_wait|hand_to_user/)
+  phone.dive = { sessionId: 'a', skills: ['dive-dialogue'] }
+  assert.doesNotMatch(read('a'), /screen_read|Act only on request/)
+  phone.dive = {}
+  assert.equal(read('a'), '')
+})
+
 test('profile budget, scope changes, disable and isolation', () => {
   let render, theme
   const sp = { variable() {}, section() {}, context(item) {

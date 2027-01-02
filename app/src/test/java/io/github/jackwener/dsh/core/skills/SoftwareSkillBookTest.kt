@@ -22,6 +22,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class SoftwareSkillBookTest {
+    @Test fun diveUsesTheBookSwitchesAndRecordsOnlyLoadedSkills() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val book = SoftwareSkillBook(context)
+        book.setEnabled("dive-control", false)
+        assertEquals(setOf("dive-dialogue", "dive-guidance"), SoftwareSkillBook(context).diveSkills())
+        book.recordDive("a", "dive-control")
+        book.recordDive("a", "dive-dialogue")
+        assertEquals(listOf("dive-dialogue"), book.recent.value.map { it.id })
+        book.setGuidanceEnabled(false)
+        assertTrue(book.diveSkills().isEmpty())
+    }
+
     @Test fun diveStartsWithAPreviewFreshObservationOrMethodLookup() {
         assertNull(softwareSkillFor("app_launch", null))
         assertEquals(SUGARDIVE_SKILL, softwareSkillFor("app_launch", null, launchPreview = true)?.id)
