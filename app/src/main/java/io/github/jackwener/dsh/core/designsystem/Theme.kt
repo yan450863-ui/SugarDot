@@ -163,7 +163,7 @@ object Dsh {
 
 @Composable
 internal fun SettingsTheme(content: @Composable () -> Unit) {
-    val colors = if (Dsh.colors.isDark) Dsh.colors else LocalSkin.current.palette(SettingsDsh)
+    val colors = LocalSkin.current.settingsPalette(Dsh.colors)
     CompositionLocalProvider(LocalDshColors provides colors, LocalSugarSettings provides true) {
         MaterialTheme(colorScheme = schemeOf(colors), content = content)
     }

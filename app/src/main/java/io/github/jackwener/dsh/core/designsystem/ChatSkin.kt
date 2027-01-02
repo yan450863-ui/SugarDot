@@ -74,10 +74,10 @@ internal fun Modifier.processIndent(timeline: Boolean, grouped: Boolean, ink: Co
     }.padding(start = if (timeline && grouped) 34.dp else 22.dp)
 }
 
-private fun Color.readableOn(fill: Color): Color {
+internal fun Color.readableOn(fill: Color, minimum: Float = 4.5f): Color {
     val a = luminance() + .05f
     val b = fill.luminance() + .05f
-    return if (maxOf(a, b) / minOf(a, b) >= 4.5f) this else fill.contrastInk()
+    return if (maxOf(a, b) / minOf(a, b) >= minimum) this else fill.contrastInk()
 }
 
 internal fun Skin.userFill() = if (showUserBox) bubble.skinColor().copy(alpha = userAlpha / 100f) else Color.Transparent

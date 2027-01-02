@@ -145,6 +145,24 @@ class ThemeV3Test {
         assertNull(offer(first, turn(3, """{"inputFill":"#xyz"}"""), library = fonts))
     }
 
+    @Test fun settingsAndIconsFollowOneOffer() {
+        val image = buildJsonObject { put("type", "image"); put("data", "YWJj") }
+        val first = turn(1, """{"name":"Pine","settingsFill":"#123128","cardFill":"#EFF9F0","iconTint":"#22594B","iconStyle":"outline","icons":{"model":1,"send":"pine.svg"}}""", image)
+        val draft = offer(first)!!
+        assertTrue(draft.settingsFirst)
+        assertEquals(image, draft.iconSources["model"])
+        assertEquals(listOf("pine.svg"), draft.files)
+        assertEquals("#123128".skinColor(), draft.skin.settingsPalette(SettingsDsh).bgBase)
+        val next = offer(first, turn(2, """{"icons":{"send":null},"corner":12}"""))!!
+        assertEquals(mapOf("model" to image), next.iconSources)
+        assertEquals("outline", next.skin.iconStyle)
+        assertEquals(draft.skin.composerRadius, next.skin.composerRadius)
+        assertEquals(JsonPrimitive("#EFF9F0"), next.skin.promptStyle()["cardFill"])
+        assertTrue(offer(first, turn(3, """{"name":"Default","fresh":true}"""))!!.iconSources.isEmpty())
+        assertNull(offer(first, turn(4, """{"icons":{"send":1}}""")))
+        assertNull(offer(first, turn(4, """{"icons":{"stop":1}}""", image)))
+    }
+
     @Test fun imageOriginFollowsOnlyThisDesign() {
         val image = buildJsonObject { put("type", "image"); put("data", "YWJj") }
         val first = turn(1, """{"name":"Photo","wall":"photo"}""", image)
@@ -212,8 +230,11 @@ class ThemeV3RenderTest {
         val initial = app.skinBooks().first()!!
         val skin = Skin(id = "private-photo", wall = "photo", name = "Private", size = 19)
         val image = Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888)
-        assertTrue(app.saveSkin(skin, initial.personal[skin.id], image))
+        assertTrue(app.saveSkin(skin.copy(draftIcons = mapOf("add" to image)), initial.personal[skin.id], image))
         val restored = app.skinBooks().first()!!.current
+        val icon = app.iconFile(restored.iconImages.getValue("add"))
+        assertTrue(icon.isFile && restored.draftIcons.isEmpty())
+        assertFalse("iconImages" in restored.promptStyle())
         val file = File(app.filesDir, "theme-v3/" + restored.photo + ".jpg")
         val bytes = file.readBytes()
         assertEquals(32, BitmapFactory.decodeByteArray(bytes, 0, bytes.size).width)
@@ -225,11 +246,14 @@ class ThemeV3RenderTest {
         assertTrue(app.saveSkin(inherited, null))
         val copy = app.skinBooks().first()!!.current
         assertNotEquals(restored.photo, copy.photo)
+        val copiedIcon = app.iconFile(copy.iconImages.getValue("add"))
+        assertNotEquals(icon, copiedIcon)
         assertTrue(File(app.filesDir, "theme-v3/" + copy.photo + ".jpg").readBytes().contentEquals(bytes))
         app.changeSkin { toggled }
         assertTrue(runCatching { app.changeSkin { check(it.current == restored); restored } }.isFailure)
         assertEquals(toggled, app.skinBooks().first()!!.current)
-        assertTrue(app.saveSkin(toggled.copy(wall = "plain"), toggled))
+        assertTrue(app.saveSkin(toggled.copy(wall = "plain", iconImages = emptyMap()), toggled))
+        assertTrue(copiedIcon.isFile && !icon.exists())
         assertFalse(file.exists())
         app.changeSkin { initial.current }
     }
@@ -304,10 +328,15 @@ class ThemeV3RenderTest {
     }
 
     private fun realEditorAndReplyCard(activity: ComponentActivity, face: String) {
-        for (tag in listOf("editor", "home", "night", "card", "reading", "custom", "fonts", "mix")) {
+        val layers = activity.resources.openRawResource(io.github.jackwener.dsh.R.drawable.ext_layers).use { it.readBytes() }
+        val attachment = buildJsonObject {
+            put("type", "image")
+            put("data", android.util.Base64.encodeToString(layers, android.util.Base64.NO_WRAP))
+        }
+        for (tag in listOf("editor", "home", "night", "card", "reading", "custom", "fonts", "mix", "settings", "icons")) {
             val view = ComposeView(activity)
             activity.setContentView(view)
-            val editing = tag in listOf("editor", "home", "night", "fonts", "mix")
+            val editing = tag in listOf("editor", "home", "night", "fonts", "mix", "icons")
             val book = ThemeLibrary(active = if (editing && tag != "night") "meadow" else "night", fonts = mapOf(face to "Arvo"))
             view.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(2f)) {
@@ -325,10 +354,14 @@ class ThemeV3RenderTest {
                                     face = face, base = "#BDE8DA", gradientEnd = "#F8E8BD", opacity = 100,
                                     bubble = "#15584D", accent = "#15584D", input = "floating",
                                     headerFill = "#16433F", inputFill = "#FFF7E1", controlRadius = 12)
+                                else if (tag == "settings") Skin(id = "chat-4", name = "松影", mode = ThemeMode.Light,
+                                    settingsFill = "#14382D", cardFill = "#F0F8EE", iconStyle = "outline",
+                                    corner = 14, iconTint = "#266B53", accent = "#256149")
                                 else book.current.copy(id = "chat-1", name = "星海")
                                 CompositionLocalProvider(LocalSkin provides theme,
                                     LocalDshColors provides theme.palette(if (theme.mode == ThemeMode.Light) SugarDsh else NightSugar)) {
-                                    ThemeReplyCard(ThemeOffer(theme, null), null)
+                                    val icons = if (tag == "settings") mapOf("model" to attachment) else emptyMap()
+                                    ThemeReplyCard(ThemeOffer(theme, null, iconSources = icons, settingsFirst = tag == "settings"), null)
                                 }
                             }
                         }
@@ -342,6 +375,8 @@ class ThemeV3RenderTest {
                 "home" -> listOf("首页", "放大预览", "收起预览")
                 "fonts" -> listOf("文字", "Arvo", "系统", "Arvo")
                 "mix" -> listOf("主题色", "输入栏", "RGB")
+                "settings" -> listOf("对话", "首页", "设置")
+                "icons" -> listOf("设置与图标", "图标", "单色线框")
                 else -> emptyList()
             }
             var clicked = 0
@@ -366,7 +401,18 @@ class ThemeV3RenderTest {
                         continue
                     }
                     if (attempt < 10) continue
-                    if (tag == "home") {
+                    if (tag == "settings" || tag == "icons") {
+                        assertTrue(find("设置")!!.config[SemanticsProperties.Selected])
+                        assertTrue(find("设置")!!.boundsInRoot.right <= find("放大预览")!!.boundsInRoot.left)
+                        if (tag == "icons") assertTrue(find("单色线框")!!.config[SemanticsProperties.Selected])
+                        else {
+                            if (find("试用")?.config?.contains(SemanticsProperties.Disabled) != false) continue
+                            val lastRow = nodes.single { node ->
+                                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "主题" } == true
+                            }
+                            assertTrue(lastRow.boundsInRoot.bottom <= find("松影")!!.boundsInRoot.top)
+                        }
+                    } else if (tag == "home") {
                         val home = find("首页")!!
                         assertTrue(home.config[SemanticsProperties.Selected])
                         assertTrue(home.boundsInRoot.right <= find("放大预览")!!.boundsInRoot.left)
@@ -390,7 +436,12 @@ class ThemeV3RenderTest {
                 fun textured(y: Int, left: Int, right: Int) = (left..right).map { shot.getPixel(it, y) }.distinct().size > 15
                 // Check unobscured wallpaper beside the greeting and all four photo thumbnails.
                 val loaded = when (tag) {
-                    "home", "fonts", "mix" -> true
+                    "home", "fonts", "mix", "icons" -> true
+                    "settings" -> (205..255 step 3).any { textured(it, 102, 148) } &&
+                        listOf("#14382D", "#F0F8EE", "#266B53").all { hex ->
+                        val wanted = hex.skinColor().toArgb()
+                        (40..540 step 2).any { y -> (75..700 step 2).any { shot.getPixel(it, y) == wanted } }
+                    }
                     "editor", "night" -> (220..330 step 12).any { textured(it, 75, 260) } &&
                         (650..780 step 12).any { y -> listOf(183, 315, 447, 579).all { textured(y, it, it + 86) } }
                     "card" -> (124..200 step 12).any { textured(it, 55, 260) }
@@ -408,7 +459,7 @@ class ThemeV3RenderTest {
                 Thread.sleep(30)
             }
             assertTrue(view.height in 360..1680)
-            if (tag == "card") assertTrue(view.height < 850)
+            if (tag == "card") assertTrue("Card height ${view.height}", view.height < 850)
             val bitmap = requireNotNull(captured) { "Image not ready: $tag" }
             val folder = File("build/theme-v3").apply { mkdirs() }
             File(folder, "$tag.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

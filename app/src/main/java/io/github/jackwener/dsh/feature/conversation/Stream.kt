@@ -476,8 +476,10 @@ internal fun ChatStream(
                             if (offer == null) Text(stringResource(R.string.skin_invalid), color = Dsh.colors.labelSecondary)
                             else androidx.compose.runtime.key(session, offer.skin.id) {
                                 val workspace = artifacts?.takeIf { files ->
-                                    offer.file != null && files.sessionId == session && isWorkspaceImagePath(offer.file) &&
-                                        conv.turns.takeWhile { it.key != turn.key }.plus(turn).any { offer.file in files.changedFiles(it.endTime) }
+                                    offer.files.isNotEmpty() && files.sessionId == session && offer.files.all { path ->
+                                        isWorkspaceImagePath(path) && conv.turns.takeWhile { it.key != turn.key }
+                                            .plus(turn).any { path in files.changedFiles(it.endTime) }
+                                    }
                                 }
                                 ThemeReplyCard(offer, book?.personal?.get(offer.skin.id), workspace)
                             }

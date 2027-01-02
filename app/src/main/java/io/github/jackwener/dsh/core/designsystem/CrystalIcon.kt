@@ -17,7 +17,7 @@ internal enum class CrystalGlyph(val accent: Color) {
 
 // The parent supplies the accessible name. Cache the artwork at its rendered size.
 @Composable
-internal fun CrystalIcon(glyph: CrystalGlyph, modifier: Modifier) {
+internal fun CrystalIcon(glyph: CrystalGlyph, modifier: Modifier, tint: Color = Color.Unspecified) {
     val dark = Dsh.colors.isDark
     Spacer(modifier.drawWithCache {
         val unit = size.minDimension / 24f
@@ -54,8 +54,9 @@ internal fun CrystalIcon(glyph: CrystalGlyph, modifier: Modifier) {
         val stroke = Stroke(2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         onDrawBehind {
             scale(unit, pivot = Offset.Zero) {
-                for ((shape, color) in parts) drawPath(shape, color)
-                if (check != null) drawPath(check, Color.White, style = stroke)
+                for ((shape, color) in parts) drawPath(shape, if (tint == Color.Unspecified) color
+                    else lerp(tint, tint.contrastInk(), color.luminance() * .48f))
+                if (check != null) drawPath(check, if (tint == Color.Unspecified) Color.White else tint.contrastInk(), style = stroke)
             }
         }
     })

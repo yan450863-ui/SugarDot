@@ -46,15 +46,18 @@ internal fun decodePreview(source: ImageDecoder.Source, edge: Int): Bitmap = Ima
     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
 }
 
-internal fun workspacePreviewBitmap(artifacts: WorkspaceArtifacts, path: String): Bitmap {
+internal fun workspacePreviewBitmap(artifacts: WorkspaceArtifacts, path: String, edge: Int = 2048): Bitmap {
     val file = WorkspaceFiles.resolve(artifacts.root, path)
     require(file.isFile && file.canRead() && file.length() in 1..(24L * 1024 * 1024))
     if (path.endsWith(".svg", true)) {
         val source = WorkspaceFiles.readText(artifacts.root, path)
         require(source.exists && !source.truncated)
-        return renderSvgPreview(source.text)
+        val bitmap = renderSvgPreview(source.text)
+        val scale = edge.toFloat() / maxOf(bitmap.width, bitmap.height)
+        return if (scale >= 1f) bitmap else Bitmap.createScaledBitmap(bitmap,
+            (bitmap.width * scale).roundToInt().coerceAtLeast(1), (bitmap.height * scale).roundToInt().coerceAtLeast(1), true)
     }
-    return decodePreview(ImageDecoder.createSource(file), 2048)
+    return decodePreview(ImageDecoder.createSource(file), edge)
 }
 
 private class PhotoState {

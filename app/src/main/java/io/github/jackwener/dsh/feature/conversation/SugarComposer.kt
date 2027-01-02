@@ -321,12 +321,12 @@ internal fun ComposerPlusButton(enabled: Boolean = true, onClick: () -> Unit) {
         onClick()
         if (motion) scope.launch { scale.buttonPulse(.82f) }
     }, contentAlignment = Alignment.Center) {
-        DIcon(R.drawable.dsw_plus_outline, modifier = Modifier.graphicsLayer {
+        SkinIcon("add", R.drawable.dsw_plus_outline, modifier = Modifier.graphicsLayer {
             scaleX = scale.value
             scaleY = scaleX
             rotationZ = (1f - scaleX) * 80f
         }, size = 22.dp, tint = if (enabled) Dsh.colors.labelPrimary else Dsh.colors.labelTertiary,
-            contentDescription = stringResource(R.string.plus_hint))
+            description = stringResource(R.string.plus_hint), enabled = enabled, surface = LocalSkin.current.composerColor(Dsh.colors))
     }
 }
 
@@ -890,11 +890,14 @@ internal fun ComposerSendAction(
             contentAlignment = Alignment.Center) {
             if (pending) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
                 Spinner(20.dp, colors.info)
-            } else DIcon(sendIcon, modifier = Modifier.graphicsLayer {
+            } else if (stop || editingMessage) {
+                DIcon(sendIcon, size = 21.dp, tint = if (enabled) colors.labelOnPrimary else colors.labelTertiary,
+                    contentDescription = stringResource(sendLabel))
+            } else SkinIcon("send", sendIcon, modifier = Modifier.graphicsLayer {
                 scaleX = if (ready) readyScale.value else 1f
                 scaleY = scaleX
             }, size = 21.dp, tint = if (enabled) colors.labelOnPrimary else colors.labelTertiary,
-                contentDescription = stringResource(sendLabel))
+                description = stringResource(sendLabel), enabled = enabled, surface = targetFill)
         }
     }
 }

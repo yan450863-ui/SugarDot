@@ -58,7 +58,9 @@ private val walls = listOf(R.string.skin_gradient, R.string.skin_plain, R.string
 private val layouts = listOf(R.string.skin_chat, R.string.skin_reading, R.string.skin_reverse)
 private val bubbles = listOf(R.string.skin_none, R.string.skin_single, R.string.skin_other, R.string.skin_boxed)
 private val sections = listOf(R.string.skin_wall, R.string.skin_accent, R.string.skin_layout,
-    R.string.skin_bubble, R.string.skin_corner, R.string.skin_text)
+    R.string.skin_bubble, R.string.skin_corner, R.string.skin_text, R.string.skin_settings)
+private val iconLabels = listOf(R.string.set_model, R.string.set_usage, R.string.set_extensions, R.string.overview_access,
+    R.string.skin_title, R.string.skin_icon_add, R.string.skin_icon_send)
 
 @Composable
 private fun Skin.label() = name.ifEmpty { stringResource(if (id == "glow") R.string.skin_glow else walls[themeWalls.indexOf(wall)]) }
@@ -86,6 +88,7 @@ internal fun ThemeEditor(close: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {}, onApplied: () -> Unit = close) {
     val context = LocalContext.current
@@ -104,10 +107,14 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
     var panel by remember { mutableIntStateOf(0) }
     var reply by remember(panel) { mutableStateOf(false) }
     var colorPart by remember(panel, skin.wall) { mutableIntStateOf(0) }
+    var iconIndex by remember { mutableIntStateOf(0) }
+    val iconSlot = iconSlots[iconIndex]
+    val iconPanel = panel == R.string.skin_settings && colorPart == 2
     val boxes = (if (skin.userBox) 1 else 0) + (if (skin.boxed) 2 else 0)
     val color = when (panel) {
         R.string.skin_wall -> when { skin.imageWall -> skin.wallFill; colorPart == 1 -> skin.gradientEnd; else -> skin.base }
         R.string.skin_accent -> when (colorPart) { 1 -> skin.headerFill; 2 -> skin.inputFill; else -> skin.accent }
+        R.string.skin_settings -> when (colorPart) { 1 -> skin.cardFill; 2 -> skin.iconTint; else -> skin.settingsFill }
         R.string.skin_bubble -> if (reply) skin.replyFill else skin.bubble
         R.string.skin_text -> if (reply) skin.replyInk else skin.userInk
         else -> null
@@ -161,10 +168,11 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             busy = true
             val bitmap = withContext(Dispatchers.IO) { runCatching {
                 require(uri.scheme == "content")
-                decodePreview(ImageDecoder.createSource(context.contentResolver, uri), 1800)
+                decodePreview(ImageDecoder.createSource(context.contentResolver, uri), if (iconPanel) 144 else 1800)
             }.getOrNull() }
             busy = false
             if (bitmap == null) feedback.show(context.getString(R.string.skin_failed), error = true)
+            else if (iconPanel) modify(skin.copy(draftIcons = skin.draftIcons + (iconSlot to bitmap)))
             else {
                 change(Edit(skin.copy(wall = "photo", photo = "", boxed = true), bitmap))
             }
@@ -195,7 +203,8 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Column(Modifier.weight(1f).verticalScroll(if (panel == 0) listScroll else panelScroll).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SkinPreview(skin, draft.image, Modifier.fillMaxWidth().heightIn(min = 235.dp), editor = true)
+                SkinPreview(skin, draft.image, Modifier.fillMaxWidth().heightIn(min = 235.dp), editor = true,
+                    settingsFirst = panel == R.string.skin_settings && !(iconPanel && iconSlot in listOf("add", "send")))
                 if (panel == 0) {
                     ThemeStrip(themePresets.keys.map(book::get), skin.id) { change(Edit(it)) }
                     if (book.personal.isNotEmpty()) {
@@ -214,7 +223,8 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                                 R.string.skin_accent -> skin.accent
                                 R.string.skin_layout -> stringResource(layouts[chatLayouts.indexOf(skin.layout)])
                                 R.string.skin_bubble -> stringResource(bubbles[if (skin.reading) 0 else boxes])
-                                R.string.skin_corner -> skin.corner.toString()
+                                R.string.skin_corner -> skin.composerRadius.toString()
+                                R.string.skin_settings -> stringResource(if (skin.iconStyle == "original") R.string.skin_original else R.string.skin_outline)
                                 else -> latest.fonts[skin.face] ?: "${skin.size} · ${skin.leading}%"
                             }
                             SettingsRow(stringResource(item), value, onClick = { panel = item }, divider = index > 0) {
@@ -296,10 +306,40 @@ internal fun ThemeEditorContent(close: () -> Unit, saving: (Boolean) -> Unit = {
                             else RangeRow(R.string.skin_radius, skin.radius, 0..28) { modify(skin.copy(radius = it)) }
                         }
                         R.string.skin_corner -> {
-                            RangeRow(panel, skin.corner, 0..28) { modify(skin.copy(corner = it)) }
                             RangeRow(R.string.skin_controls, skin.controlRadius ?: 16, 0..28) { modify(skin.copy(controlRadius = it)) }
                             RangeRow(R.string.skin_input_radius, skin.composerRadius, 0..28) { modify(skin.copy(inputRadius = it)) }
                             RangeRow(R.string.skin_input_alpha, skin.inputAlpha, 55..100) { modify(skin.copy(inputAlpha = it)) }
+                        }
+                        R.string.skin_settings -> {
+                            ChoiceChips(listOf(R.string.skin_canvas, R.string.skin_cards, R.string.skin_icons), colorPart) { colorPart = it }
+                            if (iconPanel) {
+                                ChoiceChips(listOf(R.string.skin_original, R.string.skin_outline), if (skin.iconStyle == "outline") 1 else 0) {
+                                    modify(skin.copy(iconStyle = if (it == 1) "outline" else "original"))
+                                }
+                            }
+                            ColorEditor(automatic = true) {
+                                when (colorPart) {
+                                    1 -> skin.copy(cardFill = it)
+                                    2 -> skin.copy(iconTint = it)
+                                    else -> skin.copy(settingsFill = it)
+                                }
+                            }
+                            if (colorPart == 1) RangeRow(R.string.skin_card_radius, skin.corner, 0..28) {
+                                modify(skin.copy(corner = it, inputRadius = skin.composerRadius))
+                            }
+                            if (iconPanel) {
+                                ChoiceTiles(iconLabels.map { stringResource(it) }, iconIndex, wrap = true) { iconIndex = it }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    DButton(stringResource(R.string.skin_icon_replace), {
+                                        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                                    }, variant = BtnVariant.Outline, enabled = !busy)
+                                    if (iconSlot in skin.draftIcons || iconSlot in skin.iconImages) {
+                                        DButton(stringResource(R.string.skin_icon_clear), {
+                                            modify(skin.copy(iconImages = skin.iconImages - iconSlot, draftIcons = skin.draftIcons - iconSlot))
+                                        }, variant = BtnVariant.Ghost, enabled = !busy)
+                                    }
+                                }
+                            }
                         }
                         R.string.skin_text -> {
                             ChoiceChips(listOf(R.string.skin_system, R.string.skin_serif, R.string.skin_mono), themeFaces.indexOf(skin.face)) { modify(skin.copy(face = themeFaces[it])) }
@@ -354,12 +394,14 @@ private fun ChoiceChips(labels: List<Int>, selected: Int, set: (Int) -> Unit) {
     val names = labels.map { stringResource(it) }
     if (labels.size <= 3) {
         ChoiceStrip(names, selected, Modifier.fillMaxWidth(), compact = true, onSelect = set)
-    } else ChoiceTiles(names, selected, set)
+    } else ChoiceTiles(names, selected, set = set)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceTiles(names: List<String>, selected: Int, set: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun ChoiceTiles(names: List<String>, selected: Int, wrap: Boolean = false, set: (Int) -> Unit) {
+    val size = if (wrap) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())
+    FlowRow(size.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         names.forEachIndexed { i, name ->
             Text(name, Modifier.choiceTile(i == selected) { set(i) }.padding(horizontal = 12.dp, vertical = 14.dp),
                 style = DshType.s14m, color = if (i == selected) Dsh.colors.selectedInk else Dsh.colors.labelPrimary)

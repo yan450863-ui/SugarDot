@@ -10,12 +10,14 @@ internal val installedFace = Regex("font-[a-f0-9]{32}")
 internal val chatLayouts = listOf("chat", "reading", "reverse")
 internal val barStyles = listOf("capsule", "plain", "wide")
 internal val inputStyles = listOf("standard", "floating", "docked")
+internal val iconSlots = listOf("model", "usage", "extensions", "permissions", "theme", "add", "send")
 internal val themeHex = Regex("#[a-fA-F0-9]{6}")
 private val styleFields = setOf(
     "wall", "accent", "bubble", "base", "opacity", "blur", "position", "radius", "boxed", "face", "size",
     "leading", "corner", "layout", "header", "input", "timeline", "userBox", "margin", "gap", "userWidth",
     "replyWidth", "replyFill", "userInk", "replyInk", "userAlpha", "replyAlpha", "replyRadius", "weight",
     "tracking", "paragraph", "inputAlpha", "inputRadius", "controlRadius", "headerFill", "inputFill", "gradientEnd", "wallFill",
+    "settingsFill", "cardFill", "iconTint", "iconStyle",
 )
 
 // Only visual values cross the model boundary. In particular, never expose the name or private photo key.
@@ -40,7 +42,9 @@ internal fun Skin.mergeStyle(patch: JsonObject, seq: Long): Skin {
     }
     val merged = JsonObject(Json.encodeToJsonElement(this).jsonObject + changes)
     val next = Json.decodeFromJsonElement<Skin>(merged)
-    return next.copy(name = title, revision = seq, mode = nextMode, photo = if (next.wall == "photo") photo else "")
+    val keepInput = "corner" in changes && "inputRadius" !in changes && inputRadius == null && next.input != "docked"
+    return next.copy(name = title, revision = seq, mode = nextMode, photo = if (next.wall == "photo") photo else "",
+        inputRadius = if (keepInput) corner else next.inputRadius)
 }
 
 @Serializable
@@ -59,6 +63,9 @@ internal data class Skin(
     val weight: Int = 400, val tracking: Int = 0, val paragraph: Int = 5,
     val inputAlpha: Int = 100, val inputRadius: Int? = null, val controlRadius: Int? = null,
     val headerFill: String = "", val inputFill: String = "", val gradientEnd: String = "", val wallFill: String = "",
+    val settingsFill: String = "", val cardFill: String = "", val iconTint: String = "", val iconStyle: String = "original",
+    val iconImages: Map<String, String> = emptyMap(),
+    @kotlinx.serialization.Transient val draftIcons: Map<String, android.graphics.Bitmap> = emptyMap(),
 ) {
     init {
         require(name.length <= 48 && name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
@@ -68,7 +75,10 @@ internal data class Skin(
         require(size in 13..22 && leading in 130..210 && corner in 0..28)
         require(layout in chatLayouts && header in barStyles && input in inputStyles)
         require(margin in 4..32 && gap in 0..28 && userWidth in 50..100 && replyWidth in 50..100)
-        require(listOf(replyFill, userInk, replyInk, headerFill, inputFill, gradientEnd, wallFill).all { it.isEmpty() || themeHex.matches(it) })
+        require(listOf(replyFill, userInk, replyInk, headerFill, inputFill, gradientEnd, wallFill, settingsFill, cardFill, iconTint)
+            .all { it.isEmpty() || themeHex.matches(it) })
+        require(iconStyle == "original" || iconStyle == "outline")
+        require(iconImages.all { (slot, id) -> slot in iconSlots && UUID.fromString(id).toString() == id })
         require(userAlpha in 0..100 && replyAlpha in 0..100 && inputAlpha in 55..100)
         require((replyRadius ?: radius) in 0..28 && (inputRadius ?: corner) in 0..28 && (controlRadius ?: 16) in 0..28)
         require(weight in 300..800 && tracking in -1..4 && paragraph in 0..24)

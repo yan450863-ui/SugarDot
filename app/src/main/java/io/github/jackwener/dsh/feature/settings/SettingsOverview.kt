@@ -54,7 +54,20 @@ import kotlinx.coroutines.withContext
 
 internal val LocalOverview = staticCompositionLocalOf { false }
 internal val LocalMotion = staticCompositionLocalOf { false }
-private val card = RoundedCornerShape(18.dp)
+private val card @Composable get() = overviewShape(18)
+
+@Composable
+private fun overviewShape(radius: Int) = with(LocalSkin.current) {
+    if (corner == 26 && cardFill.isEmpty() && settingsFill.isEmpty()) RoundedCornerShape(radius.dp) else cardShape
+}
+
+@Composable
+private fun Modifier.tileFace(tone: Color, shape: androidx.compose.ui.graphics.Shape, start: Color = tone): Modifier {
+    val colors = Dsh.colors
+    return if (LocalSkin.current.cardFill.isEmpty()) clip(shape).crystalSurface(colors, tone, start)
+        .border(1.dp, tone.copy(if (start == tone) .36f else .28f), shape)
+    else clip(shape).background(colors.bgLayer1).border(1.dp, colors.borderL2, shape)
+}
 private val ease = CubicBezierEasing(.2f, .85f, .3f, 1f)
 
 @Composable
@@ -72,7 +85,7 @@ internal fun HeaderSearch(open: Boolean, query: String, hint: Int, motion: Boole
 
 @Composable
 internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) -> Unit) {
-    val c = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
+    val c = LocalSkin.current.settingsPalette(Dsh.colors)
     val motion = rememberHomeMotion()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -87,7 +100,7 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
         MaterialTheme(colorScheme = schemeOf(c)) {
             val overscroll = rememberMochiOverscrollEffect()
             Column(Modifier.fillMaxSize().background(c.bgBase).background(Brush.verticalGradient(
-                0f to c.kindMessages.copy(if (c.isDark) .055f else .11f), .38f to Color.Transparent))
+                0f to c.kindMessages.copy(if (LocalSkin.current.settingsFill.isNotEmpty()) 0f else if (c.isDark) .055f else .11f), .38f to Color.Transparent))
                 .statusBarsPadding().imePadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 SettingsTitle(stringResource(R.string.settings), back, scroll, depth = 1,
                     search = if (searching) ({
@@ -105,7 +118,6 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
     }
 }
 
-private val homeShape = RoundedCornerShape(24.dp)
 
 @Composable
 private fun Modifier.homeClick(scale: Float, label: String? = null, onClick: () -> Unit): Modifier {
@@ -381,7 +393,8 @@ private fun RuntimeCapability(icon: Int, name: Int, supported: Boolean?, color: 
 }
 
 @Composable
-internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env: String, remote: Boolean, open: (RuntimePanelKind) -> Unit) {
+internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env: String, remote: Boolean, open: (RuntimePanelKind) -> Unit) = SkinCardContent {
+    val homeShape = overviewShape(24)
     val c = Dsh.colors
     val ready = status == R.string.engine_ready || status == R.string.overview_connected
     val tone = when { ready -> c.success; status == R.string.overview_error -> c.error
@@ -389,8 +402,7 @@ internal fun RuntimePanel(hostLabel: String, status: Int, modelName: String, env
     val engineTitle = stringResource(if (remote) R.string.runtime_connection else R.string.runtime_state)
     val sky = Color(0xFF299DD8)
     Column(Modifier.fillMaxWidth().shadow(2.dp, homeShape, ambientColor = sky.copy(.13f), spotColor = sky.copy(.1f))
-        .clip(homeShape).crystalSurface(c, sky, startTone = Color(0xFF72D9E9))
-        .border(1.dp, sky.copy(.28f), homeShape).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        .tileFace(sky, homeShape, Color(0xFF72D9E9)).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 56.dp).homeClick(.96f) { open(RuntimePanelKind.Device) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -444,32 +456,35 @@ internal fun DshColors.categoryInk(tone: Color): Color = if (isDark) lerp(tone, 
     else -> labelSecondary
 }
 
-private data class Tile(val section: SettingsSection, val glyph: CrystalGlyph, val status: String)
+private data class Tile(val section: SettingsSection, val glyph: CrystalGlyph, val slot: String, val status: String)
 
 @Composable
 internal fun CoreTiles(provider: String = "—", usage: String = "—", extensions: String = "—", permissions: String = "—",
-                       open: (SettingsSection) -> Unit) {
+                       open: ((SettingsSection) -> Unit)?) = SkinCardContent {
     val c = Dsh.colors
     val tiles = listOf(
-        Tile(SettingsSection.Model, CrystalGlyph.Layers, provider),
-        Tile(SettingsSection.Usage, CrystalGlyph.Usage, usage),
-        Tile(SettingsSection.Extensions, CrystalGlyph.Modules, extensions),
-        Tile(SettingsSection.Phone, CrystalGlyph.Shield, permissions),
+        Tile(SettingsSection.Model, CrystalGlyph.Layers, "model", provider),
+        Tile(SettingsSection.Usage, CrystalGlyph.Usage, "usage", usage),
+        Tile(SettingsSection.Extensions, CrystalGlyph.Modules, "extensions", extensions),
+        Tile(SettingsSection.Phone, CrystalGlyph.Shield, "permissions", permissions),
     )
     val single = LocalConfiguration.current.screenWidthDp < 320 || LocalDensity.current.fontScale > 1.35f
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (pair in tiles.chunked(if (single) 1 else 2)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for ((section, glyph, status) in pair) {
-                    Column(Modifier.weight(1f).fillMaxHeight().homeClick(.96f) { open(section) }
-                        .clip(card).crystalSurface(c, glyph.accent).border(1.dp, glyph.accent.copy(.36f), card)
-                        .padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        CrystalIcon(glyph, Modifier.size(32.dp))
-                        Spacer(Modifier.height(9.dp))
+                for ((section, glyph, slot, status) in pair) {
+                    val action = if (open != null) Modifier.homeClick(.96f) { open(section) } else Modifier
+                    Column(Modifier.weight(1f).fillMaxHeight().then(action).tileFace(glyph.accent, card)
+                        .padding(horizontal = 14.dp, vertical = if (open == null) 8.dp else 12.dp)) {
+                        SkinIcon(slot, if (section == SettingsSection.Phone) R.drawable.dsw_shield_outline else section.icon,
+                            if (open == null) 24.dp else 32.dp, c.labelPrimary, crystal = glyph)
+                        Spacer(Modifier.height(if (open == null) 4.dp else 9.dp))
                         Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
                             color = c.labelPrimary, style = DshType.s14)
-                        Spacer(Modifier.height(2.dp))
-                        Text(status, style = DshType.xxs12, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (open != null) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(status, style = DshType.xxs12, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -488,7 +503,7 @@ private fun overviewIcon(icon: Int) = when (icon) {
 }
 
 @Composable
-internal fun OverviewGroup(content: @Composable ColumnScope.() -> Unit) {
+internal fun OverviewGroup(content: @Composable ColumnScope.() -> Unit) = SkinCardContent {
     Column(Modifier.fillMaxWidth().clip(card).background(Dsh.colors.bgLayer1)
         .border(1.dp, Dsh.colors.borderL2, card), content = content)
 }
@@ -510,12 +525,13 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
         home -> Modifier.homeClick(.978f, onClick = click)
         else -> Modifier.pressable(click, Radius.md)
     }
-    val backdrop = if (icon == R.drawable.sugar_palette) Modifier.themeLandscape(c, LocalMotion.current) else Modifier
+    val isTheme = icon == R.drawable.sugar_palette
+    val backdrop = if (isTheme && LocalSkin.current.cardFill.isEmpty()) Modifier.themeLandscape(c, LocalMotion.current) else Modifier
     Row(Modifier.fillMaxWidth().heightIn(min = if (home) 58.dp else 52.dp).then(action).then(backdrop)
         .padding(horizontal = 12.dp, vertical = if (click == null) 2.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
-            DIcon(overviewIcon(icon), size = 22.dp, tint = c.categoryInk(tone))
+            SkinIcon(if (isTheme) "theme" else null, overviewIcon(icon), 22.dp, c.categoryInk(tone))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = if (home) DshType.base16m else DshType.s14m, color = c.labelPrimary)

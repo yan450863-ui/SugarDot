@@ -88,7 +88,8 @@ import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
 import io.github.jackwener.dsh.core.designsystem.ExpandBody
 import io.github.jackwener.dsh.core.designsystem.FeedbackHost
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
-import io.github.jackwener.dsh.core.designsystem.SettingsDsh
+import io.github.jackwener.dsh.core.designsystem.LocalSkin
+import io.github.jackwener.dsh.core.designsystem.settingsPalette
 import io.github.jackwener.dsh.core.designsystem.schemeOf
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
@@ -169,11 +170,11 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                  scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true, serviceStyle: Boolean = false, providerBackdrop: Boolean = serviceStyle,
                  searchField: (@Composable () -> Unit)? = null,
                  content: @Composable () -> Unit) {
-    val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
+    val colors = LocalSkin.current.settingsPalette(Dsh.colors)
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides colors) {
         MaterialTheme(colorScheme = schemeOf(colors)) {
             FeedbackHost {
-            val backdrop = if (serviceStyle && providerBackdrop) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+            val backdrop = if (serviceStyle && providerBackdrop && LocalSkin.current.settingsFill.isEmpty()) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
                 androidx.compose.ui.graphics.lerp(colors.bgBase, colors.info, .095f),
                 androidx.compose.ui.graphics.lerp(colors.bgBase, colors.kindTools, .078f), colors.bgBase),
                 end = androidx.compose.ui.geometry.Offset(950f, 620f))) else Modifier

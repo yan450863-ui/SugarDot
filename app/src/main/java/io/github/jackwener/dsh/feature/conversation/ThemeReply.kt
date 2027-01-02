@@ -23,7 +23,12 @@ import java.util.UUID
 
 internal const val THEME_TAG = "[sugardot-theme]"
 
-internal data class ThemeOffer(val skin: Skin, val image: JsonObject?, val copyId: String = skin.id, val file: String? = null)
+internal data class ThemeOffer(
+    val skin: Skin, val image: JsonObject?, val copyId: String = skin.id, val file: String? = null,
+    val iconSources: Map<String, JsonElement> = emptyMap(), val settingsFirst: Boolean = false,
+) {
+    val files get() = listOfNotNull(file) + iconSources.values.filterIsInstance<JsonPrimitive>().map { it.content }
+}
 
 // Reconstruct from prior successful replies in this session only, including uninstalled drafts.
 internal fun themeOffer(session: String, turns: List<Turn>, target: Turn, book: ThemeLibrary): ThemeOffer? {
@@ -50,20 +55,36 @@ internal fun themeOffer(session: String, turns: List<Turn>, target: Turn, book: 
                         fresh -> Skin(id = id)
                         else -> book.current.copy(id = id, revision = -1)
                     }
-                    if (saved != null && saved.revision == user.seq) ThemeOffer(saved, null)
+                    val icons = patch["icons"]?.jsonObject.orEmpty()
+                    val settingsFirst = patch.keys.any { it in setOf("settingsFill", "cardFill", "iconStyle", "iconTint", "corner") } ||
+                        icons.keys.any { it != "send" && it != "add" }
+                    if (saved != null && saved.revision == user.seq) ThemeOffer(saved, null, settingsFirst = settingsFirst)
                     else {
                         val requested = patch["imageFile"]?.jsonPrimitive?.content
                         if (requested != null) require(patch["wall"] == JsonPrimitive("photo") && requested.isNotBlank())
-                        val skin = base.mergeStyle(JsonObject(patch - "imageFile"), user.seq)
+                        val sources = if (base === prior?.skin) prior.iconSources.toMutableMap() else mutableMapOf()
+                        val images = user.attachments.filter { it["type"] == JsonPrimitive("image") }
+                        for ((slot, value) in icons) {
+                            require(slot in iconSlots)
+                            when {
+                                value == JsonNull -> sources.remove(slot)
+                                value.jsonPrimitive.isString -> {
+                                    require(isWorkspaceImagePath(value.jsonPrimitive.content))
+                                    sources[slot] = value
+                                }
+                                else -> sources[slot] = images[value.jsonPrimitive.int - 1]
+                            }
+                        }
+                        val skin = base.mergeStyle(JsonObject(patch - "imageFile" - "icons"), user.seq)
+                            .copy(iconImages = base.iconImages - icons.keys)
                         require(book.hasFace(skin.face))
-                        val incoming = if (patch["wall"] == JsonPrimitive("photo")) user.attachments.firstOrNull {
-                            it["type"] == JsonPrimitive("image")
-                        } else null
+                        val incoming = if (patch["wall"] == JsonPrimitive("photo")) images.firstOrNull() else null
                         val file = if (skin.wall == "photo") requested ?: prior?.file?.takeIf { incoming == null && skin.photo.isEmpty() } else null
                         val image = if (skin.wall == "photo" && file == null) incoming ?: prior?.image?.takeIf { skin.photo.isEmpty() } else null
                         require(skin.wall != "photo" || image != null || file != null || skin.photo.isNotEmpty())
                         // A new attachment supersedes the installed photo even before first applying this revision.
-                        ThemeOffer(if (image != null || file != null) skin.copy(photo = "") else skin, image, copyId, file)
+                        ThemeOffer(if (image != null || file != null) skin.copy(photo = "") else skin,
+                            image, copyId, file, sources, settingsFirst)
                     }
                 }.getOrNull()
                 if (isTarget) return offer
@@ -137,7 +158,8 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
     val trial = LocalSkinTrial.current
     val book = LocalThemeLibrary.current
     val alternatives = listOf("dusk", "night", "meadow").filterNot { it == offer.skin.wall }.take(2)
-    val designs = listOf(offer.skin) + alternatives.map { book?.get(it) ?: themePresets.getValue(it) }
+    var drafts by remember(offer) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+    val designs = listOf(offer.skin.copy(draftIcons = drafts)) + alternatives.map { book?.get(it) ?: themePresets.getValue(it) }
     var index by remember(offer.skin.id, offer.skin.revision) { mutableIntStateOf(0) }
     val skin = designs[index]
     val expected = if (index == 0) saved else skin
@@ -148,33 +170,41 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
     var failed by remember(offer) { mutableStateOf(false) }
     var bitmap by remember(offer) { mutableStateOf<Bitmap?>(null) }
     val needsImage = offer.image != null || offer.file != null
+    val ready = (!needsImage || bitmap != null) && drafts.size == offer.iconSources.size && !failed
     LaunchedEffect(offer, stale, artifacts, artifacts?.fileRevision) {
-        if (!stale && offer.file != null) {
-            bitmap = withContext(Dispatchers.IO) {
-                runCatching { workspacePreviewBitmap(checkNotNull(artifacts), offer.file) }.getOrNull()
+        if (stale || !needsImage && offer.iconSources.isEmpty()) return@LaunchedEffect
+        try {
+            val loaded = withContext(Dispatchers.IO) {
+                val wall = offer.file?.let { workspacePreviewBitmap(checkNotNull(artifacts), it) }
+                    ?: offer.image?.let { checkNotNull(sentImage(context.filesDir, it, true, 1800)) }
+                wall to offer.iconSources.mapValues { (_, source) ->
+                    if (source is JsonObject) checkNotNull(sentImage(context.filesDir, source, true, 144))
+                    else workspacePreviewBitmap(checkNotNull(artifacts), source.jsonPrimitive.content, 144)
+                }
             }
-            failed = bitmap == null
-        }
-        if (!stale) offer.image?.let { block ->
-            bitmap = withContext(Dispatchers.IO) { runCatching { sentImage(context.filesDir, block, true, 1800) }.getOrNull() }
-            failed = bitmap == null
+            bitmap = loaded.first
+            drafts = loaded.second
+            failed = false
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            failed = true
         }
     }
-    CardSurface(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    CardSurface(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), compact = true) {
         if (stale) {
             Text(stringResource(R.string.skin_stale), color = Dsh.colors.labelSecondary)
             return@CardSurface
         }
-        fun preview(i: Int) = if (i == 0) SkinTrial(offer.skin, saved, bitmap) else SkinTrial(designs[i], designs[i], null)
-        val ready = index != 0 || !needsImage || bitmap != null
+        fun preview(i: Int) = if (i == 0) SkinTrial(designs[0], saved, bitmap) else SkinTrial(designs[i], designs[i], null)
+        val canApply = index != 0 || ready
         val target = preview(index)
-        SkinPreview(skin, target.image, Modifier.fillMaxWidth().heightIn(min = 195.dp))
+        SkinPreview(skin, target.image, Modifier.fillMaxWidth().heightIn(min = 195.dp), settingsFirst = offer.settingsFirst)
+        if (!canApply && !failed) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (index == 0 && failed) Text(stringResource(R.string.skin_failed), color = Dsh.colors.error)
         ChoiceStrip(designs.map { it.replyName() }, index, Modifier.fillMaxWidth(), compact = true,
             showLabels = true, icon = { i, _ ->
                 Box(Modifier.size(10.dp).background(designs[i].accent.skinColor(), CircleShape))
             }) { i ->
-            if (trying) trial.value = if (i == 0 && needsImage && bitmap == null) null else preview(i)
+            if (trying) trial.value = if (i == 0 && !ready) null else preview(i)
             index = i
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
@@ -182,7 +212,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
             if (index == 0 && saved != null && saved != skin && offer.copyId != skin.id) {
                 val name = if (skin.name == saved.name) stringResource(R.string.skin_copy, skin.name).take(48) else skin.name
                 ApplySkinButton(SkinTrial(skin.copy(id = offer.copyId, name = name), null, bitmap),
-                    R.string.skin_save_as, ready, BtnVariant.Ghost)
+                    R.string.skin_save_as, canApply, BtnVariant.Ghost)
             }
             when {
                 trying -> Text(stringResource(R.string.skin_trying, skin.replyName()), style = DshType.s14m, color = Dsh.colors.labelSecondary)
@@ -194,7 +224,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
                     }
                 }
                 else -> {
-                    PromptButton(stringResource(R.string.skin_try), ready) {
+                    PromptButton(stringResource(R.string.skin_try), canApply) {
                         previous = book?.current
                         trial.value = target
                     }
@@ -202,7 +232,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: Workspac
                         expected == null -> R.string.skin_add
                         expected == skin -> R.string.skin_apply
                         else -> R.string.skin_update
-                    }, ready, BtnVariant.Info) { previous = book?.current }
+                    }, canApply, BtnVariant.Info) { previous = book?.current }
                 }
             }
         }
