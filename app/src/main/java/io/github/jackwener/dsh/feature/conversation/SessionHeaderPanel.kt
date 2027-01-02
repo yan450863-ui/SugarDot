@@ -93,7 +93,7 @@ internal fun SessionHeaderPanel(
         }
     }) {
         if (openBrowser != null) IconBtn(R.drawable.dsw_globe_outline, openBrowser, size = 48.dp,
-            iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
+            iconSize = 20.dp, tint = ChatPalette.topIcon, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
             Box(Modifier.widthIn(max = 96.dp)) {
                 RemoteBadge(it, vm::disconnectRemote, vm::connectRemote, onDesktop) { onSettings(SettingsSection.Remote.name) }

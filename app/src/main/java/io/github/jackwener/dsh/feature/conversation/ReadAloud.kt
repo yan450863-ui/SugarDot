@@ -177,6 +177,6 @@ internal fun ReadAloudButton(speaker: ReadAloud, key: String, size: Dp = 36.dp, 
     val reading = speaker.active == key
     IconBtn(if (reading) R.drawable.dsw_stop_fill else R.drawable.dsw_speaker_outline,
         { speaker.toggle(key, text) }, size = size, iconSize = 16.dp,
-        tint = if (reading) Dsh.colors.brandPrimary else Dsh.colors.labelTertiary,
+        tint = if (reading) Dsh.colors.brandPrimary else ChatPalette.usageIcon,
         contentDescription = stringResource(if (reading) R.string.read_aloud_stop else R.string.read_aloud))
 }

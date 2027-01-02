@@ -385,7 +385,7 @@ internal fun ChatStream(
                             if (smooth) listState.animateScrollToItem(index) else listState.scrollToItem(index)
                         } else if (overflow > 0) {
                             // Re-evaluate the remaining distance each frame, including new lines.
-                            val step = if (smooth) (overflow * .22f).coerceAtLeast(1f) else overflow.toFloat()
+                            val step = if (smooth) (overflow * .16f).coerceAtLeast(1f) else overflow.toFloat()
                             listState.scrollBy(step)
                         }
                     }
@@ -622,7 +622,7 @@ internal fun TurnProcessRow(
             val ink = ChatPalette.processInk
             val line = Modifier.weight(1f).height(Hairline).background(ink.copy(alpha = .22f))
             Spacer(line)
-            Text(stringResource(R.string.process_reply_below), style = DshType.xxs12, color = ink)
+            Text(stringResource(R.string.process_reply_below), style = ChatPalette.wallStyle(DshType.xxs12), color = ink)
             Spacer(line)
         }
         is ConversationRow.Group -> ProcessItem(grouped = row.method != null) {
@@ -681,7 +681,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, elapsed: Long?, open: B
         .map { (kind, count) -> stringResource(kind.label) + "\u00a0" + count }.joinToString(" · ")
     Column(Modifier.fillMaxWidth()) {
         SugarActivityRow(SugarActivity.Context, headline, details, open, onToggle, icon = glyph, maxLines = 2) {
-            duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
+            duration?.let { Text(it, style = ChatPalette.wallStyle(DshType.xxs12), color = muted, maxLines = 1) }
         }
         if (changes != null) {
             val files = remember(changes) { changeSummary(changes) }
@@ -700,7 +700,6 @@ private fun TurnHeader(turn: Turn, process: List<Block>, elapsed: Long?, open: B
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, local: Boolean, onDisclosure: () -> Unit) {
-    val c = Dsh.colors
     val context = LocalContext.current
     val skin = LocalSkin.current
     val maxW = skin.userMaxWidth
@@ -752,11 +751,11 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
         }
         if (!compact) Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(remember(context, u.time) { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(u.time)) },
-                Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = ChatPalette.mutedInk)
+                Modifier.padding(horizontal = 4.dp), style = ChatPalette.wallStyle(DshType.xxs12), color = ChatPalette.mutedInk)
             if (copyLabel.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, copyLabel) }, size = 34.dp, iconSize = 15.dp,
-                tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
+                tint = ChatPalette.usageIcon, contentDescription = stringResource(R.string.copy_message))
             if (actions != null) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, size = 34.dp, iconSize = 15.dp,
-                tint = c.labelTertiary, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))
+                tint = ChatPalette.usageIcon, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))
         }
     }
 }
@@ -983,8 +982,12 @@ internal fun sessionActivityLabel(activity: SessionActivity): Int = when (activi
 @Composable
 internal fun DockedRunStatus(text: String, active: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.wrapContentWidth().heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
-        ShimmerText(text, DshType.row13, ChatPalette.processInk, active && rememberHomeMotion(),
-            highlight = Dsh.colors.labelPrimary)
+        ShimmerText(text, ChatPalette.wallStyle(DshType.row13), ChatPalette.processInk, active && rememberHomeMotion(),
+            highlight = when (LocalWallInk.current.body) {
+                Color.White -> Color(0xFFCCE1FF)
+                Color.Black -> Color(0xFF364667)
+                else -> Dsh.colors.labelPrimary
+            })
     }
 }
 

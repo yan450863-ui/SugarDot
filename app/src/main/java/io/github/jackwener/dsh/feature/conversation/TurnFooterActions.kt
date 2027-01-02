@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
+import io.github.jackwener.dsh.core.designsystem.LocalWallInk
 import io.github.jackwener.dsh.core.session.Usage
 import io.github.jackwener.dsh.core.remote.DesktopStats
 import kotlinx.coroutines.delay
@@ -91,7 +93,7 @@ internal fun ReplyTextActions(messageKey: String, readAloud: ReadAloud, copy: ()
     IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
         copied = copyWithFeedback(context, copy())
     }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-        size = 40.dp, iconSize = 17.dp, tint = if (copied) colors.success else colors.labelSecondary,
+        size = 40.dp, iconSize = 17.dp, tint = if (copied) colors.success else ChatPalette.mutedInk,
         contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
     ReadAloudButton(readAloud, messageKey, size = 40.dp, text = speech)
 }
@@ -113,7 +115,7 @@ internal fun ReplyActions(turn: Turn, metrics: ReplyMetrics, onFork: (() -> Unit
             }
             if (onFork != null) Box(contentAlignment = Alignment.Center) {
                 IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 40.dp, iconSize = 17.dp,
-                    tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
+                    tint = ChatPalette.mutedInk, contentDescription = stringResource(R.string.reply_more))
                 if (menuOpen) Popup(alignment = Alignment.BottomStart,
                     onDismissRequest = { menuOpen = false }, properties = PopupProperties(focusable = true)) {
                     val reveal = remember { Animatable(if (motion) 0f else 1f) }
@@ -142,7 +144,7 @@ internal fun ReplyActions(turn: Turn, metrics: ReplyMetrics, onFork: (() -> Unit
                 }
             }
             turn.endTime?.let {
-                Text(Fmt.stamp(context, it), Modifier.padding(start = 11.dp), style = DshType.xxs12,
+                Text(Fmt.stamp(context, it), Modifier.padding(start = 11.dp), style = ChatPalette.wallStyle(DshType.xxs12),
                     color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
             }
         }
@@ -251,8 +253,9 @@ internal fun footerSlots(widths: List<Int>, gap: Int, available: Int): List<Int>
 private fun UsageMetric(icon: Int, value: String, accent: Boolean = false) {
     Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(icon, size = 14.dp, tint = ChatPalette.usageIcon)
-        Text(value, style = if (accent) DshType.xxs12m else DshType.xxs12,
-            color = if (accent) Dsh.colors.labelPrimary else ChatPalette.usageInk, maxLines = 1, softWrap = false)
+        Text(value, style = ChatPalette.wallStyle(if (accent) DshType.xxs12m else DshType.xxs12),
+            color = LocalWallInk.current.body.takeOrElse { if (accent) Dsh.colors.labelPrimary else Dsh.colors.labelSecondary },
+            maxLines = 1, softWrap = false)
     }
 }
 
