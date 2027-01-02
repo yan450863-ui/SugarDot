@@ -221,6 +221,23 @@ class ExtensionsStateTest {
         assertTrue(engine.calls.isEmpty())
     }
 
+    @Test fun `market check loads engine compatibility once and leaves unannotated entries unchanged on error`() = runBlocking {
+        val market = MarketState(catalog(1_000_000), client, scope)
+        engine.on(ExtMethods.MARKET_ENTRY, """{"entry":{"name":"dsh-x","defaultVersion":"1.0.0","versions":[
+            {"version":"2.0.0","publishTimestamp":2,"source":{"type":"npm"},"compatibility":{"compatible":false}},
+            {"version":"1.0.0","publishTimestamp":1,"source":{"type":"npm"},"compatibility":{"compatible":true}}]}}""")
+        market.check("dsh-x")
+        eventually { "dsh-x" in market.state.value.checked }
+        market.check("dsh-x")
+        assertEquals("1.0.0", market.state.value.checked["dsh-x"]?.installVersion?.version)
+        assertEquals(1, engine.count(ExtMethods.MARKET_ENTRY))
+
+        engine.fail(ExtMethods.MARKET_ENTRY, -32601, "missing")
+        market.check("dsh-missing")
+        eventually { "dsh-missing" !in market.state.value.checking }
+        assertEquals(false, "dsh-missing" in market.state.value.checked)
+    }
+
     @Test fun `pagination searches all rows and detail lookup survives filtering and offline refresh`() = runBlocking {
         val pageSize = MarketDiscovery.PAGE_SIZE
         val names = List(pageSize * 2 + 5) { "tool-${it.toString().padStart(3, '0')}" }

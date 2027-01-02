@@ -208,6 +208,32 @@ class MarketInstallTest {
         }
     }
 
+    @Test fun `compatible fallback stays on the pinned source and keeps unknown versions`() {
+        val other = "c".repeat(40)
+        val current = MarketVersion("3.0.0", source = source,
+            compatibility = MarketCompatibility(compatible = false))
+        val compatible = MarketVersion("2.1.0", source = source, engines = mapOf("dsh" to ">=0.2.0"),
+            compatibility = MarketCompatibility(compatible = true))
+        val foreign = MarketVersion("2.9.0", source = source.copy(commit = other, path = "other"),
+            compatibility = MarketCompatibility(compatible = true))
+        val raw = MarketEntry(name, repository = MarketRepository(repo, path), defaultVersion = "3.0.0",
+            versions = listOf(current, foreign, compatible))
+        val chosen = MarketInstall.compatibleVersion(raw)!!
+        assertEquals("2.1.0", chosen.version)
+        val picked = MarketInstall.forVersion(raw, chosen)!!
+        assertEquals("2.1.0", picked.installVersion?.version)
+        assertEquals(null, MarketInstall.blocked(picked))
+
+        // Null compatibility (not yet annotated) remains an install candidate and outranks older compatible ones.
+        val unknown = MarketVersion("2.5.0", source = source)
+        assertEquals("2.5.0", MarketInstall.compatibleVersion(raw.copy(versions = listOf(current, unknown, compatible)))?.version)
+        // When every version is explicitly incompatible, no compatible candidate is invented.
+        val none = raw.copy(versions = listOf(current))
+        assertEquals(null, MarketInstall.compatibleVersion(none))
+        assertEquals(null, MarketInstall.pin(raw, foreign.copy(source = source.copy(commit = "d".repeat(40), path = "other")))
+            ?.takeIf { it.sameSource(MarketInstall.pin(raw)!!) })
+    }
+
     @Test fun `an old or incomplete inspection cannot authorize a market install or a pasted pin`() {
         for (field in listOf("marketSpec", "name", "version", "kind", "repo", "spec", "bundle", "compatible", "overrides")) {
             inspect(JsonObject(preview - field))

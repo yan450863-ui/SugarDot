@@ -1,8 +1,12 @@
 # Plugins contract (engine ↔ app)
 
-Plugins, skills and MCP servers on the phone (issue #17; design: `PLUGINS-DESIGN.md`). The settings UI exposes skills and extensions. MCP management APIs remain available to the app and enabled saved connections still load. This file is the single source
+Plugins (DSH and local Magpie request plugins), skills and MCP servers on the phone (issue #17; design: `PLUGINS-DESIGN.md`). The settings UI exposes skills and extensions. MCP management APIs remain available to the app and enabled saved connections still load. This file is the single source
 of truth for what the app writes, what the engine reads, and every `android/ext/*` method. It extends
 [`ENGINE-CONTRACT.md`](ENGINE-CONTRACT.md) (§1 launch, §1.1 settings layer, §2.5 deferred tools, §2.6 pointer here).
+
+Magpie local request plugins (Bun hooks and synchronous JS middleware) run inside the Magpie sidecar, not in dsh. They
+do not use `android/ext/*` or pnpm. Their archive rules, private `/android/plugins/local` endpoints and runtime contract
+are in [MAGPIE-PLUGINS-MOBILE.md](MAGPIE-PLUGINS-MOBILE.md). Conversation tools address them with `kind: "magpie"`.
 
 Principle: the engine is the only source of truth for plugin state; dsh's own plugin manager (pnpm in the profile
 directory) does every install, enable and removal, exactly as on desktop. The app renders, picks files, stores MCP
@@ -246,6 +250,33 @@ the codeload archive (archive first for a whole repository), the single file as 
 extension network requests of its own.
 
 ## 6. Tools and approvals
+
+### 6.1 Conversation extension tools
+
+Built-in skills in `js/packages/plugin-extensions/conversation.js`: `skill-creator`, `plugin-creator`,
+`magpie-plugin-creator` and `extension-manager`. The software skill book maps all four to localized titles and
+summaries (`SoftwareSkillBookEntry.kt`, `strings_software_skills.xml` in `values`, `values-en`, `values-ru`).
+
+`extension_query`:
+- `action=inspect`, `kind: "plugin"`, `input` (absolute local path): identifies a ZIP, TGZ, SKILL.md or `.skill` file and returns its detected `kind` (`"magpie" | "plugin" | "skill"`) plus `name` and `version`, or `skills` for a skill package/archive containing multiple skills. Callers inspect first, then pass the returned `kind` to `extension_query` list and `extension_manage`.
+- `action=list` with `kind: "plugin" | "skill" | "magpie"`, optional `name` or `query`. Magpie list returns `{name, version, hooks, middleware, enabled, options}` rows. Filter to `name` when given.
+- `action=updates`, `kind: "plugin"` checks npm DSH plugin updates.
+- `action=market`, `kind: "plugin"`, `query` searches the DSH market and returns candidate versions with per-version DSH compatibility. Prefer compatible versions and never force an incompatible range.
+
+`extension_manage` (`action` + `kind` + `name`, one target per call):
+
+| kind | install / update | enable / disable / remove |
+|---|---|---|
+| `skill` | `input` (absolute folder, ZIP, `.skill` or `.md` path); `version` optional | `name` only |
+| `plugin` | `input` (ZIP, directory, npm spec or GitHub link; relative local paths prefixed `./`) and exact `version`; update also takes `previousVersion` for local/pinned inputs (omit `input` for npm update) | `name` only |
+| `magpie` | ZIP absolute `input` and `version`; `update` also requires `previousVersion` from `kind=magpie action=list` | `name` only |
+
+Magpie install/update resolves the user-confirmed ZIP through the Magpie local management API, checks name/version
+(`previousVersion` for update), and after the single authorization enables the plugin. It never modifies `options`;
+JSON options are edited by the user in the installed Magpie card. Enable/disable/remove map to `/manage` actions and
+apply without a gateway restart. Removal may require app confirmation according to session permission rules. All kinds
+must be re-queried with `action=list` after a change to verify `version` and `enabled`; pending restarts and deferred DSH
+removals are reported rather than treated as finished.
 
 - js patch 19 records which Loader entry registers each tool and command (`ctx.tools.ownerOf`, `ctx.commands.ownerOf`);
   the `androidExtensions` service maps entries to third-party bundles.

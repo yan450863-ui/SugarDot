@@ -1,4 +1,6 @@
 <resources>
+    <string name="mp_install_enable">安装并启用</string>
+    <string name="mp_update_enable">更新并启用</string>
     <string name="mp_import_hint">支持 DSH 插件和 Magpie 请求插件 ZIP</string>
     <string name="mp_large">Magpie 插件 ZIP 不能超过 8 MiB。</string>
     <string name="mp_unsupported">无法导入。请核对 ZIP 结构、入口文件和 package.json。仅支持请求钩子和中间件。</string>
