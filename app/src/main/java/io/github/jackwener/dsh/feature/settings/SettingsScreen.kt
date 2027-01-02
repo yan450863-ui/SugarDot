@@ -208,6 +208,10 @@ fun SettingsIndexScreen(home: HomeViewModel, onBack: () -> Unit, open: (Route) -
 @Composable
 fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null,
                           target: String? = null, panel: String? = null) {
+    if (section == SettingsSection.Usage) {
+        MagpieUsageSection(onBack)
+        return
+    }
     if (section == SettingsSection.Storage && panel == "archived") {
         val rows by home.archivedConversations.collectAsStateWithLifecycle(initialValue = emptyList())
         val status by home.rowStatus.collectAsStateWithLifecycle()
@@ -256,7 +260,6 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             if (section == SettingsSection.Storage) SettingsHelp(stringResource(R.string.storage_help)) {
                 Text(stringResource(R.string.storage_scope))
             }
-            if (section == SettingsSection.Usage) UsageHelp()
             if (modelServices && !filtering) {
                 val services = hiltViewModel<MagpieSettingsViewModel>()
                 val snapshot by services.state.collectAsStateWithLifecycle()
@@ -265,7 +268,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 TitleSearchButton(R.string.search_models) { searchingServices = true }
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }
-        }, serviceStyle = modelServices || section == SettingsSection.Usage, providerBackdrop = modelServices,
+        }, serviceStyle = modelServices, providerBackdrop = modelServices,
             scrollContent = section !in listOf(SettingsSection.Extensions, SettingsSection.Memory, SettingsSection.Storage, SettingsSection.DownloadCenter)) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
@@ -300,7 +303,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                     FunctionModelGroup.entries.firstOrNull { it.name == function })
                 SettingsSection.Extensions -> io.github.jackwener.dsh.feature.extensions.ExtensionsSection(open, onTop)
                 SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it); open(io.github.jackwener.dsh.nav.HomeRoute) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
-                SettingsSection.Usage -> MagpieUsageSection()
+                SettingsSection.Usage -> Unit
                 SettingsSection.Privacy -> PrivacySettings(vm)
                 SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
                 SettingsSection.About -> AboutSection(

@@ -45,10 +45,16 @@ internal data class UsageRange(val period: UsagePeriod, val offset: Int, val tod
         UsagePeriod.All -> "全部记录"
     }
     fun buckets(keys: Set<String>): List<UsageBucket> = when (period) {
-        UsagePeriod.Day -> List(24) { val hour = it.toString().padStart(2, '0'); UsageBucket(hour, "$hour:00", "$hour:00") }
+        UsagePeriod.Day -> List(24) {
+            val hour = it.toString().padStart(2, '0')
+            val next = (it + 1).toString().padStart(2, '0')
+            UsageBucket(hour, "$hour:00", "$hour:00 – $next:00")
+        }
         UsagePeriod.Week, UsagePeriod.Month -> List(if (period == UsagePeriod.Week) 7 else start!!.lengthOfMonth()) {
             val day = start!!.plusDays(it.toLong())
-            UsageBucket(day.toString(), if (period == UsagePeriod.Week) "周${"一二三四五六日"[it]}" else "${it + 1}日", "${day.monthValue}月${day.dayOfMonth}日")
+            val tick = if (period == UsagePeriod.Week) "周${"一二三四五六日"[it]}" else "${it + 1}日"
+            val date = "${day.monthValue}月${day.dayOfMonth}日"
+            UsageBucket(day.toString(), tick, if (period == UsagePeriod.Week) "$date · $tick" else date)
         }
         UsagePeriod.All -> {
             val last = YearMonth.from(today)
