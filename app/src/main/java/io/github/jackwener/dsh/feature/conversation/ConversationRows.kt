@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.Conversation
+import io.github.jackwener.dsh.core.session.EndReason
 import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.session.Turn
 import io.github.jackwener.dsh.core.session.TurnCommandResult
@@ -50,7 +51,7 @@ internal sealed interface ConversationRow {
 
     data class User(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/user" }
     data class Header(override val turn: Turn, val expanded: Boolean, val process: List<Block>,
-                      val expansionKey: String = processExpansionKey(turn)) : ConversationRow {
+                      val expansionKey: String = processExpansionKey(turn), val elapsed: Long? = turn.elapsedMs) : ConversationRow {
         override val key = "$expansionKey/header"
         val hasProcess get() = process.isNotEmpty()
     }
@@ -68,7 +69,9 @@ internal sealed interface ConversationRow {
     }
     /** A finished turn's files, end card and error, right under its reply (对照稿 v1). */
     data class Outcome(override val turn: Turn, val directory: String?) : ConversationRow { override val key = "${turn.key}/outcome" }
-    data class Footer(override val turn: Turn, val directory: String?) : ConversationRow { override val key = "${turn.key}/footer" }
+    data class Footer(override val turn: Turn, val directory: String?, val metrics: ReplyMetrics = turn.metrics()) : ConversationRow {
+        override val key = "${turn.key}/footer"
+    }
 }
 
 // Keep the disclosure choice when a running reply finishes.
@@ -122,10 +125,14 @@ internal fun executionSummary(process: List<Block>): ExecutionSummary {
         states[ToolState.Rejected.ordinal], states[ToolState.Stopped.ordinal], states[ToolState.Running.ordinal])
 }
 
-internal fun conversationRows(conversation: Conversation, expanded: Map<String, Boolean>): List<ConversationRow> = buildList {
-    var directory: String? = null
-    conversation.turns.forEach { directory = appendTurn(it, expanded, directory) }
+private fun Turn.continuesWith(next: Turn) = when {
+    status == TurnStatus.Steered -> number == next.number
+    endReason == EndReason.NeedsUser -> next.user != null || next.status == TurnStatus.Running
+    else -> false
 }
+
+internal fun conversationRows(conversation: Conversation, expanded: Map<String, Boolean>): List<ConversationRow> =
+    buildList { appendTurns(conversation.turns, 0, expanded) }
 
 // Retain only the previous projection. Streaming replaces the tail, while edits,
 // history loads and changes to expansion state may invalidate earlier rows.
@@ -140,6 +147,9 @@ internal class ConversationRowCache {
         if (expanded == expansion) {
             val limit = minOf(turns.size, previous.size)
             while (prefix < limit && turns[prefix] === previous[prefix]) prefix++
+            // A new answer or a changed tail also updates the first header of the chain.
+            while (prefix > 0 && (previous[prefix - 1].status == TurnStatus.Steered ||
+                previous[prefix - 1].endReason == EndReason.NeedsUser)) prefix--
         }
         val next = buildList<ConversationRow>(rows.size) {
             if (prefix > 0) {
@@ -147,9 +157,7 @@ internal class ConversationRowCache {
                 val end = rows.indexOfLast { it is ConversationRow.Footer && it.turn === last }
                 if (end >= 0) addAll(rows.subList(0, end + 1)) else prefix = 0
             }
-            // The last retained footer carries the directory as of that turn, including after edits.
-            var directory = (lastOrNull() as? ConversationRow.Footer)?.directory
-            for (i in prefix until turns.size) directory = appendTurn(turns[i], expanded, directory)
+            appendTurns(turns, prefix, expanded)
         }
         previous = turns
         expansion = expanded
@@ -158,48 +166,74 @@ internal class ConversationRowCache {
     }
 }
 
-private fun MutableList<ConversationRow>.appendTurn(
-    turn: Turn, expanded: Map<String, Boolean>, previousDirectory: String?,
-): String? {
-    val change = turn.blocks.lastOrNull { it is Block.Notice && it.kind == WORKDIR_CHANGE } as? Block.Notice
-    val directory = change?.text ?: previousDirectory
-    val running = turn.status == TurnStatus.Running
-    if (turn.user != null) add(ConversationRow.User(turn))
-    // The live preview becomes a process message if another tool follows it.
-    val replies = if (running) {
-        val start = turn.blocks.indexOfLast { it !is Block.Text } + 1
-        turn.blocks.subList(start, turn.blocks.size).filterIsInstance<Block.Text>()
-    } else finalReplyBlocks(turn)
-    val process = if (running) turn.blocks.subList(0, turn.blocks.size - replies.size)
-    else {
-        val replyKeys = replies.mapTo(hashSetOf()) { it.key }
-        turn.blocks.filterNot { it is Block.Text && it.key in replyKeys }
+private fun MutableList<ConversationRow>.appendTurns(turns: List<Turn>, from: Int, expanded: Map<String, Boolean>) {
+    var directory = (lastOrNull() as? ConversationRow.Footer)?.directory
+    var start = from
+    while (start < turns.size) {
+        var end = start
+        while (end < turns.lastIndex && turns[end].continuesWith(turns[end + 1])) end++
+        val first = turns[start]
+        val last = turns[end]
+        val key = processExpansionKey(first)
+        val metrics = if (start == end) last.metrics() else turns.subList(start, end + 1).combinedMetrics()
+        val replies = last.visibleReplies()
+        val hasReply = replies.any { it.text.isNotBlank() }
+        val open = expanded[key] ?: !(hasReply && last.status == TurnStatus.Completed &&
+            last.endReason != EndReason.NeedsUser && last.endReason?.continuable != true)
+        if (first.user != null) add(ConversationRow.User(first))
+        val headerAt = size
+        val allSteps = mutableListOf<Block>()
+        for (i in start..end) {
+            val turn = turns[i]
+            if (i > start && turn.user != null) add(ConversationRow.User(turn))
+            val change = turn.blocks.lastOrNull { it is Block.Notice && it.kind == WORKDIR_CHANGE } as? Block.Notice
+            directory = change?.text ?: directory
+            val texts = if (i == end) replies else turn.visibleReplies()
+            val process = turn.blocks.filterNot { it is Block.Text && it in texts }
+            allSteps.addAll(process)
+            var ordinal = appendProcessBody(turn, process, texts.isNotEmpty(), expanded, open)
+            if (i == end && open && hasReply && last.status != TurnStatus.Running && allSteps.isNotEmpty())
+                add(ConversationRow.ReplyDivider(last))
+            texts.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory, ordinal = ordinal++)) }
+            if (turn.status != TurnStatus.Running) add(ConversationRow.Outcome(turn, directory))
+        }
+        if (allSteps.isNotEmpty() || last.status == TurnStatus.Running ||
+            (last.status != TurnStatus.Steered && (hasReply || last.error != null || last.endReason != null))) {
+            add(headerAt, ConversationRow.Header(last, open, allSteps, key, metrics.elapsed))
+        }
+        add(ConversationRow.Footer(last, directory, metrics))
+        start = end + 1
     }
-    var ordinal = appendProcessRows(turn, process, replies.any { it.text.isNotBlank() }, expanded, localStream = true)
-    replies.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory, ordinal = ordinal++)) }
-    if (!running) add(ConversationRow.Outcome(turn, directory))
-    add(ConversationRow.Footer(turn, directory))
-    return directory
+}
+
+private fun Turn.visibleReplies(): List<Block.Text> {
+    if (status != TurnStatus.Running) return finalReplyBlocks(this)
+    val start = blocks.indexOfLast { it !is Block.Text } + 1
+    return blocks.subList(start, blocks.size).filterIsInstance<Block.Text>()
 }
 
 // A bridge already separates its commentary from the final answer. Share the
 // actual folding and grouping rules without classifying commentary a second time.
 internal fun MutableList<ConversationRow>.appendProcessRows(
     turn: Turn, process: List<Block>, hasReply: Boolean, expanded: Map<String, Boolean>,
-    localStream: Boolean = false,
 ): Int {
-    val running = turn.status == TurnStatus.Running
     val processKey = processExpansionKey(turn)
-    // Local previews can still become progress messages, even after the last tool finishes.
-    val finalReply = hasReply && if (localStream) {
-        turn.status == TurnStatus.Completed && turn.endReason?.continuable != true
-    } else process.none { it is Block.Tool && it.state == ToolState.Running }
+    val finalReply = hasReply && process.none { it is Block.Tool && it.state == ToolState.Running }
     val open = expanded[processKey] ?: !finalReply
     val hasHeader = if (turn.status == TurnStatus.Steered) process.isNotEmpty()
-        else running || process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
+        else turn.status == TurnStatus.Running || process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null
     if (hasHeader) {
         add(ConversationRow.Header(turn, open, process))
     }
+    val ordinal = appendProcessBody(turn, process, hasReply, expanded, open)
+    if (open && hasReply && process.isNotEmpty()) add(ConversationRow.ReplyDivider(turn))
+    return ordinal
+}
+
+private fun MutableList<ConversationRow>.appendProcessBody(
+    turn: Turn, process: List<Block>, hasReply: Boolean, expanded: Map<String, Boolean>, open: Boolean,
+): Int {
+    val running = turn.status == TurnStatus.Running
     // Hidden commentary still occupies its text slot, so disclosure never rekeys the reply.
     if (!open) return process.count { it is Block.Text }
     var ordinal = 0
@@ -252,7 +286,6 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             add(ConversationRow.Step(turn, block, live, grouped = false))
         }
     }
-    if (!(localStream && running) && hasReply && process.isNotEmpty()) add(ConversationRow.ReplyDivider(turn))
     return ordinal
 }
 
@@ -266,7 +299,8 @@ internal fun List<ConversationRow>.disclosureRows(key: String): Set<String> = bu
     val tools = (owner as? ConversationRow.Group)?.tools?.mapTo(hashSetOf()) { it.key }
     for (i in start + 1..this@disclosureRows.lastIndex) {
         val row = this@disclosureRows[i]
-        if (row.turn !== owner.turn) break
+        if (row is ConversationRow.Footer || row is ConversationRow.Header) break
+        if (tools != null && row.turn !== owner.turn) break
         val child = when (row) {
             is ConversationRow.Group -> tools == null || row.key.startsWith("$key/method/")
             is ConversationRow.Step -> tools == null || row.block.key in tools
@@ -274,8 +308,7 @@ internal fun List<ConversationRow>.disclosureRows(key: String): Set<String> = bu
             is ConversationRow.ReplyDivider -> tools == null
             else -> false
         }
-        if (!child) break
-        add(row.key)
+        if (child) add(row.key) else if (tools != null) break
     }
 }
 

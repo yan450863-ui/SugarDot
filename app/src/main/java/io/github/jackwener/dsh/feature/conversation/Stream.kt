@@ -223,7 +223,9 @@ internal fun ChatStream(
     var previousMessage by remember(live.sessionId) { mutableStateOf(latestMessage) }
     LaunchedEffect(latestMessage) {
         if (latestMessage != null) {
-            if (previousMessage != null && previousMessage != latestMessage && live.running) follow = true
+            val previous = conv.turns.getOrNull(conv.turns.lastIndex - 1)
+            if (previousMessage != null && previousMessage != latestMessage && live.running &&
+                previous?.status != TurnStatus.Steered && previous?.endReason != EndReason.NeedsUser) follow = true
             previousMessage = latestMessage
         }
     }
@@ -482,7 +484,7 @@ internal fun ChatStream(
                         }
                     }
                     is ConversationRow.Footer -> {
-                        if (turn.status != TurnStatus.Steered || !live.running) TurnFooter(turn, rowActions, readAloud)
+                        if (turn.status != TurnStatus.Steered || !live.running) TurnFooter(turn, row.metrics, rowActions, readAloud)
                         if (turn.key == planCardTurn && turn.status != TurnStatus.Running) planCard?.invoke()
                     }
                 }
@@ -590,11 +592,11 @@ private fun TurnOutcome(
 }
 
 @Composable
-private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) {
+private fun TurnFooter(turn: Turn, metrics: ReplyMetrics, actions: TurnActions?, readAloud: ReadAloud) {
     val running = turn.status == TurnStatus.Running
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp)) {
-        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null || turn.endTime != null)) {
-            ReplyActions(turn, actions?.let { it::fork }, readAloud, forkEnabled = actions?.enabled == true)
+        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !metrics.usage.isEmpty || actions != null || turn.endTime != null)) {
+            ReplyActions(turn, metrics, actions?.let { it::fork }, readAloud, forkEnabled = actions?.enabled == true)
         }
     }
 }
@@ -613,7 +615,7 @@ internal fun TurnProcessRow(
                 onDisclosure()
                 toggle(row.expansionKey, !row.expanded)
             }) else null
-            TurnHeader(turn, row.process, row.expanded, onToggle, changes)
+            TurnHeader(turn, row.process, row.elapsed, row.expanded, onToggle, changes)
         }
         is ConversationRow.ReplyDivider -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -653,7 +655,7 @@ internal fun AssistantMarkdown(text: String, streaming: Boolean, offline: Boolea
 
 /** Elapsed time and disclosure of the turn's process. */
 @Composable
-private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?,
+private fun TurnHeader(turn: Turn, process: List<Block>, elapsed: Long?, open: Boolean, onToggle: (() -> Unit)?,
                        changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?) {
     val context = LocalContext.current
     val summary = remember(process) { executionSummary(process) }
@@ -673,7 +675,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
     }
     val headline = if (turn.status == TurnStatus.Running && commandCount > 0)
         stringResource(R.string.commands_running, commandCount) else stringResource(label)
-    val duration = turn.endTime?.takeIf { turn.status != TurnStatus.Steered && turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
+    val duration = elapsed?.takeIf { turn.status != TurnStatus.Steered && turn.startTime > 0 }?.let { Fmt.duration(context, it) }
     val muted = ChatPalette.processInk
     val details = counts.filterKeys { turn.status != TurnStatus.Running || it != ProcessKind.Command }
         .map { (kind, count) -> stringResource(kind.label) + "\u00a0" + count }.joinToString(" · ")

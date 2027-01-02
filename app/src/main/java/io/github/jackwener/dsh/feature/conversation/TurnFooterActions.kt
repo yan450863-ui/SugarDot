@@ -97,7 +97,7 @@ internal fun ReplyTextActions(messageKey: String, readAloud: ReadAloud, copy: ()
 }
 
 @Composable
-internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAloud, forkEnabled: Boolean = true) {
+internal fun ReplyActions(turn: Turn, metrics: ReplyMetrics, onFork: (() -> Unit)?, readAloud: ReadAloud, forkEnabled: Boolean = true) {
     val colors = Dsh.colors
     val context = LocalContext.current
     var menuOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
@@ -105,7 +105,7 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
     val motion = rememberHomeMotion()
     val reply = remember(turn) { finalReplyBlocks(turn) }
     Column(Modifier.fillMaxWidth()) {
-        if (!turn.usage.isEmpty) ReplyUsage(turn.key, turn.metrics())
+        if (!metrics.usage.isEmpty) ReplyUsage(turn.key, metrics)
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             if (reply.isNotEmpty()) {
                 ReplyTextActions(turn.key, readAloud,
@@ -155,9 +155,20 @@ internal data class ReplyMetrics(
     val firstTextLatencyMs: Long? = null,
 )
 
-private fun Turn.metrics() = ReplyMetrics(usage, endTime?.minus(user?.time ?: startTime)?.takeIf { it >= 0 },
+internal val Turn.elapsedMs get() = endTime?.minus(user?.time ?: startTime)?.takeIf { it >= 0 }
+
+internal fun Turn.metrics() = ReplyMetrics(usage, elapsedMs,
     firstTokenLatencyMs, outputTokensPerSecond, outputSpeedEstimated || outputSpeedPartial,
     firstTextLatencyMs = firstTextLatencyMs)
+
+internal fun List<Turn>.combinedMetrics(): ReplyMetrics {
+    val usage = fold(Usage()) { total, turn -> total + turn.usage }
+    val timed = sumOf { it.timedTokens }
+    return first().metrics().copy(usage = usage,
+        elapsed = last().endTime?.let { sumOf { it.elapsedMs ?: 0L } },
+        rate = sumOf { it.timedMillis }.takeIf { it > 0 }?.let { timed * 1000.0 / it },
+        approximate = timed < usage.output || any { it.outputSpeedEstimated || it.outputSpeedPartial })
+}
 
 internal fun DesktopStats.metrics() = ReplyMetrics(usage.asUsage(),
     if (start != null && end != null && end >= start) end - start else null, latency?.takeIf { it >= 0 },
