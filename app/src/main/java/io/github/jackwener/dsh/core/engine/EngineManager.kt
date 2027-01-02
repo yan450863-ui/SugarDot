@@ -28,6 +28,7 @@ import io.github.jackwener.dsh.core.provider.renderProfilePatch
 import io.github.jackwener.dsh.core.search.SearchEngineInputs
 import io.github.jackwener.dsh.core.search.SearchSettings
 import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL
+import io.github.jackwener.dsh.core.magpie.chatPlugin
 import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_PROVIDER
 import io.github.jackwener.dsh.core.magpie.retiredMagpieRoute
 import io.github.jackwener.dsh.core.session.SessionCompaction
@@ -620,7 +621,10 @@ class EngineManager @Inject constructor(
                 ParcelFileDescriptor.AutoCloseInputStream(bridgeFd),
                 ParcelFileDescriptor.AutoCloseOutputStream(bridgeWriter),
                 scope,
-                onRequest = { m, p -> capabilities.get().onBridgeRequest(m, p) },
+                onRequest = { m, p -> when (m) {
+                    "extensions/magpie" -> magpie.chatPlugin(p)
+                    else -> capabilities.get().onBridgeRequest(m, p)
+                } },
                 onNotification = { m, p -> if (m == "budget/exceeded") sessions.get().onBudgetExceeded(p) else capabilities.get().onBridgeNotification(m, p) },
                 onClosed = {})
             sdk = peer; bridge = bridgePeer

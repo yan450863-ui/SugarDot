@@ -22,9 +22,10 @@
 
 ## 插件和新增搜索来源的边界
 
-- 桌面 Magpie 入口加载上游内置插件注册表；SugarDot 打包的是受限的 tangdian-magpie 入口，直接复用网关、路由、供应商、已有搜索等模块，不启动桌面完整插件生态，并明确禁用 Magpie 外部插件宿主。
+- 桌面 Magpie 入口加载上游完整插件注册表；SugarDot 打包受限的 tangdian-magpie 入口，不启动桌面完整插件生态。手机已单独支持本地请求插件（`magpie.hooks` Bun 异步钩子、`magpie.middleware` / `magpie.gateway` 同步 JS 中间件），规则、包限制与对话工具见 [Magpie 手机请求插件](MAGPIE-PLUGINS-MOBILE.md)。
+- 本地请求插件不等于桌面供应商插件：含 `main`/`exports`/`provider`/`pi` 等字段的包、原生模块依赖和桌面配置页不支持。升级 Magpie 时复验 ZIP 静态检查、Bun 钩子宿主、中间件链和 `plugins.json` 启停重载。
 - DeepSeek 官方 Search API 是 SugarDot 现有统一联网搜索插件新增的独立来源，用单独密钥和固定官方地址，不改 Magpie 插件 API、二进制或配置格式。自动模式可调原生和自选来源的先后；配置为 DeepSeek 时，如果前面的来源没结果，可继续用已就绪的内置 Magpie。鉴权、余额等错误直接提示，不悄悄改用其他服务。
-- 服务端已有的 Magpie 插件仍由服务端管理。手机需要某项能力时优先通过稳定 API / MCP 调用；必须在手机内运行的插件逐个核对宿主、Android/Linux 依赖和权限，不默认开启整个外部插件宿主。SugarDot「扩展」的 DSH 插件与 Magpie 插件不是同一格式。
+- SugarDot「扩展」同时管理 DSH 插件、技能和 Magpie 请求插件，三者的清单格式、运行时和工具参数不同，接入时按 `package.json` 区分。
 
 ## 后续升级
 

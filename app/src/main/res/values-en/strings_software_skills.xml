@@ -10,12 +10,14 @@
     <string name="software_skill_readonly">Built-in skills · Read only</string>
     <string name="software_skill_create_skill">Skill authoring</string>
     <string name="software_skill_create_plugin">Plugin development</string>
+    <string name="software_skill_magpie_plugin">Magpie plugins</string>
     <string name="software_skill_manage_extensions">Extension management</string>
     <string name="software_skill_canvas">Shared canvas</string>
     <string name="software_skill_visual">Charts and interactive cards</string>
     <string name="software_skill_create_skill_detail">Write, edit and validate skill files.</string>
-    <string name="software_skill_create_plugin_detail">Create and test plugins and check tool registration.</string>
-    <string name="software_skill_manage_extensions_detail">Find, install, update and manage plugins and skills.</string>
+    <string name="software_skill_create_plugin_detail">Build or adapt DSH plugins, check compatibility and verify tools.</string>
+    <string name="software_skill_magpie_plugin_detail">Build, adapt and package Magpie hooks and middleware.</string>
+    <string name="software_skill_manage_extensions_detail">Install, update and manage DSH plugins, skills and Magpie plugins in chat.</string>
     <string name="software_skill_canvas_detail">Draw, annotate and edit diagrams together.</string>
     <string name="software_skill_visual_detail">Show charts, tables, diagrams and forms in chat.</string>
     <string name="software_skill_feature_guides">Feature guides</string>

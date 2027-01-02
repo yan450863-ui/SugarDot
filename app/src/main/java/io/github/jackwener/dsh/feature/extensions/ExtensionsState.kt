@@ -8,6 +8,7 @@ import io.github.jackwener.dsh.core.extensions.FormField
 import io.github.jackwener.dsh.core.extensions.MarketCatalog
 import io.github.jackwener.dsh.core.extensions.MarketEntry
 import io.github.jackwener.dsh.core.extensions.MarketIndex
+import io.github.jackwener.dsh.core.extensions.MarketInstall
 import io.github.jackwener.dsh.core.extensions.MarketIndexSummary
 import io.github.jackwener.dsh.core.extensions.MarketSearchResult
 import io.github.jackwener.dsh.core.extensions.SchemaForm
@@ -117,7 +118,7 @@ class ConfigEditor(
 
 class MarketState(
     private val catalog: MarketCatalog,
-    @Suppress("UNUSED_PARAMETER") client: ExtensionsClient,
+    private val client: ExtensionsClient,
     private val scope: CoroutineScope,
 ) {
     data class State(
@@ -134,6 +135,9 @@ class MarketState(
         val sortByName: Boolean = false,
         val catalogSize: Int = 0,
         val revision: Int = 0,
+        /** Engine-annotated entries (per-version compatibility and compatible defaultVersion), keyed by plugin name. */
+        val checked: Map<String, MarketEntry> = emptyMap(),
+        val checking: Set<String> = emptySet(),
     ) {
         private val result = results[MarketIndex.DEFAULT_URL]
         val total: Int get() = result?.total ?: 0
@@ -158,6 +162,39 @@ class MarketState(
     }
 
     fun entry(url: String, name: String): MarketEntry? = if (MarketIndex.isDefault(url)) discovery?.entry(name) else null
+
+    private val entryJobs = HashMap<String, Job>()
+
+    /** Load the engine's compatibility annotations for one entry; unknown stays installable by the local rules. */
+    fun check(name: String) {
+        if (name in state.value.checked || name in state.value.checking) return
+        _state.update { it.copy(checking = it.checking + name) }
+        entryJobs[name] = scope.launch {
+            try {
+                val reply = client.marketEntry(MarketIndex.DEFAULT_URL, name)?.takeIf { it.name == name }
+                val raw = discovery?.entry(name)
+                // Keep the catalog's pinned sources even when the engine has a newer copy of the index.
+                val checked = if (raw == null || reply == null) reply else {
+                    val versions = raw.versions.map { local ->
+                        val match = reply.versions.find { it.version == local.version && it.source == local.source }
+                        local.copy(compatibility = match?.compatibility)
+                    }
+                    val annotated = raw.copy(versions = versions, webOnly = reply.webOnly)
+                    MarketInstall.compatibleVersion(annotated)?.let { MarketInstall.forVersion(annotated, it) } ?: annotated
+                }
+                _state.update {
+                    if (checked != null) it.copy(checked = it.checked + (name to checked), checking = it.checking - name)
+                    else it.copy(checking = it.checking - name)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(checking = it.checking - name) }
+            } finally {
+                entryJobs.remove(name)
+            }
+        }
+    }
 
     fun load(refresh: Boolean = false) {
         loadJob?.cancel()
@@ -211,6 +248,9 @@ class MarketState(
         if (discovery?.document === document) return
         val index = withContext(Dispatchers.Default) { MarketDiscovery(document) }
         discovery = index
+        entryJobs.values.toList().forEach { it.cancel() }
+        entryJobs.clear()
+        _state.update { it.copy(checked = emptyMap(), checking = emptySet()) }
         val summary = MarketIndexSummary(MarketIndex.DEFAULT_URL, document.title, document.description)
         search(limit = maxOf(state.value.entries.size, MarketDiscovery.PAGE_SIZE), keepResults = true) {
             it.copy(indexes = listOf(summary), catalogSize = document.plugins.size, categories = index.availableCategories,

@@ -114,6 +114,7 @@ private val featureGuides = listOf(
 private val builtInCopy = mapOf(
     "skill-creator" to (R.string.software_skill_create_skill to R.string.software_skill_create_skill_detail),
     "plugin-creator" to (R.string.software_skill_create_plugin to R.string.software_skill_create_plugin_detail),
+    "magpie-plugin-creator" to (R.string.software_skill_magpie_plugin to R.string.software_skill_magpie_plugin_detail),
     "extension-manager" to (R.string.software_skill_manage_extensions to R.string.software_skill_manage_extensions_detail),
     "sugardot-canvas" to (R.string.software_skill_canvas to R.string.software_skill_canvas_detail),
     "sugardot-inline-visual" to (R.string.software_skill_visual to R.string.software_skill_visual_detail),

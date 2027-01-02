@@ -83,7 +83,8 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
         if (list == null) EngineGate(vm) else LaunchedEffect(name) { onBack() }
         return
     }
-    val entry = remember(name, market.revision) { vm.market.entry(MarketIndex.DEFAULT_URL, name) }
+    LaunchedEffect(name, market.revision) { if (market.initialized) vm.market.check(name) }
+    val entry = market.checked[name] ?: remember(name, market.revision) { vm.market.entry(MarketIndex.DEFAULT_URL, name) }
     val pin = MarketInstall.pin(p)
     val installedEntry = entry?.copy(defaultVersion = p.version)?.takeIf {
         pin != null && p.version != null && MarketInstall.pin(it)?.let { known ->
@@ -294,14 +295,16 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
     val c = Dsh.colors
     val market by vm.market.state.collectAsStateWithLifecycle()
     val list by vm.store.list.collectAsStateWithLifecycle()
-    val entry = remember(url, name, market.revision) { vm.market.entry(url, name) }
     val opener = LocalUriHandler.current
     var linkFailed by remember(url, name) { mutableStateOf(false) }
     LaunchedEffect(url, name) { vm.market.open() }
     val installed = list?.plugins?.firstOrNull { it.name == name }
     LaunchedEffect(installed) { if (installed != null) onInstalled() }
     Spacer(Modifier.height(8.dp))
-    if (entry == null) {
+    val raw = remember(url, name, market.revision) { vm.market.entry(url, name) }
+    LaunchedEffect(name, market.revision) { if (raw != null) vm.market.check(name) }
+    val checked = market.checked[name]
+    if (raw == null) {
         SettingsCard {
             if (market.loading || !market.initialized) Box(Modifier.padding(16.dp)) { Spinner(16.dp) }
             else SettingsRow("未找到此扩展", "请刷新 DSH 市场后重试。", divider = false,
@@ -309,8 +312,17 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
         }
         return
     }
+    val sourceEntry = checked ?: raw
+    var chosenVersion by remember(url, name) { mutableStateOf<String?>(null) }
+    val picked = chosenVersion?.let { want -> sourceEntry.versions.firstOrNull { it.version == want } }
+        ?: MarketInstall.compatibleVersion(sourceEntry) ?: sourceEntry.installVersion
+    val entry = picked?.let { MarketInstall.forVersion(sourceEntry, it) } ?: sourceEntry
     val pin = MarketInstall.pin(entry)
     val blocked = MarketInstall.blocked(entry)
+    val switchable = sourceEntry.versions.filter { v ->
+        val base = pin ?: return@filter false
+        MarketInstall.pin(sourceEntry, v)?.sameSource(base) == true
+    }
     SettingsCard {
         val category = MarketDiscovery.category(entry)
         SettingsRow(listOfNotNull(category, entry.author, entry.installVersion?.version).filter(String::isNotBlank).joinToString(" · "),
@@ -323,10 +335,23 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
             if (reason != null) Text(reason, Modifier.padding(vertical = 10.dp), style = DshType.xs13, color = c.warnLabel)
             if (linkFailed) Text("无法打开仓库，请检查浏览器。", style = DshType.xs13, color = c.warnLabel)
         }
+        if (switchable.size > 1) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            var open by remember { mutableStateOf(false) }
+            DButton(entry.installVersion?.version.orEmpty() + " ▾", { open = true }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            io.github.jackwener.dsh.core.designsystem.DMenu(open, { open = false }) {
+                switchable.forEach { v ->
+                    val incompatible = v.compatibility?.compatible == false
+                    io.github.jackwener.dsh.core.designsystem.MenuItem(v.version, { open = false; chosenVersion = v.version },
+                        description = if (incompatible) stringResource(R.string.ext_status_incompatible) else null,
+                        enabled = !incompatible, selected = v.version == entry.installVersion?.version)
+                }
+            }
+        }
         if (pin != null) FlowRow(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             DButton("查看仓库", { linkFailed = runCatching { opener.openUri(pin.treeUrl) }.isFailure }, variant = BtnVariant.Outline, size = BtnSize.Sm)
             if (blocked == null && installed == null) DButton(stringResource(R.string.ext_install), { vm.install.startMarket(entry) }, size = BtnSize.Sm)
+            else if (installed == null) CopyMarketButton(entry, list?.dshVersion)
         }
     }
 }

@@ -9,8 +9,8 @@ object MarketInstall {
             "(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?",
     )
 
-    internal fun pin(entry: MarketEntry): GithubPin? {
-        val version = entry.installVersion ?: return null
+    internal fun pin(entry: MarketEntry, target: MarketVersion? = entry.installVersion): GithubPin? {
+        val version = target ?: return null
         val source = version.source ?: return null
         if (source.type != "git" || source.url == null || source.commit == null) return null
         val spec = MarketIndex.installSpec(entry.name, version.copy(install = null))
@@ -30,6 +30,29 @@ object MarketInstall {
         val pin = InstallSource.pinnedGithub(source.input) ?: return null
         if (source.repo != null && !source.repo.equals(pin.repository, ignoreCase = true)) return null
         return pin
+    }
+
+    /** Latest compatible release on the same source; unknown engine annotations remain install candidates. */
+    fun compatibleVersion(entry: MarketEntry): MarketVersion? {
+        val basePin = pin(entry)
+        entry.defaultVersion?.let { want ->
+            entry.versions.firstOrNull { it.version == want && it.compatibility?.compatible != false &&
+                pin(entry, it)?.let { base -> basePin == null || base.sameSource(basePin) } == true
+            }?.let { return it }
+        }
+        val candidates = entry.versions.filter { v -> v.compatibility?.compatible != false && pin(entry, v)?.let { base ->
+            basePin == null || base.sameSource(basePin)
+        } == true }
+        val stable = candidates.filter { '-' !in it.version.substringBefore('+') }
+        return (stable.ifEmpty { candidates }).firstOrNull()
+    }
+
+    /** Pin [entry] to one of its listed versions while keeping the raw catalog identity. */
+    fun forVersion(entry: MarketEntry, version: MarketVersion): MarketEntry? {
+        if (version !in entry.versions) return null
+        val selected = pin(entry, version) ?: return null
+        if (pin(entry)?.sameSource(selected) == false) return null
+        return entry.copy(defaultVersion = version.version)
     }
 
     fun isUpdate(entry: MarketEntry, plugin: ExtPlugin): Boolean = blocked(entry, plugin) == null

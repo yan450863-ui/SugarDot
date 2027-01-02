@@ -18,6 +18,8 @@ class ApprovalSummaryTest {
         val raw = """{"action":"update","kind":"plugin","name":"demo","version":"1.1.0"}"""
         val update = requireNotNull(approvalDisplayArgs("extension_manage", raw, reason))
         assertEquals(R.string.upd_update, extensionApprovalAction(update))
+        assertEquals(R.string.mp_update_enable, extensionApprovalAction(Json.parseToJsonElement(raw.replace("plugin", "magpie")).jsonObject))
+        assertEquals(R.string.mp_install_enable, extensionApprovalAction(Json.parseToJsonElement(raw.replace("plugin", "magpie").replace("update", "install")).jsonObject))
         assertEquals("demo · 1.1.0", extensionApprovalTarget(update))
         assertNull(approvalDisplayArgs("extension_manage", null, reason.dropLast(1)))
     }

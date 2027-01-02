@@ -27,8 +27,8 @@ internal fun approvalDisplayArgs(tool: String, arguments: String?, reason: Strin
 }
 
 internal fun extensionApprovalAction(args: JsonObject?): Int? = when (args?.approvalString("action")) {
-    "install" -> R.string.ext_install
-    "update" -> R.string.upd_update
+    "install" -> if (args.approvalString("kind") == "magpie") R.string.mp_install_enable else R.string.ext_install
+    "update" -> if (args.approvalString("kind") == "magpie") R.string.mp_update_enable else R.string.upd_update
     "enable" -> R.string.ext_enable
     "disable" -> R.string.ext_disable
     "remove" -> R.string.ext_uninstall

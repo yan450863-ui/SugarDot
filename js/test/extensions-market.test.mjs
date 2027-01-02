@@ -24,6 +24,7 @@ registerHooks({
 })
 const { snapshotJsonValue } = await import(pathToFileURL(fromStage.resolve('@deepseek-ai/dsh-util-values')).href)
 const { apply, fetchIndexResponse } = await import('../packages/plugin-extensions/index.js')
+const { registerConversationExtensions } = await import('../packages/plugin-extensions/conversation.js')
 const { createSkills } = await import('../packages/plugin-extensions/skills.js')
 
 const name = '@example/phone'
@@ -159,6 +160,36 @@ async function fixture(context, { setup, startedBundles } = {}) {
   return { tools, skills, call, inspect, install, dirs, manager, calls, requests, installed, downloads, packageDir, profileFile }
 }
 
+test('chat dispatches Magpie lifecycle to Android and uses compatible market pins', async () => {
+  const tools = new Map()
+  const calls = []
+  const item = { name: 'demo', version: '1.0.1', enabled: true, hooks: true, middleware: true }
+  const bridge = { request(method, params) {
+    assert.equal(method, 'extensions/magpie')
+    calls.push(params)
+    return params.action === 'list' ? { plugins: [item] } : item
+  } }
+  registerConversationExtensions({
+    get: key => key === 'androidBridge' ? bridge : { get: () => '/work' },
+    inject([key], register) { if (key === 'tools') register({ tools: { register: t => tools.set(t.name, t) } }) },
+  }, async (method, params) => {
+    assert.equal(method, 'market/search')
+    assert.equal(params.url, DEFAULT_INDEX)
+    return { entries: [{ name, defaultVersion: '1.0.0', versions: [
+      { version: '2.0.0', compatibility: { compatible: false }, install: { spec: newSpec } },
+      { version: '1.0.0', compatibility: { compatible: true }, install: { spec: oldSpec } },
+    ] }] }
+  })
+  const run = async (tool, params) => JSON.parse(await tools.get(tool).execute(params, { agent: { session: {} } }))
+  const update = { action: 'update', kind: 'magpie', name: item.name, version: item.version, input: 'demo.zip' }
+  assert.ok((await run('extension_manage', update)).error)
+  assert.equal(calls.length, 0)
+  await run('extension_manage', { ...update, previousVersion: '1.0.0' })
+  assert.equal(calls[0].input, '/work/demo.zip')
+  assert.deepEqual((await run('extension_query', { kind: 'magpie', action: 'list', name: 'demo' })).entries, [item])
+  assert.equal((await run('extension_query', { kind: 'plugin', action: 'market', query: name })).entries[0].input, oldSpec)
+})
+
 test('conversation searches descriptions without returning the entire skill catalog', async context => {
   const { tools, skills } = await fixture(context)
   const query = async args => JSON.parse(await tools.get('extension_query').execute({ action: 'list', kind: 'skill', ...args }))
@@ -174,7 +205,7 @@ test('conversation searches descriptions without returning the entire skill cata
   assert.equal((await query({ query: '票据' })).total, 14)
   assert.equal((await query({ query: 'reports-1' })).entries[0].name, 'reports-1')
   assert.equal((await query({ name: 'reports-1' })).entries[0].path, '/private/reports-1')
-  assert.equal((await query({})).entries.length, 17)
+  assert.equal((await query({})).entries.length, 18)
 })
 
 test('GitHub and wrapped archives discover curated skills but skip internal directories', async context => {
@@ -197,7 +228,7 @@ test('GitHub and wrapped archives discover curated skills but skip internal dire
 
 test('conversation tools install and update local bundles and skills', async context => {
   const { tools, skills, dirs, installed, manager, profileFile } = await fixture(context)
-  assert.deepEqual([...skills.keys()], ['skill-creator', 'plugin-creator', 'extension-manager'])
+  assert.deepEqual([...skills.keys()], ['skill-creator', 'plugin-creator', 'magpie-plugin-creator', 'extension-manager'])
   const input = join(dirs.home, 'local').replaceAll('\\', '/').replace(/^[A-Z]:/i, '')
   mkdirSync(input)
   const pkg = version => writeJson(join(input, 'package.json'), { name, version, description: { zh: '整理日程', en: 'Calendar' }, dsh: { bundle: { patch: './plugin.yml' } } })
@@ -221,7 +252,7 @@ test('conversation tools install and update local bundles and skills', async con
   assert.equal((await query('plugin')).entries.find(item => item.name === name).version, '1.0.0')
   const calendar = await invoke('extension_query', { action: 'list', kind: 'plugin', query: '日程' })
   assert.equal(calendar.entries[0].description, '整理日程')
-  assert.equal((await query('skill')).entries.length, 3)
+  assert.equal((await query('skill')).entries.length, 4)
   await manage('disable')
   pkg('1.1.0')
   const next = { input, version: '1.1.0', previousVersion: '1.0.0' }
@@ -240,6 +271,9 @@ test('conversation tools install and update local bundles and skills', async con
   const skill = { kind: 'skill', name: 'conversation-demo', input: 'local/SKILL.md' }
   writeFileSync(join(input, 'SKILL.md'), '---\nname: conversation-demo\ndescription: Test skill\n---\nHello')
   const mismatch = await manage('install', { ...skill, name: 'wrong-name' })
+  const inspected = await invoke('extension_query', { kind: 'plugin', action: 'inspect', input: skill.input })
+  assert.equal(inspected.kind, 'skill')
+  assert.equal(inspected.skills[0].name, skill.name)
   assert.deepEqual(mismatch.available, [skill.name])
   assert.deepEqual(readdirSync(join(dirs.staging, 'skills')), [])
   assert.equal(existsSync(join(dirs.skills, skill.name)), false)

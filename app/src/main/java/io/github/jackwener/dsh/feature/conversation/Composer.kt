@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
+import io.github.jackwener.dsh.core.extensions.MarketCard
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
@@ -138,6 +139,23 @@ class ComposerState(val sessionId: String = "") {
     val files = mutableStateListOf<FileAttachment>()
     internal val components = mutableStateListOf<DraftComponent>()
 
+    internal fun changeInput(value: TextFieldValue) {
+        val start = editorValue.selection.min
+        val end = editorValue.selection.max
+        val after = value.text.length - (text.length - end)
+        if (after > start && value.text.startsWith(MarketCard.PREFIX, start) &&
+            value.text.startsWith(text.take(start)) && value.text.endsWith(text.substring(end))) {
+            val card = MarketCard.parse(value.text.substring(start, after))
+            if (card != null) {
+                val attachment = card.attachment()
+                if (attachment !in components) components.add(attachment)
+                editorValue = TextFieldValue(text.removeRange(start, end), TextRange(start))
+                return
+            }
+        }
+        editorValue = value
+    }
+
     internal fun attachComponent(label: String, body: String, boardId: String? = null, request: String = "") {
         if (body.isBlank()) return
         val part = DraftComponent(label.trim().ifBlank { "组件" }.take(100), body.trim(), boardId, request)
@@ -173,7 +191,9 @@ class ComposerState(val sessionId: String = "") {
     fun edit(target: EditTarget, text: String) {
         cancelEdit()
         val prompt = messageFiles(text)
-        this.text = prompt.body
+        val (body, cards) = splitMarketCards(prompt.body)
+        this.text = body
+        components.addAll(cards.filterNot { it in components })
         files.addAll(prompt.files)
         quote = null
         editing = target.copy(references = prompt.files)
@@ -181,7 +201,10 @@ class ComposerState(val sessionId: String = "") {
     }
 
     internal fun cancelEdit() {
-        editing?.let { target -> files.removeAll { file -> target.references.any { it === file } } }
+        editing?.let { target ->
+            files.removeAll { file -> target.references.any { it === file } }
+            components.removeAll { it.body.startsWith(MarketCard.PREFIX) }
+        }
         editing = null
         text = ""
     }
@@ -189,8 +212,9 @@ class ComposerState(val sessionId: String = "") {
     internal fun restoreMessage(source: String, queued: Boolean = false) {
         val prompt = if (queued) restoredMessageFiles(source) else messageFiles(source)
         files.addAll(0, prompt.files)
-        val (body, boards) = splitBoardMessage(prompt.body)
-        components.addAll(0, boards.filterNot { it in components })
+        val (plain, cards) = splitMarketCards(prompt.body)
+        val (body, boards) = splitBoardMessage(plain)
+        components.addAll(0, (boards + cards).filterNot { it in components })
         text = listOf(body, text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
     }
 
@@ -437,8 +461,8 @@ fun Composer(
             stringResource(if (model.isDeepSeek) R.string.images_text_only_deepseek else R.string.images_text_only, modelLabel(model.model)),
             Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = DshType.xxs12, color = c.amber)
         BasicTextField(
-            state.text,
-            { state.text = it },
+            state.editorValue,
+            state::changeInput,
             Modifier.fillMaxWidth().heightIn(min = if (hero) 52.dp else 36.dp, max = 216.dp).padding(start = 14.dp, end = 8.dp, top = 4.dp).focusRequester(focus),
             textStyle = DshType.base16.copy(color = c.labelPrimary),
             cursorBrush = SolidColor(c.business),

@@ -6,6 +6,13 @@ import { readFileSync } from 'node:fs'
 import { screenSection, systemPromptSection, unattendedContext } from '../packages/plugin-guard/index.js'
 import { canvasSkill, replyVisualGuidance, temporaryVisualGuidance, visualSkill } from '../packages/prompts/reply-visual.js'
 
+test('extension attachment guidance works without Linux', () => {
+  const guide = capabilityGuides([{ name: 'extension_query' }, { name: 'extension_manage' }]).extensions
+  assert.match(guide, /action=inspect/)
+  assert.match(guide, /kind=magpie/)
+  assert.match(guide, /action=market/)
+})
+
 test('workspace previews are advertised only with file_read', () => {
   const tools = [{ name: 'file_read' }]
   assert.match(systemPromptSection('zh-CN', tools), /workspace=true, render=true/)

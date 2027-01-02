@@ -10,12 +10,14 @@
     <string name="software_skill_readonly">内置技能 · 只读</string>
     <string name="software_skill_create_skill">技能编写</string>
     <string name="software_skill_create_plugin">插件开发</string>
+    <string name="software_skill_magpie_plugin">Magpie 插件开发</string>
     <string name="software_skill_manage_extensions">扩展管理</string>
     <string name="software_skill_canvas">协作画布</string>
     <string name="software_skill_visual">图表与互动卡片</string>
     <string name="software_skill_create_skill_detail">编写、修改和验证技能说明文件。</string>
-    <string name="software_skill_create_plugin_detail">创建和测试糖点插件，检查工具注册与运行结果。</string>
-    <string name="software_skill_manage_extensions_detail">查询、安装、更新和管理插件与技能。</string>
+    <string name="software_skill_create_plugin_detail">制作或适配 DSH 插件，核对版本并检查工具注册。</string>
+    <string name="software_skill_magpie_plugin_detail">制作、适配和打包 Magpie 钩子与中间件。</string>
+    <string name="software_skill_manage_extensions_detail">在对话中安装、更新和管理 DSH 插件、技能与 Magpie 插件。</string>
     <string name="software_skill_canvas_detail">共同绘制草图、添加标注或编辑示意图。</string>
     <string name="software_skill_visual_detail">在对话中展示图表、表格、流程图和互动表单。</string>
     <string name="software_skill_feature_guides">功能用法</string>

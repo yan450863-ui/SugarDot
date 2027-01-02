@@ -230,7 +230,11 @@ fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, o
     val title = when {
         files != null -> if (files.paths.size == 1) stringResource(files.action) else stringResource(R.string.prompt_file_count, stringResource(files.action), files.paths.size)
         extensionAction != null -> stringResource(extensionAction) + " · " +
-            stringResource(if (args?.approvalString("kind") == "skill") R.string.ext_skills else R.string.sugar_plugins)
+            when (args?.approvalString("kind")) {
+                "magpie" -> "Magpie"
+                "skill" -> stringResource(R.string.ext_skills)
+                else -> stringResource(R.string.sugar_plugins)
+            }
         shell -> stringResource(R.string.approval_run_command)
         a.toolName == "screen_tap" && args?.approvalString("kind") == "long" -> stringResource(R.string.approval_long_press)
         a.toolName == "screen_tap" && args?.approvalString("routeId") != null -> stringResource(R.string.approval_route)
@@ -253,6 +257,10 @@ fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, o
     val write = a.toolName in setOf("file_write", "write") && files != null
     PromptFrame(info.icon, stringResource(R.string.sugar_ask),
         if (files != null) title else stringResource(R.string.approval_action, description), answered, body = {
+        if (extensionAction != null && args?.approvalString("kind") == "magpie" &&
+            args.approvalString("action") in setOf("install", "update", "enable")) {
+            Text(stringResource(R.string.mp_trust), style = DshType.xs13, color = c.labelSecondary)
+        }
         a.modelPurpose?.takeUnless { it == plainReason || it == description }?.let {
             Text(stringResource(R.string.approval_purpose, it), style = DshType.s14, color = c.labelSecondary,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
