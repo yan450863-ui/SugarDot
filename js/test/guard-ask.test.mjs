@@ -337,8 +337,22 @@ test('Dive follows only the active root conversation, enabled skills and scoped 
   assert.match(read('a'), /Interpret follow-ups.*\n.*screen_mark.*change: true/)
   assert.doesNotMatch(read('a'), /hand_to_user/)
   preset({ sessionId: 'a', preset: 'workspace-write' })
-  assert.match(read('a'), /hand_to_user/)
-  assert.deepEqual(loaded, phone.dive.skills)
+  const original = read('a')
+  assert.match(original, /hand_to_user/)
+  const live = phone.dive
+  assert.deepEqual(loaded, live.skills)
+  phone.dive = {}
+  assert.equal(read('a'), '')
+  phone.dive = { sessionId: 'b', skills: ['dive-dialogue'] }
+  assert.equal(read('a'), '')
+  assert.match(read('b'), /Interpret follow-ups/)
+  phone.dive = structuredClone(live)
+  assert.equal(read('a'), original)
+  assert.deepEqual(loaded, [...live.skills, 'dive-dialogue'])
+  phone.dive = {}
+  preset({ sessionId: 'a', preset: 'read-only' })
+  phone.dive = structuredClone(live)
+  assert.doesNotMatch(read('a'), /hand_to_user|Act only on request/)
   tools.splice(2)
   assert.doesNotMatch(read('a'), /screen_mark|screen_wait|hand_to_user/)
   phone.dive = { sessionId: 'a', skills: ['dive-dialogue'] }

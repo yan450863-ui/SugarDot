@@ -309,7 +309,6 @@ export function apply(ctx, config = {}) {
   const applyList = descriptors => {
     const next = new Map()
     for (const raw of Array.isArray(descriptors) ? descriptors : []) {
-      if (raw?.name === 'screen_mark' && !dive?.sessionId) continue
       const d = normalizeDescriptor(raw)
       if (typeof d === 'string') { log(ctx, 'warn', `skipping capability: ${d}`); continue }
       if (next.has(d.name)) { log(ctx, 'warn', `skipping duplicate capability ${d.name}`); continue }
@@ -370,11 +369,9 @@ export function apply(ctx, config = {}) {
 
   peer.on('notification', (method, params) => {
     if (method === 'capability/changed') void refresh()
-    else if (method === 'dive/update') {
-      const wasActive = !!dive?.sessionId
-      dive = params
-      if (wasActive !== !!dive?.sessionId) void refresh()
-    } else if (method === 'budget/update') {
+    // Keep the tool catalog stable across mode switches. Execution checks the live session.
+    else if (method === 'dive/update') dive = params
+    else if (method === 'budget/update') {
       const next = {}
       for (const key of ['sessionTokenLimit', 'dailyTokenLimit', 'dailyCostLimitCny']) {
         const value = params?.[key]
