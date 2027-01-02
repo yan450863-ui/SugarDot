@@ -43,7 +43,9 @@ sealed interface RemoteState {
     data object Connecting : RemoteState
     data class Connected(val cwd: String, val desktop: Boolean = false, val generation: Int = 0,
                          val phoneModels: Boolean = false, val assistants: Boolean = false,
-                         val metrics: Boolean = false, val web: Boolean = false, val relayed: Boolean = false) : RemoteState
+                         val metrics: Boolean = false, val web: Boolean = false, val relayAddress: RelayAddress? = null) : RemoteState {
+        val relayed get() = relayAddress != null
+    }
     /** The last connection attempt failed, or the link dropped ([RemoteException.Kind.Disconnected]). */
     data class Failed(val error: RemoteException) : RemoteState
 }
@@ -279,11 +281,11 @@ class RemoteEngine internal constructor(
             connectedHost = host
             generation = gen
             Log.i(TAG, "host $hostId gen $gen connected in ${System.currentTimeMillis() - t0} ms (cwd ${rt.cwd})")
-            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen, rt.phoneModels, rt.assistants, rt.metrics, relayed = rt.relayed))
+            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen, rt.phoneModels, rt.assistants, rt.metrics, relayAddress = rt.relayAddress))
             scope.launch { hosts.rememberProject(host, rt.cwd) }
             watchNetwork()
             if (!paired || keepAlive) RemoteService.start(context)
-            if (rt.relayed) watchLan(rt, host)
+            if (rt.relayAddress != null) watchLan(rt, host)
             scope.launch { delay(RestartPolicy.STABLE_MS); if (generation == gen && runtime === rt) restarts.recordHealthy() }
             return rt.peer
         } catch (e: RemoteException) {

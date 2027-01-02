@@ -108,7 +108,7 @@ internal fun DesktopPane(vm: HomeViewModel, host: RemoteHost, state: RemoteState
         })
         Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
             when {
-                state !is RemoteState.Connected -> DesktopEmpty(host.remoteSummary(state), Modifier.weight(1f)) {
+                state !is RemoteState.Connected -> DesktopConnection(host, state, Modifier.weight(1f)) {
                     val connecting = state is RemoteState.Connecting
                     DButton(stringResource(if (connecting) R.string.remote_cancel_connect else R.string.remote_reconnect), {
                         if (connecting) vm.disconnectRemote(host.id) else vm.connectRemote(host.id)

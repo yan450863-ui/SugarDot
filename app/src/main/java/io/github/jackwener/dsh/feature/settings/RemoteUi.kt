@@ -63,6 +63,7 @@ import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.provider.DEFAULT_DEEPSEEK_MODEL
 import io.github.jackwener.dsh.core.remote.RemoteAddress
+import io.github.jackwener.dsh.core.remote.RelayAddress
 import io.github.jackwener.dsh.core.remote.RemoteAuth
 import io.github.jackwener.dsh.core.remote.RemoteEngines
 import io.github.jackwener.dsh.core.remote.RemoteEnv
@@ -256,7 +257,7 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val workspace by vm.workspace.collectAsStateWithLifecycle()
     val states by vm.states.collectAsStateWithLifecycle()
-    workspace?.let { ConnectionFeedback(it, states[it] ?: RemoteState.Idle) }
+    workspace?.let { id -> ConnectionFeedback(id, states[id] ?: RemoteState.Idle, hosts.any { it.id == id && it.desktopBridge }) }
     SettingsGroupTitle(stringResource(R.string.remote_workspace))
     SettingsCard {
         SettingsRow(stringResource(R.string.remote_this_phone), divider = false,
@@ -500,16 +501,27 @@ internal fun readPairingImage(bytes: ByteArray): String? {
 }
 
 @Composable
-private fun ConnectionFeedback(id: String, state: RemoteState) {
+internal fun ConnectionFeedback(id: String, state: RemoteState, desktop: Boolean = false) {
     val feedback = rememberFeedback()
-    val label = remoteStateText(state)
+    val label = if (desktop && state is RemoteState.Connected) stringResource(state.connectionNotice()) else remoteStateText(state)
     var request by remember(id) { mutableStateOf<Long?>(null) }
+    var previous by remember(id) { mutableStateOf(state) }
     LaunchedEffect(id, state) {
-        if (state is RemoteState.Connected || state is RemoteState.Failed) {
+        val last = previous
+        if (desktop && state is RemoteState.Connected && last is RemoteState.Connected && last.relayAddress != state.relayAddress) {
+            feedback.show(label)
+        } else if (state is RemoteState.Connected || state is RemoteState.Failed && !desktop) {
             request?.let { feedback.show(label, error = state is RemoteState.Failed, request = it) }
         }
         request = if (state is RemoteState.Connecting) feedback.begin() else null
+        previous = state
     }
+}
+
+internal fun RemoteState.Connected.connectionNotice() = when (relayAddress) {
+    null -> R.string.remote_connected_direct
+    RelayAddress.Default -> R.string.remote_connected_relay
+    RelayAddress.Fallback -> R.string.remote_connected_fallback
 }
 
 @Composable
@@ -547,6 +559,7 @@ internal fun RemoteHost.remoteSummary(state: RemoteState): String {
 
 @Composable
 private fun RemoteHost.connectionSummary(state: RemoteState): String {
+    if (desktopBridge && state is RemoteState.Connected) return stringResource(state.connectionNotice())
     if (webHost) return when {
         state is RemoteState.Failed && state.error.kind == RemoteException.Kind.Auth -> stringResource(R.string.remote_web_pair_again)
         state is RemoteState.Failed && state.error.kind == RemoteException.Kind.Initialize -> stringResource(R.string.remote_web_pair_failed)

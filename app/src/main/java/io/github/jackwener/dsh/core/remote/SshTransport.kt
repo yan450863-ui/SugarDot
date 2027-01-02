@@ -58,6 +58,7 @@ class RemoteException(
     val presentedKey: String? = null,
     val presentedFingerprint: String? = null,
     cause: Throwable? = null,
+    val relayAddress: RelayAddress? = null,
 ) : Exception(message, cause) {
     enum class Kind {
         Offline, Dns, Timeout, Refused, Unreachable, RelayNetwork, HostKeyUnknown, HostKeyChanged, Auth, KeyInvalid, KeyPassphrase,
@@ -113,7 +114,8 @@ class SshConnection private constructor(
     private val stderr: StderrTail,
 ) : Closeable {
     private var tunnel: RelayTunnel? = null
-    internal val relayed get() = tunnel != null
+    internal val relayAddress get() = tunnel?.address
+    internal val relayed get() = relayAddress != null
     val isOpen: Boolean get() = session.isOpen && channel.isOpen
 
     // Windows PowerShell fixes its redirected input code page before processing the first line.

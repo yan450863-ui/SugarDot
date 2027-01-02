@@ -81,6 +81,7 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.session.ApprovalOutcome
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
+import io.github.jackwener.dsh.feature.settings.ConnectionFeedback
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.LocalSkin
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
@@ -193,6 +194,9 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val hosts = allPairedHosts.filter { it.workspaceHost }
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
     val desktop = hosts.firstOrNull { it.id == host && (it.desktopBridge || it.webHost) }
+    if (desktop?.desktopBridge == true) {
+        ConnectionFeedback(desktop.id, remoteStates[desktop.id] ?: RemoteState.Idle, desktop = true)
+    }
     val browser = remember(desktop?.id) { DesktopBrowse() }
     val inDesktop = desktop != null && (desktop.webHost || !browser.phoneChat)
     fun showDesktop(row: DesktopRow) {

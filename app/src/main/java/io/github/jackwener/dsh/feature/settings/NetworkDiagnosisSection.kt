@@ -109,20 +109,11 @@ internal fun NetworkDiagnosisSection() {
             }))
         }
     }
-    val vpn = stringResource(when (snapshot.vpn) {
-        NetworkDiagnosis.Vpn.Active -> R.string.network_diagnosis_vpn_active
-        NetworkDiagnosis.Vpn.NotDetected -> R.string.network_diagnosis_vpn_not_detected
-        NetworkDiagnosis.Vpn.Unknown -> R.string.network_diagnosis_unknown
-    })
+    val vpn = stringResource(vpnLabel(snapshot.vpn))
     SettingsCard(Modifier.padding(top = 12.dp)) {
         FunctionSettingsGroup(stringResource(R.string.network_diagnosis_configuration), vpn, R.drawable.dsw_settings_outline) {
             SettingsRow(stringResource(R.string.network_diagnosis_vpn), vpn, divider = false)
-            SettingsRow(stringResource(R.string.network_diagnosis_system_proxy), stringResource(when (snapshot.systemProxy) {
-                NetworkDiagnosis.ProxyConfig.Manual -> R.string.network_diagnosis_manual_proxy
-                NetworkDiagnosis.ProxyConfig.Pac -> R.string.network_diagnosis_pac
-                NetworkDiagnosis.ProxyConfig.Absent -> R.string.network_diagnosis_absent
-                NetworkDiagnosis.ProxyConfig.Unknown -> R.string.network_diagnosis_unknown
-            }))
+            SettingsRow(stringResource(R.string.network_diagnosis_system_proxy), stringResource(systemProxyLabel(snapshot.systemProxy)))
             SettingsRow(stringResource(R.string.network_diagnosis_app_proxy), stringResource(presenceLabel(snapshot.appProcessProxy)))
         }
         FunctionSettingsGroup(stringResource(R.string.network_diagnosis_other_clients),
@@ -132,6 +123,19 @@ internal fun NetworkDiagnosisSection() {
             SettingsRow(stringResource(R.string.network_diagnosis_linux_proxy), stringResource(presenceLabel(snapshot.linuxProxy)))
         }
     }
+}
+
+internal fun vpnLabel(vpn: NetworkDiagnosis.Vpn) = when (vpn) {
+    NetworkDiagnosis.Vpn.Active -> R.string.network_diagnosis_vpn_active
+    NetworkDiagnosis.Vpn.NotDetected -> R.string.network_diagnosis_vpn_not_detected
+    NetworkDiagnosis.Vpn.Unknown -> R.string.network_diagnosis_unknown
+}
+
+internal fun systemProxyLabel(proxy: NetworkDiagnosis.ProxyConfig) = when (proxy) {
+    NetworkDiagnosis.ProxyConfig.Manual -> R.string.network_diagnosis_manual_proxy
+    NetworkDiagnosis.ProxyConfig.Pac -> R.string.network_diagnosis_pac
+    NetworkDiagnosis.ProxyConfig.Absent -> R.string.network_diagnosis_absent
+    NetworkDiagnosis.ProxyConfig.Unknown -> R.string.network_diagnosis_unknown
 }
 
 private fun presenceLabel(presence: NetworkDiagnosis.Presence) = when (presence) {

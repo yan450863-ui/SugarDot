@@ -17,6 +17,8 @@ internal class RelayTunnel(grant: String, endpoint: String = "wss://${RelayDns.H
     val port = listener.localPort
     private val banner = CountDownLatch(1)
     private val connected = CountDownLatch(1)
+    private val dns = RelayDns()
+    val address get() = dns.address
     @Volatile private var socket: Socket? = null
     @Volatile private var closed = false
     @Volatile private var reachedRelay = false
@@ -24,12 +26,12 @@ internal class RelayTunnel(grant: String, endpoint: String = "wss://${RelayDns.H
     @Volatile private var web: WebSocket? = null
 
     fun awaitHost() {
-        val web = client.newWebSocket(request, this)
+        val web = client.newBuilder().dns(dns).build().newWebSocket(request, this)
         this.web = web
         // Wait for the SSH server banner before connecting MINA.
         if (!banner.await(15, TimeUnit.SECONDS) || closed) {
-            if (!reachedRelay) throw RemoteException(RemoteException.Kind.RelayNetwork, "Relay connection failed")
-            throw RemoteException(RemoteException.Kind.Unreachable, "Relay offline")
+            if (!reachedRelay) throw RemoteException(RemoteException.Kind.RelayNetwork, "Relay connection failed", relayAddress = address)
+            throw RemoteException(RemoteException.Kind.Unreachable, "Relay offline", relayAddress = address)
         }
         thread(name = "relay-ssh", isDaemon = true) {
             try {
@@ -71,7 +73,7 @@ internal class RelayTunnel(grant: String, endpoint: String = "wss://${RelayDns.H
         web?.cancel()
     }
     companion object {
-        private val client = OkHttpClient.Builder().dns(RelayDns())
+        private val client = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS).followRedirects(false).build()
     }
 }

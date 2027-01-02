@@ -13,11 +13,14 @@ class RelayDnsTest {
         val addresses = listOf(InetAddress.getByName("::1"), InetAddress.getByName("127.0.0.1"))
         val dns = RelayDns { addresses }
         assertSame(addresses, dns.lookup(RelayDns.HOST))
+        assertEquals(RelayAddress.Default, dns.address)
     }
 
     @Test fun onlyTheRelayGetsAFallback() {
         val dns = RelayDns { throw UnknownHostException(it) }
         assertEquals("38.60.227.232", dns.lookup(RelayDns.HOST).single().hostAddress)
+        assertEquals(RelayAddress.Fallback, dns.address)
+        assertEquals(RelayAddress.Default, RelayDns().address)
         assertThrows(UnknownHostException::class.java) { dns.lookup("proxy.example") }
     }
 
@@ -29,6 +32,7 @@ class RelayDnsTest {
         }
         try {
             assertEquals("38.60.227.232", dns.lookup(RelayDns.HOST).single().hostAddress)
+            assertEquals(RelayAddress.Fallback, dns.address)
         } finally {
             release.countDown()
         }

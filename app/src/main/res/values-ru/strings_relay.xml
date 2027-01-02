@@ -1,4 +1,19 @@
 <resources>
+    <string name="remote_phone_network">Сеть</string>
+    <string name="remote_system_proxy">Прокси системы</string>
+    <string name="remote_app_proxy">Прокси приложения</string>
+    <string name="remote_connected_direct">Прямое подключение</string>
+    <string name="remote_connected_relay">Подключено через ретранслятор</string>
+    <string name="remote_connected_fallback">Ретранслятор подключён по резервному адресу</string>
+    <string name="remote_last_failure">Последняя ошибка</string>
+    <string name="remote_relay_unreachable">Нет связи с ретранслятором</string>
+    <string name="remote_link_timeout">Время ожидания истекло</string>
+    <string name="remote_relay_no_desktop">Нет связи с компьютером через ретранслятор</string>
+    <string name="remote_route_fallback">Напрямую → ретранслятор (резервный адрес)</string>
+    <string name="remote_route_relay">Напрямую → ретранслятор</string>
+    <string name="remote_check_desktop">Проверьте, доступен ли SugarDot Connect на компьютере.</string>
+    <string name="remote_global_proxy_hint">Если включён глобальный прокси, соединение не проходит. В настройках прокси выберите прямое подключение для SugarDot и повторите попытку.</string>
+    <string name="remote_check_network">Проверьте подключение телефона или смените сеть и повторите попытку.</string>
     <string name="remote_relay_network">Нет связи с ретранслятором. Проверьте сеть или прокси.</string>
     <string name="remote_keep_alive">Оставаться на связи</string>
     <string name="remote_keep_detail">Разрешите работу в фоне и уведомления о завершении задач и запросах подтверждения в текущем чате.</string>
