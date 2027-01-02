@@ -44,10 +44,13 @@ internal fun ServiceTool(icon: Int, label: String, primary: Boolean = false, ena
 }
 
 @Composable
-internal fun ServiceChip(label: String, icon: Int? = null, enabled: Boolean = true, click: () -> Unit) {
+internal fun ServiceChip(label: String, icon: Int? = null, enabled: Boolean = true, compact: Boolean = false, click: () -> Unit) {
     val blue = if (enabled) serviceBlue else serviceMuted
-    Box(Modifier.heightIn(min = 44.dp).pressable(click, Radius.md, enabled = enabled),contentAlignment = Alignment.Center) {
-        Row(Modifier.background(blue.copy(.095f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+    val padding = if (compact) PaddingValues(horizontal = 8.dp, vertical = 3.dp)
+        else PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+    Box(Modifier.sizeIn(minWidth = if (compact) 48.dp else 0.dp, minHeight = if (compact) 48.dp else 44.dp).pressable(click, Radius.md, enabled = enabled),
+        contentAlignment = Alignment.Center) {
+        Row(Modifier.background(blue.copy(.095f), Radius.tile).padding(padding),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (icon != null) DIcon(icon, size = 14.dp, tint = blue)
             Text(label, color = blue, style = DshType.xxs12m, maxLines = 1, overflow = TextOverflow.Ellipsis)

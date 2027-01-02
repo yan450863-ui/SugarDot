@@ -30,9 +30,21 @@ class UsageReportTest {
         val day = range(UsagePeriod.Day)
         assertEquals(23 * 3600L, day.until - day.since!!)
         assertEquals("23", day.buckets(emptySet()).last().key)
+        assertEquals("10:00 – 11:00", day.buckets(emptySet())[10].label)
+        assertEquals("3月4日 · 周一", range(UsagePeriod.Week).buckets(emptySet()).first().label)
         assertEquals("2024-03-04", range(UsagePeriod.Week).buckets(emptySet()).first().key)
         assertEquals(29, range(UsagePeriod.Month, -1).buckets(emptySet()).size)
         assertEquals(4, range(UsagePeriod.All).buckets(setOf("2023-12")).size)
+    }
+    @Test fun selectedHourAndTotalUseCompactTokens() {
+        val report = UsageReport.parse(JSONObject("""{"rate":7,"points":[
+            {"bucket":"10","input":688290,"output":1400,"calls":2},
+            {"bucket":"11","input":1400000,"calls":1}]}"""), range(UsagePeriod.Day))
+        val hour = report.split(UsageGroup.All).single().points[10]!!
+        assertEquals("689.7K", hour.amount(UsageMetric.Tokens))
+        assertEquals("688.3K", compactUsage(hour.input))
+        assertEquals("2.09M", report.total.amount(UsageMetric.Tokens))
+        assertEquals("2.12B", compactUsage(2_120_000_000L))
     }
     @Test fun weightedTotals() {
         val one = UsageNumbers(input=300, output=100, read=70, cacheInput=200, timed=1, ttft=200, decodeMs=1000, decodeOut=100, cost=.05)
