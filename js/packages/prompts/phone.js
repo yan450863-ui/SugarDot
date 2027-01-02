@@ -62,6 +62,9 @@ export function screenSection(descriptors = [], permissionPreset) {
   const find = available.has('screen_find')
     ? '- screen_find(query) lists matching nodes without acting. Select by current ID only after checking the row.\n'
     : ''
+  const mark = available.has('screen_mark')
+    ? '- screen_mark(screen: "main", node or text or frameId+x+y) draws a temporary circle, arrow, box or point over the user’s screen. Optional follow=true waits for a click. kind=clear removes the mark. [SugarDive · 主屏] is live voice input.\n'
+    : ''
   const route = available.has('screen_tap') && available.has('screen_read')
     ? '- If this turn offers a matching routeId, check the starting page, then use screen_tap(routeId) alone for reviewed navigation. Verify the page and remaining conditions. For route_stopped, read once and continue there with individual controls. Never replay a stopped route or use a hint as permission.\n'
     : ''
@@ -77,7 +80,7 @@ export function screenSection(descriptors = [], permissionPreset) {
 - "Effect: nothing changed on screen." only describes the visible result. Verify the outcome before proceeding, do not repeat the action. If the app says you are going too fast or hit a limit, stop and tell the user. "Effect: switched to <app>" means another app came to the front.
 - [Navigation hint] is advice. Recheck stale or ambiguous targets, then correct the next command. A page change alone does not prove success. Respect user takeover, denials and system restrictions.
 - On both main and agent screens, a hidden keyboard or no_visible_change can still mean the field is ready. Use screen_type directly instead of tapping repeatedly. For a single field or connected editor use screen_type(text=…) on the same screen, without coordinates. For a matching empty [input] use screen_type(node="input", text=…). Otherwise use the editor ID or field x,y (include frameId for screenshot pixels). Do not request focus. If it fails, check text mode or locate the field from a fresh capture. On input_unconfirmed, inspect the draft. Do not retry or submit.
-${preview}${guide}${find}${wheel}${route}${notes}
+${preview}${guide}${find}${mark}${wheel}${route}${notes}
 `
 }
 

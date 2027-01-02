@@ -27,6 +27,7 @@ import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -87,6 +88,8 @@ internal class ScreenControlOverlay(
     private var endedUntil = 0L
     private var stopJob: Job? = null
     private var hidden = 0
+    private var mark: DiveMark? = null
+    private var expiry: Job? = null
     private var edgeMist: EdgeMist? = null
     private var capsule: TextView? = null
     internal val occupiesTop get() = capsule != null
@@ -98,6 +101,7 @@ internal class ScreenControlOverlay(
                 return
             }
             screenOn = intent.action == Intent.ACTION_SCREEN_ON
+            if (!screenOn) clearMark()
             render()
         }
     }
@@ -154,6 +158,7 @@ internal class ScreenControlOverlay(
 
     private fun stop() {
         val id = target?.session ?: return
+        clearMark(id)
         if (stopJob?.isActive == true || phase == Phase.Ended) return
         if (AgentStatus.roots(store.status.value)[id].let { it == null || it == RowStatus.Idle }) return
         phase = Phase.Stopping
@@ -250,13 +255,47 @@ internal class ScreenControlOverlay(
         if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
     }
 
+    private fun fullScreen() = window(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+        if (Build.VERSION.SDK_INT >= 30) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+    }
+
+    fun showMark(view: DiveMark): Boolean {
+        if (closed || !screenOn) return false
+        clearMark()
+        if (hidden > 0) view.visibility = View.GONE
+        if (runCatching { wm.addView(view, fullScreen()) }.isFailure) return false
+        mark = view
+        expiry = scope.launch { delay(15_000); clearMark() }
+        return true
+    }
+
+    fun clearMark(session: String? = null, clicked: Boolean = false) {
+        val view = mark ?: return
+        if (session != null && view.session != session) return
+        mark = null
+        expiry?.cancel()
+        runCatching { wm.removeViewImmediate(view) }
+        view.dismissed.complete(clicked)
+    }
+
+    fun onScreenEvent(event: AccessibilityEvent) {
+        val current = mark ?: return
+        if (event.windowId == current.window) {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_VIEW_CLICKED -> clearMark(clicked = true)
+                AccessibilityEvent.TYPE_VIEW_SCROLLED, AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> clearMark()
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED ->
+                    if (event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0) clearMark()
+            }
+        } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.packageName?.toString() != service.packageName) clearMark()
+    }
+
     private fun attachMist(): EdgeMist? {
         val view = EdgeMist(service)
-        val lp = window(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
-            if (Build.VERSION.SDK_INT >= 30) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            }
-        }
+        val lp = fullScreen()
         view.setOnApplyWindowInsetsListener { _, insets ->
             view.updateRoundedCorners(insets)
             val safe = insets.displayCutout?.safeInsetTop ?: 0
@@ -321,20 +360,26 @@ internal class ScreenControlOverlay(
         var counted = false
         try {
             withContext(Dispatchers.Main.immediate) {
-                val visible = capsule?.visibility == View.VISIBLE
+                val visible = capsule?.visibility == View.VISIBLE || mark?.visibility == View.VISIBLE
                 hidden++
                 counted = true
+                mark?.visibility = View.GONE
                 render()
                 if (visible) { nextScreenFrame(); nextScreenFrame() }
             }
             return block()
         } finally {
-            if (counted) withContext(NonCancellable + Dispatchers.Main.immediate) { hidden--; render() }
+            if (counted) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                hidden--
+                if (hidden == 0) mark?.visibility = View.VISIBLE
+                render()
+            }
         }
     }
 
     fun close() {
         closed = true
+        clearMark()
         monitor.cancel()
         // A stop already requested by the user is allowed to finish on unbind.
         service.unregisterReceiver(screenEvents)

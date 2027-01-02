@@ -71,12 +71,16 @@ import io.github.jackwener.dsh.core.platform.DeviceShell
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.core.session.TakeoverAnswer
 import io.github.jackwener.dsh.service.DshAccessibilityService
+import io.github.jackwener.dsh.service.DiveMark
 import io.github.jackwener.dsh.service.DshInputMethodService
 import io.github.jackwener.dsh.core.capability.HostProfiles
 import io.github.jackwener.dsh.core.capability.screenRegions
 import io.github.jackwener.dsh.service.ScreenSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -839,6 +843,60 @@ class ScreenTools @Inject constructor(
     }
 
     override val tools = listOf(
+        object : ScreenTool("screen_mark", Risk.read, true,
+            "Show a temporary, touch-through guide on the user's main screen. Never taps. Use screen: main.", {
+                string("kind", "Default circle", enum = listOf("circle", "arrow", "box", "point", "clear"))
+                string("node", "Current element or OCR id")
+                string("text", "Unique visible label")
+                number("x", "Screenshot pixel"); number("y", "Screenshot pixel")
+                string("frameId", "Required for x,y")
+                bool("follow", "Wait up to 15s for a user click before the next guidance step")
+            }) {
+            override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
+                val sid = call.sessionId
+                if (!call.viaEngine || call.unattended || t.agent || sessions.get().notebookPrompt(sid) == null)
+                    return ToolResult.error("not_authorized", "Use screen: main in a local user conversation.")
+                val service = svc()
+                val overlay = service.controlOverlay ?: stale()
+                val kind = args.str("kind") ?: "circle"
+                if (kind == "clear") {
+                    withContext(Dispatchers.Main.immediate) { overlay.clearMark(sid) }
+                    return ToolResult.text("Guide cleared.")
+                }
+                val token = knowledge.turnToken(sid)
+                val d = t.displayId
+                val current = read(call, d)
+                val window = current.snap.windowId ?: stale()
+                val hit = locate(call, d, args, current)
+                val bounds = Rect()
+                if (hit != null) {
+                    if (hit.node != null) hit.node.getBoundsInScreen(bounds)
+                    if (bounds.isEmpty) bounds.set(hit.x, hit.y, hit.x, hit.y)
+                } else {
+                    if ("frameId" !in args) throw InvalidArgsException("Give node, text or frameId with x,y.")
+                    val p = point(call, d, args, current.frame)
+                    bounds.set(p.x, p.y, p.x, p.y)
+                }
+                val m = metrics(d)
+                val guide = withContext(Dispatchers.Main.immediate) {
+                    EngineCalls.ensureCallActive()
+                    if (lock.isLocked || knowledge.turnToken(sid) !== token || service.controlOverlay !== overlay ||
+                        io.github.jackwener.dsh.feature.settings.KeychainWindow.active ||
+                        !SugarDive.samePage(current.frame, read(call, d).frame)) stale()
+                    DiveMark(service, sid, window, kind, bounds, m.widthPixels, m.heightPixels)
+                        .also { if (!overlay.showMark(it)) stale() }
+                }
+                if (args.bool("follow") != true) return ToolResult.text("Guide shown. Nothing tapped.")
+                return try {
+                    if (guide.dismissed.await()) ToolResult.text("User clicked. Read screen: main again to check the result.")
+                    else ToolResult.text("Guide ended. Wait for the user's next instruction.")
+                } finally {
+                    if (!guide.dismissed.isCompleted) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                        if (!guide.dismissed.isCompleted) overlay.clearMark(sid)
+                    }
+                }
+            }
+        },
         object : ScreenTool("screen_read", Risk.read, true,
             "Read controls [e12], flags and pixel centers. Sparse pages add OCR IDs [t3]. Use current IDs for actions.", {
                 bool("ocr", "Force text recognition")
