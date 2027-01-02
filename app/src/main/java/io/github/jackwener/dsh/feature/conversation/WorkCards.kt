@@ -66,16 +66,16 @@ internal fun WorkTitle(icon: Int, title: String, tail: @Composable () -> Unit = 
 
 @Composable
 internal fun WorkContext(provider: String, model: String, meter: ContextMeter, conversation: Conversation, window: Long, parts: Map<String, Int>) {
-    val usage = conversation.turns.lastOrNull { it.usage.cacheHitRate != null }?.usage
+    val usage = conversation.usage
     val liveText = (conversation.turns.lastOrNull()?.blocks?.lastOrNull() as? Block.Text)?.takeIf { it.streaming }?.text
     val extra = ((liveText?.length ?: 0) + 2L) / 3L
-    WorkContextCard(provider, model, meter, usage, window, parts, extra, estimated = conversation.contextEstimated)
+    WorkContextCard(provider, model, meter, usage, window, parts, extra, estimated = conversation.contextEstimated, averageSpeed = conversation.averageSpeed, showTotals = true)
 }
 
 @Composable
 internal fun WorkContextCard(provider: String, model: String, meter: ContextMeter, usage: Usage?, window: Long,
                              parts: Map<String, Int>, extra: Long = 0, estimated: Boolean = false,
-                             openModel: (() -> Unit)? = null) {
+                             averageSpeed: Double? = null, showTotals: Boolean = false, openModel: (() -> Unit)? = null) {
     val baseline = meter.tokens.takeIf { it > 0 } ?: parts.values.sumOf { it.toLong() }
     val known = window > 0 && baseline + extra > 0
     val fraction = if (known) ((baseline + extra).toFloat() / window).coerceIn(0f, 1f) else 0f
@@ -95,12 +95,16 @@ internal fun WorkContextCard(provider: String, model: String, meter: ContextMete
             WorkMetric(stringResource(R.string.sd_context), if (known) prefix + contextPercent(baseline + extra, window) else "—", fraction, workBlue)
             WorkMetric(stringResource(R.string.work_cache), usage?.displayHitRate() ?: "—", usage?.cacheHitRate?.toFloat() ?: 0f, sea)
         }
+        if (showTotals && usage != null) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            WorkMetric(stringResource(R.string.work_avg_speed), averageSpeed?.let { "%.1f".format(it) } ?: "—", null, workBlue)
+            WorkMetric(stringResource(R.string.work_token_total), usage.total.takeIf { it > 0 }?.toString() ?: "—", null, sea)
+        }
         ContextMap(parts, meter.tokens, window, extra)
     }
 }
 
 @Composable
-internal fun RowScope.WorkMetric(label: String, value: String, fraction: Float, tint: Color) {
+internal fun RowScope.WorkMetric(label: String, value: String, fraction: Float?, tint: Color) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = DshType.xxxs11, color = workMuted, fontWeight = FontWeight.SemiBold)
         Text(buildAnnotatedString {
@@ -108,7 +112,7 @@ internal fun RowScope.WorkMetric(label: String, value: String, fraction: Float, 
             if (value.endsWith("%")) withStyle(SpanStyle(fontSize = 14.sp)) { append("%") }
         }, style = DshType.base16m.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
             color = if (tint == sea) sea else workInk, maxLines = 1)
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(workLine)) {
+        if (fraction != null) Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(workLine)) {
             Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(tint.copy(alpha = .72f), CircleShape))
         }
     }
@@ -364,6 +368,7 @@ internal fun TaskBadge(icon: Int, tone: Color) {
 
 @Composable
 internal fun WorkEnvironment(host: String, directory: String, external: String?, showExternal: Boolean = true,
+                             files: @Composable () -> Unit = {},
                              onOpen: (() -> Unit)? = null) {
     WorkCard(if (onOpen == null) Modifier else Modifier.pressable(onOpen, Radius.lg)) {
         WorkTitle(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_workspace)) {
@@ -381,5 +386,6 @@ internal fun WorkEnvironment(host: String, directory: String, external: String?,
             }
             if (onOpen != null) DIcon(R.drawable.dsw_chevron_right_outline, size = 13.dp, tint = workMuted)
         }
+        files()
     }
 }

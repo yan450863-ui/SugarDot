@@ -363,6 +363,8 @@ data class Turn(
     val outputSpeedPartial: Boolean = false,
     val firstTokenLatencyMs: Long? = null,
     val firstTextLatencyMs: Long? = null,
+    val timedTokens: Long = 0,
+    val timedMillis: Long = 0,
 ) {
     val endReason: EndReason? get() = endReasonOf(status, outcome)
     /** The closing assistant reply: the final text block, shown outside the process fold. */
@@ -381,6 +383,9 @@ data class Conversation(
     val contextEstimated: Boolean = false,
 ) {
     val isEmpty get() = turns.isEmpty()
+    val averageSpeed: Double? get() = turns.sumOf { it.timedMillis }.takeIf { it > 0 }?.let { ms ->
+        turns.sumOf { it.timedTokens } * 1000.0 / ms
+    }
     fun tool(callId: String): Block.Tool? = turns.asSequence().flatMap { it.blocks }.filterIsInstance<Block.Tool>().firstOrNull { it.callId == callId }
 }
 
@@ -561,7 +566,8 @@ object Projector {
                 browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 }
                     ?.let { timedOutput * 1000.0 / it },
                 outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0,
-                firstTokenLatencyMs = firstTokenLatencyMs, firstTextLatencyMs = firstTextLatencyMs)
+                firstTokenLatencyMs = firstTokenLatencyMs, firstTextLatencyMs = firstTextLatencyMs,
+                timedTokens = timedOutput, timedMillis = outputDurationMs)
         }
     }
 

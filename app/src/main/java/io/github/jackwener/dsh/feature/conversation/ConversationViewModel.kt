@@ -453,10 +453,12 @@ class HomeViewModel @Inject constructor(
         activeTemporary.value = null
     }
 
+    internal fun stopTemporary() { temporaryRequest?.cancel() }
+
     internal fun sendTemporary(chat: TemporaryChat) {
-        if (activeTemporary.value !== chat || chat.busy || chat.input.isBlank()) return
-        val question = chat.input.trim()
-        chat.input = ""
+        if (activeTemporary.value !== chat || chat.busy || chat.input.text.isBlank()) return
+        val question = chat.input.text.trim()
+        chat.input = androidx.compose.ui.text.input.TextFieldValue()
         chat.error = ""
         chat.busy = true
         chat.messages.add("user" to question)
@@ -464,10 +466,10 @@ class HomeViewModel @Inject constructor(
             try {
                 val reply = temporaryReply(java.util.UUID.randomUUID().toString(), chat.messages.toList(), chat.instruction)
                 if (activeTemporary.value === chat) chat.messages.add("assistant" to reply)
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) {
+            } catch (e: Exception) {
                 chat.messages.removeAt(chat.messages.lastIndex)
-                if (chat.input.isBlank()) chat.input = question
+                if (chat.input.text.isBlank()) chat.input = androidx.compose.ui.text.input.TextFieldValue(question)
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 chat.error = e.localizedMessage.orEmpty()
             } finally { chat.busy = false }
         }
@@ -660,6 +662,28 @@ class HomeViewModel @Inject constructor(
         store.setArchived(id, archived)
         if (archived && id == this@HomeViewModel.id) newSession()
     }
+    internal fun batchSessions(ids: Set<String>, deleting: Boolean, project: String?, done: (Set<String>) -> Unit) {
+        viewModelScope.launch {
+            val failed = mutableSetOf<String>()
+            for (target in ids) try {
+                val row = checkNotNull(store.historyEntry(target))
+                check(row.canManageHistory(rowStatus.value[target] ?: RowStatus.Idle))
+                if (deleting) {
+                    store.delete(target)
+                    if (target == id) newSession()
+                } else {
+                    awaitWorkspace(target)
+                    if (store.moveSessionToProject(target, project) && target == id) {
+                        requestedWorkspaceFile.value = null
+                        workspaceDetails.value = null
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { failed += target }
+            done(failed)
+        }
+    }
+
     fun delete(id: String) = viewModelScope.launch {
         store.delete(id)
         if (id == this@HomeViewModel.id) newSession()

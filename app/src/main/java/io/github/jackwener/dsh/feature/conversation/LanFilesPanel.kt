@@ -34,11 +34,9 @@ internal fun LanFilesPanel(vm: HomeViewModel, id: String, preset: PermissionPres
     val computers = hosts.filter { it.filesOnly }
     val link = links[id]
     var open by remember { mutableStateOf(false) }
-    PanelSummary(R.drawable.dsw_folder_open_outline, "局域网文件",
-        link?.let { it.folder + " · " + it.host.host } ?: "在本机对话中查找、收发电脑文件",
-        if (link?.tools != null) "电脑工具" else if (link != null) "已选择" else if (computers.isEmpty()) "配对" else "选择电脑", Color(0xff328c83)) {
-        if (computers.isEmpty()) pair() else open = true
-    }
+    io.github.jackwener.dsh.core.designsystem.MenuItem(
+        link?.let { it.folder + " · " + it.host.host } ?: if (computers.isEmpty()) "配对电脑" else "选择电脑",
+        { if (computers.isEmpty()) pair() else open = true }, R.drawable.dsw_folder_open_outline)
     if (!open) return
     val scope = rememberCoroutineScope()
     val context = LocalContext.current

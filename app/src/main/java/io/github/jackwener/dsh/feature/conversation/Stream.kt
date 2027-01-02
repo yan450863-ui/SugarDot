@@ -472,7 +472,13 @@ internal fun ChatStream(
                             val session = live.sessionId
                             val offer = remember(session, turn, book) { book?.let { themeOffer(session, conv.turns, turn, it) } }
                             if (offer == null) Text(stringResource(R.string.skin_invalid), color = Dsh.colors.labelSecondary)
-                            else androidx.compose.runtime.key(session, offer.skin.id) { ThemeReplyCard(offer, book?.personal?.get(offer.skin.id)) }
+                            else androidx.compose.runtime.key(session, offer.skin.id) {
+                                val workspace = artifacts?.takeIf { files ->
+                                    offer.file != null && files.sessionId == session && isWorkspaceImagePath(offer.file) &&
+                                        conv.turns.takeWhile { it.key != turn.key }.plus(turn).any { offer.file in files.changedFiles(it.endTime) }
+                                }
+                                ThemeReplyCard(offer, book?.personal?.get(offer.skin.id), workspace)
+                            }
                         }
                     }
                     is ConversationRow.Footer -> {
@@ -532,7 +538,7 @@ internal fun ChatStream(
 
 
 @Composable
-private fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, onClick: () -> Unit) {
+internal fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, onClick: () -> Unit) {
     val c = Dsh.colors
     val angle = if (running) rememberInfiniteTransition(label = "return-to-bottom").animateFloat(
         0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "border-angle",

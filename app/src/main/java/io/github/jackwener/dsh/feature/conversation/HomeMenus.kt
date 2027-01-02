@@ -78,7 +78,7 @@ internal fun HomeMenus(
         SideEffect { if (state.anchors != anchors) state.updateAnchors(anchors, state.targetValue) }
         // The first layout may precede anchor installation, including on state restoration.
         fun displacement() = state.offset.takeUnless { it.isNaN() } ?: 0f
-        val fling = AnchoredDraggableDefaults.flingBehavior(state, positionalThreshold = { it * .35f }, animationSpec = tween(220))
+        val fling = AnchoredDraggableDefaults.flingBehavior(state, positionalThreshold = { it * (if (state.settledValue == HomeMenu.Right) .2f else .35f) }, animationSpec = tween(220))
         val visible = leftActive || rightActive
         Box(Modifier.fillMaxSize().anchoredDraggable(state, reverseDirection = false,
             orientation = Orientation.Horizontal, interactionSource = interaction, flingBehavior = fling)) {

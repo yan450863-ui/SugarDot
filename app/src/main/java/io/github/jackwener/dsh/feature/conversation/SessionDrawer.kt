@@ -146,6 +146,7 @@ internal fun SessionDrawer(
     onMove: (String, String?, (String?) -> Unit) -> Unit,
     onArchive: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
+    onBatch: (Set<String>, Boolean, String?, (Set<String>) -> Unit) -> Unit,
     onTemporary: (() -> Unit)? = null,
     projectIndex: WorkspaceIndex? = null,
     onNewInProject: (String?) -> Unit = {},
@@ -291,9 +292,41 @@ internal fun SessionDrawer(
                     shown.groupBy { projectIndex.bindings[it.id]?.projectId?.takeIf(ids::contains) }
                 }
             }
+            val visibleRows = if (grouped.isEmpty()) shown else grouped.flatMap { (id, rows) ->
+                if ((id?.let { "project:$it" } ?: "default") in folders) rows else emptyList()
+            }
+            val eligible = visibleRows.filter { it.canManageHistory(status[it.id] ?: RowStatus.Idle) }
+                .mapTo(mutableSetOf()) { it.id }
+            var picked by remember(workspaceId, drawerOpen, filter, needle, folders, searching) { mutableStateOf(emptySet<String>()) }
+            var applying by remember { mutableStateOf(false) }
+            val selectedRows = visibleRows.filter { it.id in picked }
+            val selecting = selectedRows.isNotEmpty()
+            var confirmDelete by remember(picked, selecting) { mutableStateOf(false) }
+            val context = LocalContext.current
+            fun toggle(id: String) {
+                if (!applying) picked = if (id in picked) picked - id else if (id in eligible) picked + id else picked
+            }
+            fun applyBatch(delete: Boolean, project: String?) {
+                val ids = selectedRows.mapTo(mutableSetOf()) { it.id }
+                applying = true
+                onBatch(ids, delete, project) { failed ->
+                    applying = false
+                    picked = failed
+                    android.widget.Toast.makeText(context, context.getString(R.string.batch_result, ids.size - failed.size, failed.size), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            BackHandler(drawerOpen && selecting) { if (!applying) picked = emptySet() }
+            if (selecting) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.history_selected, selectedRows.size), Modifier.weight(1f), style = DshType.s14m)
+                DButton(stringResource(R.string.file_all), { picked = eligible }, variant = BtnVariant.Ghost, enabled = !applying)
+                DButton(stringResource(R.string.cancel), { picked = emptySet() }, variant = BtnVariant.Ghost, enabled = !applying)
+            }
+            if (confirmDelete) DeleteHistoryDialog(selectedRows.joinToString("、") { it.title }, selectedRows.size,
+                selectedRows.all { it.id in eligible }, { confirmDelete = false }, { applyBatch(true, null) })
             val target = moving
-            if (target != null && projectIndex != null) {
+            if (target != null && projectIndex != null && (target.isNotEmpty() || selecting)) {
                 val current = projectIndex.bindings[target]?.projectId
+                val batch = target.isEmpty()
                 var busy by remember(target) { mutableStateOf(false) }
                 var problem by remember(target) { mutableStateOf<String?>(null) }
                 DDialog({ if (!busy) moving = null }, stringResource(R.string.move_session), buttons = {
@@ -304,7 +337,7 @@ internal fun SessionDrawer(
                         (listOf(null) + projects).forEach { project ->
                             val id = project?.id
                             MenuItem(project?.name ?: stringResource(R.string.sugar_drawer_default_group), {
-                                if (!busy && id != current) {
+                                if (batch) { moving = null; applyBatch(false, id) } else if (!busy && id != current) {
                                     busy = true
                                     problem = null
                                     onMove(target, id) { failure ->
@@ -312,7 +345,7 @@ internal fun SessionDrawer(
                                         if (failure == null) moving = null else problem = failure
                                     }
                                 }
-                            }, R.drawable.dsw_folder_close, selected = id == current, enabled = !busy && id != current)
+                            }, R.drawable.dsw_folder_close, selected = !batch && id == current, enabled = !busy && (batch || id != current))
                         }
                     }
                     problem?.let { Text(it, style = DshType.xs13, color = c.error) }
@@ -332,7 +365,7 @@ internal fun SessionDrawer(
                 }
                 if (projectIndex == null || needle.isNotEmpty()) {
                     items(shown, key = { it.id }) { s ->
-                        SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) }, onRename, onPin, pickDestination, archive, onDelete)
+                        SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) }, onRename, onPin, pickDestination, archive, onDelete, selecting, s.id in picked, { toggle(s.id) })
                     }
                 } else {
                     (listOf(null) + projects).forEach { project ->
@@ -357,7 +390,7 @@ internal fun SessionDrawer(
                                 drawLine(c.labelTertiary.copy(alpha = .32f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                             }.padding(start = 18.dp)) {
                                 SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) },
-                                    onRename, onPin, pickDestination, archive, onDelete)
+                                    onRename, onPin, pickDestination, archive, onDelete, selecting, s.id in picked, { toggle(s.id) })
                             }
                         }
                     }
@@ -365,6 +398,12 @@ internal fun SessionDrawer(
                 if (shown.isEmpty() && (desktop == null || filter == ArchiveFilter.Only) && (needle.isNotEmpty() || projects.isEmpty() || filter == ArchiveFilter.Only)) item("empty") {
                     EmptyNote(stringResource(if (needle.isEmpty()) R.string.no_sessions else R.string.no_matching_sessions))
                 }
+            }
+            if (selecting) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                val ready = !applying && selectedRows.all { it.id in eligible }
+                if (projectIndex != null) DButton(stringResource(R.string.move_session), { moving = "" }, variant = BtnVariant.Outline,
+                    enabled = ready && selectedRows.all { it.hostId == null && it.parentId == null })
+                DButton(stringResource(R.string.delete), { confirmDelete = true }, variant = BtnVariant.Danger, enabled = ready)
             }
             archived?.let { id ->
                 Row(Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md).background(c.toastBg).padding(start = 12.dp, end = 4.dp),
@@ -505,7 +544,8 @@ private fun DrawerProjectRow(
 @Composable
 internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: Boolean, now: Long,
                          onClick: () -> Unit, marker: Pair<Color, Int>? = null, onMore: (() -> Unit)? = null,
-                         archived: Boolean = false, pinned: Boolean = false) {
+                         archived: Boolean = false, pinned: Boolean = false,
+                         longPress: (() -> Unit)? = onMore, checked: Boolean? = null) {
     val c = Dsh.colors
     val context = LocalContext.current
     val source = remember { MutableInteractionSource() }
@@ -516,7 +556,7 @@ internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: B
         .semantics { this.selected = selected }
         .background(fill)
         .combinedClickable(source, null, role = Role.Button,
-            onClick = onClick, onLongClick = onMore)
+            onClick = onClick, onLongClick = longPress)
         .padding(start = 9.dp, end = if (onMore == null) 9.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         val slot by animateFloatAsState(if (marker == null) 0f else 13f, tween(150), label = "session marker")
         if (marker != null || slot > 0f) {
@@ -530,7 +570,7 @@ internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: B
         val trailing = when (st) {
             RowStatus.Approval -> stringResource(R.string.row_approval)
             RowStatus.Question -> stringResource(R.string.row_answer)
-            RowStatus.Running -> if (onMore == null) stringResource(R.string.desktop_active) else Fmt.relative(context, updated, now)
+            RowStatus.Running -> if (onMore == null) stringResource(R.string.desktop_active) else stringResource(marker?.second ?: R.string.drawer_active)
             else -> if (updated > 0) Fmt.relative(context, updated, now) else ""
         }
         val title = name.ifBlank { stringResource(R.string.untitled) }
@@ -550,7 +590,8 @@ internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: B
             contentDescription = null)
         if (!stacked) Text(trailing, Modifier.padding(start = 3.dp), style = DshType.xxs12, color = ink, maxLines = 1)
         // Explicit "…" (spec §1.2): rename / pin / archive / delete are not long-press-only.
-        if (onMore != null) IconBtn(R.drawable.dsw_ellipsis_outline, onMore, size = 48.dp, iconSize = 16.dp, tint = c.labelSecondary,
+        if (checked != null) io.github.jackwener.dsh.core.designsystem.DCheckbox(checked, null)
+        else if (onMore != null) IconBtn(R.drawable.dsw_ellipsis_outline, onMore, size = 48.dp, iconSize = 16.dp, tint = c.labelSecondary,
             contentDescription = stringResource(R.string.more_actions))
     }
 }
@@ -560,6 +601,7 @@ private fun SessionRow(
     s: SessionEntity, task: SessionTask?, st: RowStatus, selected: Boolean, now: Long, onClick: () -> Unit,
     onRename: (String, String) -> Unit, onPin: (String, Boolean) -> Unit, onMove: ((String) -> Unit)?,
     onArchive: (String, Boolean) -> Unit, onDelete: (String) -> Unit,
+    selecting: Boolean, picked: Boolean, toggle: () -> Unit,
 ) {
     val c = Dsh.colors
     var menu by remember { mutableStateOf(false) }
@@ -569,13 +611,16 @@ private fun SessionRow(
         val marker = when {
             st == RowStatus.Approval -> c.warnSecondary to R.string.row_approval
             st == RowStatus.Question -> c.business to R.string.row_answer
-            st == RowStatus.Running -> null
+            task?.phase == TaskPhase.Offline -> c.warnSecondary to R.string.waiting_network
             task?.paused == true -> c.warnSecondary to R.string.sidebar_paused
             task?.phase == TaskPhase.Waiting -> c.business to R.string.task_waiting
+            task?.phase == TaskPhase.Interrupted -> c.warnSecondary to R.string.sidebar_paused
+            st == RowStatus.Running -> c.business to R.string.drawer_active
             task?.phase == TaskPhase.Complete && s.unread -> c.success to R.string.reply_status_done_short
             else -> null
         }
-        SessionLine(s.title, s.updatedAt, st, selected, now, onClick, marker, { menu = true }, s.archived, s.pinned)
+        SessionLine(s.title, s.updatedAt, st, if (selecting) picked else selected, now, if (selecting) toggle else onClick,
+            marker, { menu = true }, s.archived, s.pinned, toggle, if (selecting) picked else null)
         DMenu(menu, { menu = false }) {
             MenuItem(stringResource(if (s.pinned) R.string.unpin_session else R.string.pin_session), { menu = false; onPin(s.id, !s.pinned) }, R.drawable.dsw_pin_outline)
             if (onMove != null && s.hostId == null && s.parentId == null) {

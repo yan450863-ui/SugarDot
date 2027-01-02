@@ -29,8 +29,8 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 
 @Composable
 internal fun StaticHtmlPreview(html: String, modifier: Modifier = Modifier, offset: IntOffset = IntOffset.Zero,
-                               onScroll: (IntOffset) -> Unit = {}) {
-    key(html) {
+                               interactive: Boolean = false, onScroll: (IntOffset) -> Unit = {}) {
+    key(html, interactive) {
         var failed by remember { mutableStateOf(false) }
         if (failed) {
             Box(modifier, contentAlignment = Alignment.Center) {
@@ -41,7 +41,7 @@ internal fun StaticHtmlPreview(html: String, modifier: Modifier = Modifier, offs
             AndroidView(
                 factory = { context ->
                     try {
-                        createStaticHtmlWebView(context, html, onReady = { view ->
+                        createStaticHtmlWebView(context, html, interactive = interactive, onReady = { view ->
                             view.scrollTo(offset.x, offset.y)
                             view.setOnScrollChangeListener { _, x, y, _, _ -> onScroll(IntOffset(x, y)) }
                         }, onRenderFailure = { failed = true })
@@ -58,11 +58,11 @@ internal fun StaticHtmlPreview(html: String, modifier: Modifier = Modifier, offs
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-internal fun createStaticHtmlWebView(context: Context, html: String, onReady: (WebView) -> Unit = {}, onRenderFailure: () -> Unit): WebView {
+internal fun createStaticHtmlWebView(context: Context, html: String, interactive: Boolean = false, onReady: (WebView) -> Unit = {}, onRenderFailure: () -> Unit): WebView {
     val webView = WebView(context)
     try {
         webView.settings.apply {
-            javaScriptEnabled = false
+            javaScriptEnabled = interactive
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             domStorageEnabled = false
@@ -100,7 +100,7 @@ internal fun createStaticHtmlWebView(context: Context, html: String, onReady: (W
             }
         }
         webView.setOnLongClickListener { true }
-        val data = Base64.encodeToString(staticHtmlDocument(html).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val data = Base64.encodeToString(staticHtmlDocument(html, interactive).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         webView.loadData(data, "text/html; charset=utf-8", "base64")
         return webView
     } catch (failure: RuntimeException) {
@@ -109,8 +109,8 @@ internal fun createStaticHtmlWebView(context: Context, html: String, onReady: (W
     }
 }
 
-internal fun staticHtmlDocument(html: String): String =
+internal fun staticHtmlDocument(html: String, interactive: Boolean = false): String =
     """<!doctype html><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${if (interactive) "script-src 'unsafe-inline';" else ""} style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
         $html"""

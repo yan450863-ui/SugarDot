@@ -10,6 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectorTest {
+    @Test fun timedOutputIsWeightedByDuration() {
+        val a = Turn("a", 1, null, emptyList(), 0, 1000, TurnStatus.Completed, null, Usage(output = 30),
+            timedTokens = 30, timedMillis = 1000)
+        val b = a.copy(key = "b", usage = Usage(output = 90), timedTokens = 90, timedMillis = 2000)
+        assertEquals(40.0, Conversation(listOf(a, b)).averageSpeed!!, 0.001)
+        assertNull(Conversation().averageSpeed)
+    }
+
     @Test fun directoryLookupMatchesReplayAndStopsAtLatestValidChange() {
         val changes = listOf(
             ev(1, "working-directory/change", """{"cwd":"/old"}"""),

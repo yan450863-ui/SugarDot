@@ -92,6 +92,7 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
             return JsonObject(issue.listing(action) + ("body" to JsonPrimitive(issue.str("body").orEmpty().take(12000))))
         }
         val page = args["page"]?.jsonPrimitive?.int ?: 1
+        val name = args.str("name")?.let(::normalizedRepoName)
         val endpoint = when (action) {
             "repos" -> "user/repos?sort=pushed"
             "prs" -> "repos/$repo/pulls?state=open" + (branch?.let { "&head=" + repo!!.substringBefore('/') + ":$it" } ?: "")
@@ -105,6 +106,7 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
             putJsonArray(action) {
                 for (entry in rows) {
                     val row = entry.jsonObject
+                    if (name != null && normalizedRepoName(row.str("full_name").orEmpty().substringAfterLast('/')) != name) continue
                     if (action != "issues" || "pull_request" !in row) add(row.listing(action))
                 }
             }
@@ -140,10 +142,15 @@ internal class RepositoryApi(http: OkHttpClient = OkHttpClient()) {
         val actions = listOf("status", "repos", "repo", "issues", "prs", "releases", "release", "branch", "contents", "pr", "issue")
         fun validTag(value: String) = value.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._+-]{0,126}")) &&
             ".." !in value && !value.endsWith(".")
+        internal fun normalizedRepoName(value: String) = value.lowercase().filterNot { it in "-_ " }
         fun validQuery(args: JsonObject): Boolean {
             val action = args.str("action") ?: return false
             if (action !in actions || args.any { (k,v) -> v !is JsonPrimitive || v == JsonNull || v.isString == (k in setOf("page", "number")) }) return false
             val allowed = mutableSetOf("action")
+            if (action == "repos" && "name" in args) {
+                if (normalizedRepoName(args.str("name").orEmpty()).isBlank()) return false
+                allowed += "name"
+            }
             if (action != "repos" && action != "status") {
                 if (!RepositoryAccess.validRepo(args.str("repo").orEmpty())) return false
                 allowed += "repo"

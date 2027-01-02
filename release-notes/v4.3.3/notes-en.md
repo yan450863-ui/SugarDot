@@ -1,0 +1,5 @@
+- Temporary chats use the shared composer with stop and jump-to-bottom controls.
+- Long-press to move or delete multiple chats. Choose a computer in Workspace.
+- See average speed and total tokens, and run workspace HTML in split view.
+- Refresh model services and fetch provider icons directly.
+- Use images generated in this chat for themes and search authorized GitHub repositories by name.

@@ -23,7 +23,7 @@ import java.util.UUID
 
 internal const val THEME_TAG = "[sugardot-theme]"
 
-internal data class ThemeOffer(val skin: Skin, val image: JsonObject?, val copyId: String = skin.id)
+internal data class ThemeOffer(val skin: Skin, val image: JsonObject?, val copyId: String = skin.id, val file: String? = null)
 
 // Reconstruct from prior successful replies in this session only, including uninstalled drafts.
 internal fun themeOffer(session: String, turns: List<Turn>, target: Turn, book: ThemeLibrary): ThemeOffer? {
@@ -52,15 +52,18 @@ internal fun themeOffer(session: String, turns: List<Turn>, target: Turn, book: 
                     }
                     if (saved != null && saved.revision == user.seq) ThemeOffer(saved, null)
                     else {
-                        val skin = base.mergeStyle(patch, user.seq)
+                        val requested = patch["imageFile"]?.jsonPrimitive?.content
+                        if (requested != null) require(patch["wall"] == JsonPrimitive("photo") && requested.isNotBlank())
+                        val skin = base.mergeStyle(JsonObject(patch - "imageFile"), user.seq)
                         require(book.hasFace(skin.face))
                         val incoming = if (patch["wall"] == JsonPrimitive("photo")) user.attachments.firstOrNull {
                             it["type"] == JsonPrimitive("image")
                         } else null
-                        val image = if (skin.wall == "photo") incoming ?: prior?.image?.takeIf { skin.photo.isEmpty() } else null
-                        require(skin.wall != "photo" || image != null || skin.photo.isNotEmpty())
+                        val file = if (skin.wall == "photo") requested ?: prior?.file?.takeIf { incoming == null && skin.photo.isEmpty() } else null
+                        val image = if (skin.wall == "photo" && file == null) incoming ?: prior?.image?.takeIf { skin.photo.isEmpty() } else null
+                        require(skin.wall != "photo" || image != null || file != null || skin.photo.isNotEmpty())
                         // A new attachment supersedes the installed photo even before first applying this revision.
-                        ThemeOffer(if (image != null) skin.copy(photo = "") else skin, image, copyId)
+                        ThemeOffer(if (image != null || file != null) skin.copy(photo = "") else skin, image, copyId, file)
                     }
                 }.getOrNull()
                 if (isTarget) return offer
@@ -129,7 +132,7 @@ private fun ApplySkinButton(preview: SkinTrial, label: Int, enabled: Boolean = t
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?) {
+internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?, artifacts: WorkspaceArtifacts? = null) {
     val context = LocalContext.current
     val trial = LocalSkinTrial.current
     val book = LocalThemeLibrary.current
@@ -144,7 +147,14 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?) {
     val stale = saved != null && saved.revision > offer.skin.revision
     var failed by remember(offer) { mutableStateOf(false) }
     var bitmap by remember(offer) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(offer, stale) {
+    val needsImage = offer.image != null || offer.file != null
+    LaunchedEffect(offer, stale, artifacts, artifacts?.fileRevision) {
+        if (!stale && offer.file != null) {
+            bitmap = withContext(Dispatchers.IO) {
+                runCatching { workspacePreviewBitmap(checkNotNull(artifacts), offer.file) }.getOrNull()
+            }
+            failed = bitmap == null
+        }
         if (!stale) offer.image?.let { block ->
             bitmap = withContext(Dispatchers.IO) { runCatching { sentImage(context.filesDir, block, true, 1800) }.getOrNull() }
             failed = bitmap == null
@@ -156,7 +166,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?) {
             return@CardSurface
         }
         fun preview(i: Int) = if (i == 0) SkinTrial(offer.skin, saved, bitmap) else SkinTrial(designs[i], designs[i], null)
-        val ready = index != 0 || offer.image == null || bitmap != null
+        val ready = index != 0 || !needsImage || bitmap != null
         val target = preview(index)
         SkinPreview(skin, target.image, Modifier.fillMaxWidth().heightIn(min = 195.dp))
         if (index == 0 && failed) Text(stringResource(R.string.skin_failed), color = Dsh.colors.error)
@@ -164,7 +174,7 @@ internal fun ThemeReplyCard(offer: ThemeOffer, saved: Skin?) {
             showLabels = true, icon = { i, _ ->
                 Box(Modifier.size(10.dp).background(designs[i].accent.skinColor(), CircleShape))
             }) { i ->
-            if (trying) trial.value = if (i == 0 && offer.image != null && bitmap == null) null else preview(i)
+            if (trying) trial.value = if (i == 0 && needsImage && bitmap == null) null else preview(i)
             index = i
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),

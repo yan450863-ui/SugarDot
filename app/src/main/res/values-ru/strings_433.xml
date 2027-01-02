@@ -1,0 +1,8 @@
+<resources>
+    <string name="batch_result">Готово %1$d · Ошибки %2$d</string>
+    <string name="work_avg_speed">Скорость · ток/с</string>
+    <string name="work_token_total">Всего токенов</string>
+    <string name="html_split">Открыть рядом</string>
+    <string name="html_full">Во весь экран</string>
+    <string name="service_get_icon">Загрузить значок</string>
+</resources>

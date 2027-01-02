@@ -379,6 +379,7 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
                         }
                         val output = withContext(Dispatchers.Default) { markedBitmap(image, marks, region) }
                         if (addBitmap(context, draft, output, replace = original)) {
+                            draft.focusRequest++
                             feedback.show(context.getString(if (original == null) R.string.mark_added else R.string.mark_updated))
                             onClose()
                         } else status = context.getString(if (original == null) R.string.mark_add_failed else R.string.mark_update_failed)
